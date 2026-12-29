@@ -41,7 +41,7 @@ Ability: Reactor-wide quality and dependency security evidence
 
   Rule: Dependency vulnerability evidence is machine-readable, reviewable, and policy-driven
 
-    @REQ-QUAL-003 @non-functional-requirement @security @dependency-vulnerability @owasp-dependency-check @cvss @supply-chain @partial
+    @REQ-QUAL-003 @non-functional-requirement @security @dependency-vulnerability @owasp-dependency-check @cvss @supply-chain @implemented-and-validated
     Scenario: Dependency-Check applies the declared CVSS and scan-completeness policy
       Given OWASP Dependency-Check scans the resolved dependencies of every production reactor module
       And the vulnerability policy fails verification for any unsuppressed dependency finding with CVSS score 7.0 or greater
@@ -55,7 +55,7 @@ Ability: Reactor-wide quality and dependency security evidence
       And an expired, unmatched, or overly broad suppression does not silently convert a finding into a clean result
       And the verification result follows the declared CVSS policy rather than the mere existence of report files
 
-    @REQ-QUAL-004 @non-functional-requirement @security @observability @dependency-vulnerability @scan-integrity @nvd @machine-readable @partial
+    @REQ-QUAL-004 @non-functional-requirement @security @observability @dependency-vulnerability @scan-integrity @nvd @machine-readable @implemented-and-validated
     Scenario Outline: Vulnerability analysis never fabricates a clean result when NVD evidence is unavailable
       Given Dependency-Check starts with NVD data state "<nvd_state>"
       And network access to vulnerability data is "<network_state>"

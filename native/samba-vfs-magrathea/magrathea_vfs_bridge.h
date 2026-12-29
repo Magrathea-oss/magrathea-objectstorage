@@ -12,7 +12,7 @@ extern "C" {
 #define MAGRATHEA_VFS_PROTOCOL_VERSION "magrathea.storage.samba.v1"
 #define MAGRATHEA_VFS_MAX_BUCKET_LEN 63
 #define MAGRATHEA_VFS_MAX_KEY_LEN 1024
-#define MAGRATHEA_VFS_MAX_CHUNK_BYTES (4U * 1024U * 1024U)
+#define MAGRATHEA_VFS_MAX_CHUNK_BYTES (8U * 1024U * 1024U)
 #define MAGRATHEA_VFS_HMAC_HEX_LEN 64
 
 typedef enum {
@@ -26,7 +26,8 @@ typedef enum {
     MAGRATHEA_VFS_ERR_TIMEOUT = -7,
     MAGRATHEA_VFS_ERR_CANCELLED = -8,
     MAGRATHEA_VFS_ERR_LIMIT_EXCEEDED = -9,
-    MAGRATHEA_VFS_ERR_IO = -10
+    MAGRATHEA_VFS_ERR_IO = -10,
+    MAGRATHEA_VFS_ERR_ALREADY_EXISTS = -11
 } magrathea_vfs_status_t;
 
 typedef struct {
@@ -59,20 +60,11 @@ typedef struct {
 
 typedef struct magrathea_vfs_client magrathea_vfs_client_t;
 
-/**
- * Normalizes a Samba share-relative path into an S3 object key.
- * Rejects "..", backslashes, NUL bytes, and keys longer than 1024 bytes.
- */
 magrathea_vfs_status_t magrathea_vfs_normalize_key(
     const char *share_path,
     char *out_key,
     size_t out_key_size);
 
-/**
- * Computes the canonical HMAC-SHA256 delegation proof hex digest matching
- * HmacDelegatedContextVerifier.computeDelegationProofHex in the Java gRPC gateway:
- *   HMAC-SHA256(subject_secret, "gateway|subject|issued|expires|nonce")
- */
 magrathea_vfs_status_t magrathea_vfs_sign_delegation(
     const char *subject_secret,
     const char *gateway_principal_id,
@@ -83,9 +75,6 @@ magrathea_vfs_status_t magrathea_vfs_sign_delegation(
     magrathea_vfs_delegation_t *out_envelope,
     const char *gateway_credential);
 
-/**
- * Verifies a delegation envelope in constant time (distinct from gateway auth).
- */
 magrathea_vfs_status_t magrathea_vfs_verify_delegation(
     const magrathea_vfs_delegation_t *envelope,
     const char *expected_gateway_credential,
@@ -98,10 +87,6 @@ void magrathea_vfs_client_destroy(magrathea_vfs_client_t *client);
 void magrathea_vfs_client_cancel(magrathea_vfs_client_t *client);
 bool magrathea_vfs_client_is_cancelled(const magrathea_vfs_client_t *client);
 
-/**
- * Transport callback hook allowing either a live gRPC/socket bridge or deterministic
- * loopback harness without duplicating path, framing, bounds, or delegation checks.
- */
 typedef magrathea_vfs_status_t (*magrathea_vfs_transport_fn)(
     void *ctx,
     const char *rpc_name,
@@ -123,11 +108,29 @@ void magrathea_vfs_client_set_transport(
     magrathea_vfs_transport_fn fn,
     void *ctx);
 
+/* ── Core S3-Counterpart VFS Operations ── */
+
 magrathea_vfs_status_t magrathea_vfs_stat(
     magrathea_vfs_client_t *client,
     const magrathea_vfs_delegation_t *delegation,
     const char *share_path,
     magrathea_vfs_stat_t *stat_out);
+
+magrathea_vfs_status_t magrathea_vfs_mkdir(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path);
+
+magrathea_vfs_status_t magrathea_vfs_listdir(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *dir_path,
+    int32_t max_entries,
+    const char *continuation_token,
+    char *entries_buf_out,
+    size_t *entries_len_io,
+    char *next_token_out,
+    size_t next_token_size);
 
 magrathea_vfs_status_t magrathea_vfs_pread(
     magrathea_vfs_client_t *client,
@@ -144,6 +147,14 @@ magrathea_vfs_status_t magrathea_vfs_pwrite(
     const uint8_t *buf,
     size_t len,
     const char *lock_token);
+
+/** Exclusive create (O_CREAT | O_EXCL -> S3 PutObject If-None-Match: *). */
+magrathea_vfs_status_t magrathea_vfs_pwrite_exclusive(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const uint8_t *buf,
+    size_t len);
 
 magrathea_vfs_status_t magrathea_vfs_rename(
     magrathea_vfs_client_t *client,
@@ -170,6 +181,75 @@ magrathea_vfs_status_t magrathea_vfs_release_lock(
     const magrathea_vfs_delegation_t *delegation,
     const char *share_path,
     const char *lock_token);
+
+/* ── Extended Attributes (S3 CopyObject MetadataDirective=REPLACE) ── */
+
+magrathea_vfs_status_t magrathea_vfs_setxattr(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *attr_name,
+    const uint8_t *value,
+    size_t value_len,
+    const char *lock_token);
+
+magrathea_vfs_status_t magrathea_vfs_getxattr(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *attr_name,
+    uint8_t *value_out,
+    size_t *value_len_io);
+
+/* ── S3 Multipart Upload Counterparts (Time Machine 8 MiB bands & sub-range deltas) ── */
+
+magrathea_vfs_status_t magrathea_vfs_multipart_init(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *storage_class,
+    const char *lock_token,
+    char *upload_id_out,
+    size_t upload_id_size);
+
+magrathea_vfs_status_t magrathea_vfs_multipart_upload_part(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *upload_id,
+    int32_t part_number,
+    const uint8_t *part_buf,
+    size_t part_len,
+    char *part_etag_out,
+    size_t part_etag_size);
+
+magrathea_vfs_status_t magrathea_vfs_multipart_copy_part_range(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *upload_id,
+    int32_t part_number,
+    const char *source_share_path,
+    int64_t start_offset_inclusive,
+    int64_t end_offset_inclusive,
+    char *part_etag_out,
+    size_t part_etag_size);
+
+magrathea_vfs_status_t magrathea_vfs_multipart_complete(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *upload_id,
+    const char *parts_csv,
+    const char *lock_token,
+    char *final_etag_out,
+    size_t final_etag_size);
+
+magrathea_vfs_status_t magrathea_vfs_multipart_abort(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *upload_id);
 
 #ifdef __cplusplus
 }

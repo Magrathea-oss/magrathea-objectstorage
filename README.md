@@ -37,7 +37,7 @@ runbooks indexed in [arc42 Appendices](docs/arc42/src/13_appendices.adoc)).
 
 ## Documentation
 
-- **[User Manual](docs/usermanual/en/index.adoc)** — Admin UI and usage guide ([IT](docs/usermanual/it/index.adoc) · [ES](docs/usermanual/es/index.adoc) · [DE](docs/usermanual/de/index.adoc) · [CN](docs/usermanual/cn/index.adoc); screenshot captures tracked in `docs/usermanual/images/`).
+- **[User Manual](docs/usermanual/en/index.adoc)** — Scenario-driven Admin Control Plane and User Workspace guide with live UI screenshots ([IT](docs/usermanual/it/index.adoc) · [ES](docs/usermanual/es/index.adoc) · [DE](docs/usermanual/de/index.adoc) · [CN](docs/usermanual/cn/index.adoc); screenshots in `docs/usermanual/images/`).
 - **[Architecture (arc42)](docs/arc42/arc42-template.adoc)** — modular AsciiDoc architecture documentation, C4 views, ADRs, quality requirements, risks, glossary, and appendices (requirements, suite traceability, roadmap, API coverage, runbooks, audits, and test reports).
 
 ## License

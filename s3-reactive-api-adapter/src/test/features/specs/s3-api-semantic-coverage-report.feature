@@ -17,19 +17,19 @@ Ability: Evidence-based semantic coverage reporting for the official S3 API surf
       And runner modes tagged on Scenario Outline examples are reflected in the matrix
       And the committed S3 API coverage report is fresh
 
-    @partial @REQ-DOC-003 @functional-requirement @architecture @source-hygiene
+    @implemented-and-validated @REQ-DOC-003 @functional-requirement @architecture @source-hygiene
     Scenario: A partial S3 operation stays partial when a separate scenario validates one narrow outcome
-      Given the CORS feature retains a partial PutBucketCors operation despite exact validated scenarios and a pending full-contract scenario, while bucket tagging has partial dual-runner requirements plus a validated full-process restart scenario
+      Given the CORS feature and bucket tagging dual-runner plus full-process restart requirements are implemented-and-validated while conflicting limitations remain guarded by the classifier
       When the semantic coverage report is generated from router mappings and executable requirement tags
-      Then the PutBucketCors operation remains partial in the generated matrix
-      And the GetBucketTagging operation remains partial despite a separate full-process restart scenario
+      Then the PutBucketCors operation is implemented-and-validated in the generated matrix
+      And the GetBucketTagging operation is implemented-and-validated with its full-process restart evidence
       And the classifier keeps DeleteObjectTagging partial when a matching Business Need is tagged @absent
 
     @implemented-and-validated @REQ-DOC-005 @non-functional-requirement @documentation @source-hygiene
     Scenario: Restart validation modes match repository, application-context, and process boundaries
       Given the shared restart requirements distinguish repository reload, application-context reload, and full-process restart
       When the semantic coverage report is generated from router mappings and executable requirement tags
-      Then the GetBucketTagging matrix row remains partial and lists its validation modes
+      Then the GetBucketTagging matrix row is implemented-and-validated and lists its validation modes
       And the GetBucketCors matrix row reports a full-process restart rather than a context reload
       And the full-process restart runner launches and stops a separate JVM
       And the repository-reload runner does not claim an application-context or process restart

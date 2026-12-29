@@ -42,11 +42,13 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
                 S3SigV4ServerAuthenticationConverter.CACHED_BODY_ATTRIBUTE);
         S3AwsChunkedBodyDecoder.Specification streaming = exchange.getAttribute(
                 S3SigV4ServerAuthenticationConverter.AWS_STREAMING_SPEC_ATTRIBUTE);
+        S3AwsSignedChunkedBodyDecoder.Specification signedStreaming = exchange.getAttribute(
+                S3SigV4ServerAuthenticationConverter.AWS_SIGNED_STREAMING_SPEC_ATTRIBUTE);
         S3ExactPayloadVerifier.Specification exactPayload = exchange.getAttribute(
                 S3SigV4ServerAuthenticationConverter.EXACT_PAYLOAD_SPEC_ATTRIBUTE);
         var requestBuilder = exchange.getRequest().mutate()
             .header("x-magrathea-principal", principal);
-        if (cachedBody == null && streaming == null && exactPayload == null) {
+        if (cachedBody == null && streaming == null && signedStreaming == null && exactPayload == null) {
             return exchange.mutate().request(requestBuilder.build()).build();
         }
         if (cachedBody != null) {
@@ -54,6 +56,12 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
         } else if (streaming != null) {
             requestBuilder.headers(headers -> {
                 headers.setContentLength(streaming.decodedLength());
+                headers.remove(HttpHeaders.CONTENT_ENCODING);
+                headers.remove(HttpHeaders.TRANSFER_ENCODING);
+            });
+        } else if (signedStreaming != null) {
+            requestBuilder.headers(headers -> {
+                headers.setContentLength(signedStreaming.decodedLength());
                 headers.remove(HttpHeaders.CONTENT_ENCODING);
                 headers.remove(HttpHeaders.TRANSFER_ENCODING);
             });
@@ -68,6 +76,10 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
                 }
                 if (exactPayload != null) {
                     return S3ExactPayloadVerifier.verify(super.getBody(), exactPayload);
+                }
+                if (signedStreaming != null) {
+                    return S3AwsSignedChunkedBodyDecoder.decode(
+                            super.getBody(), exchange.getResponse().bufferFactory(), signedStreaming);
                 }
                 return S3AwsChunkedBodyDecoder.decode(super.getBody(),
                         exchange.getResponse().bufferFactory(), streaming).body();

@@ -10,7 +10,7 @@ Ability: Review every execution boundary before reactive remediation
 
   Rule: Inventory covers source scopes rather than only matching lines
 
-    @REQ-RX-001 @partial
+    @REQ-RX-001 @implemented-and-validated
     Scenario: A source-bound inventory includes the full reactor and every original review candidate
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       When the execution inventory is generated from the current production sources
@@ -21,7 +21,7 @@ Ability: Review every execution boundary before reactive remediation
       And call candidates are labelled syntactic rather than resolved runtime dispatch
       And no runtime remediation or native residual is declared validated by inventory generation
 
-    @REQ-RX-002 @partial
+    @REQ-RX-002 @implemented-and-validated
     Scenario: Callback waits and native calls remain attributable without treating string joining as waiting
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       And a disposable source fixture contains a constructor, a file initializer, an overloaded method, a lambda and an anonymous callback
@@ -34,7 +34,7 @@ Ability: Review every execution boundary before reactive remediation
 
   Rule: Missing evidence cannot silently close an execution contract
 
-    @REQ-RX-003 @partial
+    @REQ-RX-003 @implemented-and-validated
     Scenario: Finite design envelopes and existing defaults have separate evidence and approval states
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       When the execution inventory is generated from the current production sources
@@ -46,7 +46,7 @@ Ability: Review every execution boundary before reactive remediation
       And library workers, reflection, inherited dispatch and profile selection remain explicit review obligations
       And unresolved technical reviews prevent the inventory from reporting RX-00 ready for implementation
 
-    @REQ-RX-004 @partial
+    @REQ-RX-004 @implemented-and-validated
     Scenario: Repeatable reports detect source drift and reject incomplete budget assignments
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       And a disposable source fixture contains a constructor, a file initializer, an overloaded method, a lambda and an anonymous callback
@@ -60,7 +60,7 @@ Ability: Review every execution boundary before reactive remediation
 
   Rule: Reviewed contexts are source-bound evidence rather than automatically resolved dispatch
 
-    @REQ-RX-005 @partial
+    @REQ-RX-005 @implemented-and-validated
     Scenario: Manual execution reviews distinguish selected composition from syntax candidates
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       When the execution inventory is generated from the current production sources
@@ -71,7 +71,7 @@ Ability: Review every execution boundary before reactive remediation
       And the signed expiry review records V2 policy and activity revalidation with frozen historical V1 semantics
       And manually reviewed scopes remain separate from runtime-validated or approved native residuals
 
-    @REQ-RX-006 @partial
+    @REQ-RX-006 @implemented-and-validated
     Scenario Outline: Stale or incomplete manual review evidence fails closed
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       And a copy of the reviewed-boundary catalog has "<defect>" in review "RXB-EXPIRY"
@@ -95,7 +95,7 @@ Ability: Review every execution boundary before reactive remediation
     A request-allowance product must combine request slots with bytes; an equal worker count cannot
     silently substitute for request admission.
 
-    @REQ-RX-007 @partial
+    @REQ-RX-007 @implemented-and-validated
     Scenario: Request allowance arithmetic retains its source provenance and missing byte contracts
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       When the execution inventory is generated from the current production sources
@@ -107,7 +107,7 @@ Ability: Review every execution boundary before reactive remediation
       And the 1024-entry audit queue does not borrow the integrity observer's 65536-byte record buffer as an append limit
       And signed challenges distinguish UTF-16 text limits from bytes and post-allocation attestation bounds
 
-    @REQ-RX-008 @partial
+    @REQ-RX-008 @implemented-and-validated
     Scenario Outline: Unsupported numeric provenance and misleading sizing claims fail closed
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       And a copy of the execution contract catalog has sizing defect "<defect>"
@@ -133,7 +133,7 @@ Ability: Review every execution boundary before reactive remediation
     Source and content guards detect stale reuse; editing the record itself still requires human review.
     No accepted policy approves an individual native call site, validates runtime or starts RX-01.
 
-    @REQ-RX-009 @partial
+    @REQ-RX-009 @implemented-and-validated
     Scenario: A checked design approval resolves policy and scope without manufacturing execution evidence
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       When the execution inventory is generated from the current production sources
@@ -143,7 +143,7 @@ Ability: Review every execution boundary before reactive remediation
       And neither approval nor source-review counts authorize RX-01, runtime validation or individual native residuals
       And the closure report names unresolved decisions and distinguishes missing scope reviews from missing file ownership
 
-    @REQ-RX-010 @partial
+    @REQ-RX-010 @implemented-and-validated
     Scenario Outline: An approval cannot be silently widened or reused after its design inputs change
       Given validation mode "Java 21 AST and inventory contract validation" is selected for RX-00
       And copies of the execution contract and design approval have approval defect "<defect>"

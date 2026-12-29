@@ -150,6 +150,7 @@ public class S3BucketConfigHandler {
     ) {}
 
     private final ReactiveBucketService bucketService;
+    private final com.example.magrathea.reactive.application.service.ReactiveObjectService objectService;
     private final Map<ConfigType, ConfigStrategy<?>> registry;
 
     // EP-2: every bucket configuration family is now persisted on the Bucket aggregate
@@ -157,7 +158,14 @@ public class S3BucketConfigHandler {
     // remains in the web adapter.
 
     public S3BucketConfigHandler(ReactiveBucketService bucketService) {
+        this(bucketService, null);
+    }
+
+    public S3BucketConfigHandler(
+            ReactiveBucketService bucketService,
+            com.example.magrathea.reactive.application.service.ReactiveObjectService objectService) {
         this.bucketService = bucketService;
+        this.objectService = objectService;
         this.registry = buildRegistry();
     }
 
@@ -439,9 +447,11 @@ public class S3BucketConfigHandler {
             (request, bucket) -> readXmlBody(request, InventoryConfigurationCommand.class)
                 .map(cmd -> new BucketInventoryConfiguration(bucket.name(),
                     firstNonBlank(resolveInventoryId(request), cmd.id()),
-                    cmd.destination() != null ? cmd.destination().format() : null,
+                    cmd.effectiveFormat(),
                     cmd.schedule() != null ? cmd.schedule().frequency() : null,
-                    "Enabled".equals(cmd.enabled()) || "true".equalsIgnoreCase(cmd.enabled()))),
+                    cmd.isEffectiveEnabled(),
+                    cmd.effectiveDestinationBucket(),
+                    cmd.effectiveDestinationPrefix())),
             (bucket, value) -> Mono.just(bucket.withInventoryConfiguration(value)),
             Bucket::withInventoryConfigurationDeleted,
             ic -> BucketInventoryQuery.from(Optional.of(ic)),
@@ -573,19 +583,19 @@ public class S3BucketConfigHandler {
         for (var q : list(command.queueConfigurations())) {
             for (var ev : list(q.events())) {
                 events.add(new BucketNotificationConfiguration.NotificationEvent(
-                    ev, null, q.queue(), null, List.of()));
+                    ev, null, q.queue(), null, q.extractedFilterRules()));
             }
         }
         for (var t : list(command.topicConfigurations())) {
             for (var ev : list(t.events())) {
                 events.add(new BucketNotificationConfiguration.NotificationEvent(
-                    ev, t.topic(), null, null, List.of()));
+                    ev, t.topic(), null, null, t.extractedFilterRules()));
             }
         }
         for (var fn : list(command.cloudFunctionConfigurations())) {
             for (var ev : list(fn.events())) {
                 events.add(new BucketNotificationConfiguration.NotificationEvent(
-                    ev, null, null, fn.cloudFunction(), List.of()));
+                    ev, null, null, fn.cloudFunction(), fn.extractedFilterRules()));
             }
         }
         return new BucketNotificationConfiguration(bucket.name(), List.copyOf(events));
@@ -1112,7 +1122,14 @@ public class S3BucketConfigHandler {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MissingInventoryId",
                 "The id query parameter is required");
         }
-        return putConfig(request, ConfigType.INVENTORY);
+        var bucketName = request.pathVariable("bucket");
+        return putConfig(request, ConfigType.INVENTORY)
+            .flatMap(resp -> resp.statusCode().is2xxSuccessful() && objectService != null
+                ? bucketService.findByName(bucketName)
+                    .flatMap(updated -> S3LocalRuntimeSideEffects.materializeInventoryForBucket(
+                        updated, bucketService, objectService))
+                    .thenReturn(resp)
+                : Mono.just(resp));
     }
 
     public Mono<ServerResponse> deleteBucketInventory(ServerRequest request) {
@@ -1355,6 +1372,8 @@ public class S3BucketConfigHandler {
                     .toList();
                 return bucketService.updateBucket(
                         bucket.withMetadataTableConfiguration(BucketMetadataTableConfiguration.of(rules)))
+                    .flatMap(updated -> S3LocalRuntimeSideEffects.materializeMetadataInventoryForBucket(
+                        updated.aggregate(), bucketService, objectService))
                     .then(ServerResponse.ok().build());
             })
             .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
@@ -1394,6 +1413,8 @@ public class S3BucketConfigHandler {
                     "true".equalsIgnoreCase(command.enabled()));
                 return bucketService.updateBucket(
                         bucket.withBucketConfig(bucket.bucketConfig().withInventoryTableConfiguration(config)))
+                    .flatMap(updated -> S3LocalRuntimeSideEffects.materializeMetadataInventoryForBucket(
+                        updated.aggregate(), bucketService, objectService))
                     .then(ServerResponse.ok().build());
             })
             .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",

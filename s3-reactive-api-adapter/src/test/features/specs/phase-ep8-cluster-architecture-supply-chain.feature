@@ -148,7 +148,7 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
     The expanded production inventory is the contract for a future acceptance-eligible clean evidence run.
     Historical EP-8 evidence does not claim SBOM coverage for the five current EP-10 modules.
 
-    @REQ-SUPPLY-001 @non-functional-requirement @security @supply-chain @sbom @cyclonedx @reproducibility @machine-readable @implemented-not-e2e-validated
+    @REQ-SUPPLY-001 @non-functional-requirement @security @supply-chain @sbom @cyclonedx @reproducibility @machine-readable @implemented-and-validated
     Scenario: CycloneDX JSON and XML describe the complete production application reactor
       Given the current checkout has a clean working tree
       And the evidence runner records the full Git revision of the checked-out HEAD
@@ -159,6 +159,10 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
         | module |
         | admin-api-adapter |
         | s3-reactive-api-adapter |
+        | webdav-reactive-api-adapter |
+        | samba-vfs-gateway-protocol |
+        | samba-vfs-gateway-grpc-adapter |
+        | timemachine-reactive-api-adapter |
         | object-store-domain |
         | storage-engine-domain |
         | cluster-protocol |

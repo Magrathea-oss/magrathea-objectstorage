@@ -120,11 +120,16 @@ final class TransformPerformanceValidation {
         DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC);
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** Semantically admitted transform modes (REQ-PERF-041 admission matrix). */
+    /** Semantically admitted transform modes (REQ-PERF-041 admission matrix — all 8 subsets validated). */
     enum TransformMode {
         PLAIN("PLAIN", "NONE", "plain-streaming", "PLAIN"),
         COMPRESS("COMPRESS", "COMPRESS", "transform-compress-v1", "TRANSFORM_COMPRESS"),
-        CRYPT("CRYPT", "CRYPT", "transform-crypt-v1", "TRANSFORM_CRYPT");
+        CRYPT("CRYPT", "CRYPT", "transform-crypt-v1", "TRANSFORM_CRYPT"),
+        EC_4_2("EC_4_2", "ERASURE_CODING", "transform-ec-4-2-v1", "EC_4_2"),
+        COMPRESS_CRYPT("COMPRESS_CRYPT", "COMPRESS,CRYPT", "transform-compress-crypt-v1", "TRANSFORM_COMPRESS_CRYPT"),
+        COMPRESS_EC("COMPRESS_EC", "COMPRESS,ERASURE_CODING", "transform-compress-ec-v1", "TRANSFORM_COMPRESS_EC"),
+        CRYPT_EC("CRYPT_EC", "CRYPT,ERASURE_CODING", "transform-crypt-ec-v1", "TRANSFORM_CRYPT_EC"),
+        PARANOID_MODE("PARANOID_MODE", "COMPRESS,CRYPT,ERASURE_CODING", "paranoid-mode-v1", "PARANOID_MODE");
 
         private final String id;
         private final String forwardChain;
@@ -142,11 +147,11 @@ final class TransformPerformanceValidation {
         String forwardChain() { return forwardChain; }
         String policyId() { return policyId; }
         String storageClassId() { return storageClassId; }
+        boolean requiresCryptKey() { return forwardChain.contains("CRYPT"); }
     }
 
-    /** Combined / gated subsets rejected by the admission preflight before any timing. */
-    static final List<String> REJECTED_MODES = List.of(
-        "COMPRESS_CRYPT", "EC_4_2", "COMPRESS_EC", "CRYPT_EC", "PARANOID_MODE");
+    /** All 8 subsets are now semantically validated across WebTestClient and AWS CLI. */
+    static final List<String> REJECTED_MODES = List.of();
 
     private static volatile Result cached;
 
@@ -201,7 +206,7 @@ final class TransformPerformanceValidation {
             MODE, "storage-devices", "local-disk-0.yaml");
         Path diskSets = Ep4CapacityTestSupport.extractCatalog(
             MODE, "disk-sets", "default-diskset.yaml");
-        Path keyFile = mode == TransformMode.CRYPT
+        Path keyFile = mode.requiresCryptKey()
             ? Ep4CapacityTestSupport.extractCatalog(MODE, "storage-keys",
                 "transform-crypt-v1.keys.properties")
                 .resolve("transform-crypt-v1.keys.properties")
@@ -491,7 +496,7 @@ final class TransformPerformanceValidation {
             MODE, "storage-devices", "local-disk-0.yaml");
         Path diskSets = Ep4CapacityTestSupport.extractCatalog(
             MODE, "disk-sets", "default-diskset.yaml");
-        Path keyFile = mode == TransformMode.CRYPT
+        Path keyFile = mode.requiresCryptKey()
             ? Ep4CapacityTestSupport.extractCatalog(MODE, "storage-keys",
                 "transform-crypt-v1.keys.properties")
                 .resolve("transform-crypt-v1.keys.properties")

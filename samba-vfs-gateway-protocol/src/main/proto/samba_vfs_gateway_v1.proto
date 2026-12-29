@@ -6,21 +6,34 @@ option java_multiple_files = true;
 option java_package = "com.example.magrathea.sambagateway.protocol.v1";
 option java_outer_classname = "SambaVfsGatewayProtocolV1";
 
-// Dedicated versioned Samba VFS gateway protocol (G11, D07, ADR 0124).
-// Intentionally isolated from the internal Ratis/gRPC cluster protocol.
+// Dedicated versioned Samba VFS gateway protocol (G11, D07, ADR 0124 & ADR 0136).
+// Every RPC maps strictly 1-to-1 to an AWS S3 application counterpart in
+// object-store-reactive-application.
 service SambaVfsGatewayService {
   rpc Stat(StatRequest) returns (StatResponse);
+  rpc MakeDir(MakeDirRequest) returns (MakeDirResponse);
   rpc ListDir(ListDirRequest) returns (ListDirResponse);
   rpc ReadRange(ReadRangeRequest) returns (ReadRangeResponse);
   rpc WriteObject(WriteObjectRequest) returns (WriteObjectResponse);
+  rpc WriteObjectStream(stream WriteObjectStreamChunk) returns (WriteObjectResponse);
   rpc RenameObject(RenameObjectRequest) returns (RenameObjectResponse);
   rpc DeleteObject(DeleteObjectRequest) returns (DeleteObjectResponse);
   rpc AcquireLock(AcquireLockRequest) returns (AcquireLockResponse);
   rpc ReleaseLock(ReleaseLockRequest) returns (ReleaseLockResponse);
+
+  // Extended attributes mapped 1-to-1 to S3 userMetadata (CopyObject MetadataDirective=REPLACE)
+  rpc SetXattr(SetXattrRequest) returns (SetXattrResponse);
+  rpc GetXattr(GetXattrRequest) returns (GetXattrResponse);
+  rpc RemoveXattr(RemoveXattrRequest) returns (RemoveXattrResponse);
+
+  // S3 Multipart Upload counterparts for large streaming writes & sub-range band updates
+  rpc InitiateMultipartUpload(InitiateMultipartRequest) returns (InitiateMultipartResponse);
+  rpc UploadMultipartPart(stream UploadMultipartPartChunk) returns (UploadMultipartPartResponse);
+  rpc CopyMultipartPartRange(CopyMultipartPartRangeRequest) returns (UploadMultipartPartResponse);
+  rpc CompleteMultipartUpload(CompleteMultipartRequest) returns (CompleteMultipartResponse);
+  rpc AbortMultipartUpload(AbortMultipartRequest) returns (AbortMultipartResponse);
 }
 
-// Separate gateway identity and independently verifiable delegated user proof.
-// A valid gateway credential alone never authorizes arbitrary user impersonation.
 message GatewayDelegationEnvelope {
   string gateway_principal_id = 1;
   string gateway_credential = 2;
@@ -53,11 +66,22 @@ message StatResponse {
   map<string, string> user_metadata = 6;
 }
 
+message MakeDirRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+}
+
+message MakeDirResponse {
+  bool created = 1;
+}
+
 message ListDirRequest {
   GatewayDelegationEnvelope delegation = 1;
   string bucket = 2;
   string prefix = 3;
   int32 max_entries = 4;
+  string continuation_token = 5;
 }
 
 message DirEntry {
@@ -71,6 +95,7 @@ message DirEntry {
 message ListDirResponse {
   repeated DirEntry entries = 1;
   bool truncated = 2;
+  string next_continuation_token = 3;
 }
 
 message ReadRangeRequest {
@@ -95,6 +120,26 @@ message WriteObjectRequest {
   bytes data = 4;
   map<string, string> user_metadata = 5;
   string lock_token = 6;
+  bool if_none_match_any = 7;
+  string if_match_etag = 8;
+  string storage_class = 9;
+}
+
+message WriteObjectStreamHeader {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  int64 declared_length = 4;
+  map<string, string> user_metadata = 5;
+  string lock_token = 6;
+  bool if_none_match_any = 7;
+  string if_match_etag = 8;
+  string storage_class = 9;
+}
+
+message WriteObjectStreamChunk {
+  WriteObjectStreamHeader header = 1;
+  bytes chunk_data = 2;
 }
 
 message WriteObjectResponse {
@@ -147,4 +192,115 @@ message ReleaseLockRequest {
 
 message ReleaseLockResponse {
   bool released = 1;
+}
+
+message SetXattrRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string attr_name = 4;
+  bytes attr_value = 5;
+  string lock_token = 6;
+}
+
+message SetXattrResponse {
+  bool updated = 1;
+}
+
+message GetXattrRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string attr_name = 4;
+}
+
+message GetXattrResponse {
+  bool found = 1;
+  bytes attr_value = 2;
+}
+
+message RemoveXattrRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string attr_name = 4;
+  string lock_token = 5;
+}
+
+message RemoveXattrResponse {
+  bool removed = 1;
+}
+
+message InitiateMultipartRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string storage_class = 4;
+  string lock_token = 5;
+}
+
+message InitiateMultipartResponse {
+  string upload_id = 1;
+}
+
+message UploadMultipartPartHeader {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string upload_id = 4;
+  int32 part_number = 5;
+}
+
+message UploadMultipartPartChunk {
+  UploadMultipartPartHeader header = 1;
+  bytes chunk_data = 2;
+}
+
+message CopyMultipartPartRangeRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string upload_id = 4;
+  int32 part_number = 5;
+  string source_key = 6;
+  int64 start_offset_inclusive = 7;
+  int64 end_offset_inclusive = 8;
+}
+
+message UploadMultipartPartResponse {
+  int32 part_number = 1;
+  string etag = 2;
+  int64 size_bytes = 3;
+}
+
+message CompletedMultipartPart {
+  int32 part_number = 1;
+  string etag = 2;
+}
+
+message CompleteMultipartRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string upload_id = 4;
+  repeated CompletedMultipartPart parts = 5;
+  map<string, string> user_metadata = 6;
+  string lock_token = 7;
+}
+
+message CompleteMultipartResponse {
+  string etag = 1;
+  int64 total_size_bytes = 2;
+  string version_id = 3;
+}
+
+message AbortMultipartRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string upload_id = 4;
+}
+
+message AbortMultipartResponse {
+  bool aborted = 1;
 }

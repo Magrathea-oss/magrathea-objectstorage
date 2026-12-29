@@ -5,6 +5,7 @@ import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.S3ObjectKeyOrder;
+import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
 import com.example.magrathea.storageengine.domain.valueobject.ManifestId;
 import com.example.magrathea.storageengine.domain.valueobject.VersionId;
 import reactor.core.publisher.Flux;
@@ -63,8 +64,12 @@ import static java.nio.file.StandardOpenOption.WRITE;
 final class S3ObjectManifestReferenceStore implements AutoCloseable {
 
     private static final String SCHEMA_VERSION_PROPERTY = "reference.schemaVersion";
+    private static final int INLINE_SCHEMA_VERSION = 2;
     private static final int CURRENT_SCHEMA_VERSION = 1;
     private static final int LEGACY_SCHEMA_VERSION = 0;
+    private static final String INLINE_PAYLOAD_MARKER = "\n---MAGRATHEA-INLINE-V2---\n";
+    private static final byte[] INLINE_PAYLOAD_MARKER_BYTES =
+        INLINE_PAYLOAD_MARKER.getBytes(StandardCharsets.US_ASCII);
     private static final String LATEST_MARKER = "true";
     private static final String TEMP_MARKER = ".tmp.";
     private static final Comparator<String> INDEX_KEY_ORDER =
@@ -152,9 +157,22 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                 return Mono.<Void>empty();
             }
 
-            Mono<Void> persisted = next.isEmpty()
-                ? deleteReferenceFile(bucket, key)
-                : writeReference(next.orElseThrow());
+            Mono<Void> persisted;
+            if (next.isEmpty()) {
+                persisted = deleteReferenceFile(bucket, key);
+            } else {
+                Reference nextRef = next.orElseThrow();
+                if (nextRef.inline()
+                        && current.isPresent()
+                        && current.get().inline()
+                        && current.get().manifestId().equals(nextRef.manifestId())) {
+                    persisted = readVerifiedInlinePayload(bucket, key, current.get())
+                        .flatMap(existingPayload -> writeReferenceBytes(
+                            nextRef, buildInlineFileBytes(nextRef, existingPayload)));
+                } else {
+                    persisted = writeReference(nextRef);
+                }
+            }
             return persisted
                 .then(Mono.<Void>fromRunnable(() -> updateLiveManifestIndex(current, next)))
                 .onErrorResume(DurableCommitUncertainException.class, uncertain ->
@@ -390,14 +408,16 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                     if (!path.getFileName().toString().endsWith(".properties")) {
                         return FileVisitResult.CONTINUE;
                     }
-                    Reference reference = deserialize(Files.readString(path));
+                    Reference reference = deserializeFileBytes(Files.readAllBytes(path));
                     String coordinate = indexKey(reference.bucket(), reference.key());
                     Reference duplicate = references.putIfAbsent(coordinate, reference);
                     if (duplicate != null) {
                         throw new IOException(
                             "Duplicate latest-reference coordinate: " + coordinate);
                     }
-                    live.merge(reference.manifestId().value(), 1, Integer::sum);
+                    if (!reference.inline()) {
+                        live.merge(reference.manifestId().value(), 1, Integer::sum);
+                    }
                     sizes.put(coordinate, reference.size());
                     bucketCounts.merge(reference.bucket(), 1, Integer::sum);
                     return FileVisitResult.CONTINUE;
@@ -444,10 +464,12 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             }
             updateCommittedBucketReferenceCounts(current, next);
 
-            UUID currentId = current.map(
-                reference -> reference.manifestId().value()).orElse(null);
-            UUID nextId = next.map(
-                reference -> reference.manifestId().value()).orElse(null);
+            UUID currentId = current
+                .filter(reference -> !reference.inline())
+                .map(reference -> reference.manifestId().value()).orElse(null);
+            UUID nextId = next
+                .filter(reference -> !reference.inline())
+                .map(reference -> reference.manifestId().value()).orElse(null);
             if (java.util.Objects.equals(currentId, nextId)) {
                 return;
             }
@@ -515,13 +537,110 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     }
 
     /**
+     * Atomically commits an inline-packed latest reference (metadata header + raw binary payload
+     * in one single atomic file replacement, eliminating separate chunk, checksum sidecar, and
+     * manifest files for small {@code PLAIN} objects).
+     */
+    Mono<Void> commitLatestInline(
+            String bucket,
+            String key,
+            byte[] inlinePayload,
+            UnaryOperator<Optional<Reference>> mutation) {
+        byte[] safePayload = inlinePayload == null ? new byte[0] : inlinePayload;
+        String coordinate = indexKey(bucket, key);
+        return mutationLeases.<Void>withLease(coordinate, () -> Mono.defer(() -> {
+            Optional<Reference> current = Optional.ofNullable(currentReferences.get(coordinate));
+            Optional<Reference> next = java.util.Objects.requireNonNull(
+                mutation.apply(current), "reference mutation must not return null");
+            if (next.isEmpty()) {
+                return Mono.empty();
+            }
+            Reference nextRef = next.orElseThrow();
+            byte[] fileBytes = buildInlineFileBytes(nextRef, safePayload);
+            return writeReferenceBytes(nextRef, fileBytes)
+                .then(Mono.<Void>fromRunnable(() -> updateLiveManifestIndex(current, next)));
+        }));
+    }
+
+    Mono<byte[]> readVerifiedInlinePayload(String bucket, String key, Reference expected) {
+        return Mono.fromCallable(() -> readInlinePayloadFromFile(referencePath(bucket, key), expected))
+            .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    private byte[] buildInlineFileBytes(Reference reference, byte[] payload) {
+        byte[] header = serialize(reference).getBytes(StandardCharsets.UTF_8);
+        byte[] combined = new byte[header.length + INLINE_PAYLOAD_MARKER_BYTES.length + payload.length];
+        System.arraycopy(header, 0, combined, 0, header.length);
+        System.arraycopy(INLINE_PAYLOAD_MARKER_BYTES, 0, combined, header.length, INLINE_PAYLOAD_MARKER_BYTES.length);
+        System.arraycopy(payload, 0, combined, header.length + INLINE_PAYLOAD_MARKER_BYTES.length, payload.length);
+        return combined;
+    }
+
+    private static byte[] readInlinePayloadFromFile(Path path, Reference expected) throws IOException {
+        byte[] raw = Files.readAllBytes(path);
+        int markerPos = indexOfMarker(raw, INLINE_PAYLOAD_MARKER_BYTES);
+        if (markerPos < 0) {
+            throw new StorageObjectIntegrityException(
+                "Inline object payload framing is missing for " + expected.bucket() + "/" + expected.key(),
+                null);
+        }
+        int payloadStart = markerPos + INLINE_PAYLOAD_MARKER_BYTES.length;
+        int payloadLen = raw.length - payloadStart;
+        if (payloadLen != expected.size()) {
+            throw new StorageObjectIntegrityException(
+                "Inline object payload length mismatch for " + expected.bucket() + "/" + expected.key()
+                    + ": expected " + expected.size() + " but found " + payloadLen,
+                null);
+        }
+        byte[] payload = java.util.Arrays.copyOfRange(raw, payloadStart, raw.length);
+        if (expected.inlineSha256() != null && !expected.inlineSha256().isBlank()) {
+            String actualSha = sha256Hex(payload);
+            if (!actualSha.equalsIgnoreCase(expected.inlineSha256())) {
+                throw new StorageObjectIntegrityException(
+                    "Inline object SHA-256 mismatch for " + expected.bucket() + "/" + expected.key(),
+                    null);
+            }
+        }
+        return payload;
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of().formatHex(digest.digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private static int indexOfMarker(byte[] haystack, byte[] needle) {
+        int limit = haystack.length - needle.length;
+        outer:
+        for (int i = 0; i <= limit; i++) {
+            if (haystack[i] != needle[0]) {
+                continue;
+            }
+            for (int j = 1; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    /**
      * Writes one complete deterministic reference asynchronously and atomically replaces its
      * visible name. This is runtime atomic visibility and normal-restart behavior, not a
      * stable-media or power-loss durability claim.
      */
     private Mono<Void> writeReference(Reference reference) {
+        return writeReferenceBytes(reference, serialize(reference).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private Mono<Void> writeReferenceBytes(Reference reference, byte[] content) {
         Path target = referencePath(reference.bucket(), reference.key());
-        byte[] content = serialize(reference).getBytes(StandardCharsets.UTF_8);
         return Mono.usingWhen(
                 prepareReferenceWrite(target),
                 pending -> writeTemporaryReference(pending.temporary(), content)
@@ -626,15 +745,23 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             return Optional.empty();
         }
         try {
-            return Optional.of(deserialize(Files.readString(path)));
+            return Optional.of(deserializeFileBytes(Files.readAllBytes(path)));
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read S3 object reference", e);
         }
     }
 
+    private Reference deserializeFileBytes(byte[] raw) {
+        int markerPos = indexOfMarker(raw, INLINE_PAYLOAD_MARKER_BYTES);
+        int headerLen = markerPos >= 0 ? markerPos : raw.length;
+        return deserialize(new String(raw, 0, headerLen, StandardCharsets.UTF_8));
+    }
+
     private String serialize(Reference reference) {
         Properties properties = new Properties();
-        properties.setProperty(SCHEMA_VERSION_PROPERTY, Integer.toString(CURRENT_SCHEMA_VERSION));
+        properties.setProperty(
+            SCHEMA_VERSION_PROPERTY,
+            Integer.toString(reference.inline() ? INLINE_SCHEMA_VERSION : CURRENT_SCHEMA_VERSION));
         properties.setProperty("bucket", reference.bucket());
         properties.setProperty("key", reference.key());
         if (reference.storageClass() != null) {
@@ -648,6 +775,12 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         properties.setProperty("versionId", reference.versionId().value());
         properties.setProperty("latest", LATEST_MARKER);
         properties.setProperty("createdAt", reference.createdAt().toString());
+        if (reference.inline()) {
+            properties.setProperty("reference.inline", "true");
+            if (reference.inlineSha256() != null) {
+                properties.setProperty("reference.inlineSha256", reference.inlineSha256());
+            }
+        }
         properties.setProperty("userMetadata.count", Integer.toString(reference.userMetadata().size()));
         int index = 0;
         for (Map.Entry<String, String> entry : reference.userMetadata().entrySet()) {
@@ -678,7 +811,9 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
 
         int schemaVersion = Integer.parseInt(
             properties.getProperty(SCHEMA_VERSION_PROPERTY, Integer.toString(LEGACY_SCHEMA_VERSION)));
-        if (schemaVersion != LEGACY_SCHEMA_VERSION && schemaVersion != CURRENT_SCHEMA_VERSION) {
+        if (schemaVersion != LEGACY_SCHEMA_VERSION
+                && schemaVersion != CURRENT_SCHEMA_VERSION
+                && schemaVersion != INLINE_SCHEMA_VERSION) {
             throw new IllegalArgumentException(
                 "Unsupported object manifest reference schema version: " + schemaVersion);
         }
@@ -705,6 +840,10 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             }
         }
 
+        boolean inline = schemaVersion == INLINE_SCHEMA_VERSION
+            || Boolean.parseBoolean(properties.getProperty("reference.inline", "false"));
+        String inlineSha256 = properties.getProperty("reference.inlineSha256");
+
         return new Reference(
             required(properties, "bucket"),
             required(properties, "key"),
@@ -715,7 +854,9 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             Long.parseLong(required(properties, "size")),
             ManifestId.of(UUID.fromString(required(properties, "manifestId"))),
             VersionId.of(required(properties, "versionId")),
-            ZonedDateTime.parse(required(properties, "createdAt")));
+            ZonedDateTime.parse(required(properties, "createdAt")),
+            inline,
+            inlineSha256);
     }
 
     private Path referencePath(String bucket, String key) {
@@ -991,10 +1132,27 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         long size,
         ManifestId manifestId,
         VersionId versionId,
-        ZonedDateTime createdAt) {
+        ZonedDateTime createdAt,
+        boolean inline,
+        String inlineSha256) {
 
         Reference {
             objectTags = objectTags == null ? Map.of() : Map.copyOf(objectTags);
+        }
+
+        Reference(
+                String bucket,
+                String key,
+                String storageClass,
+                String etag,
+                Map<String, String> userMetadata,
+                Map<String, String> objectTags,
+                long size,
+                ManifestId manifestId,
+                VersionId versionId,
+                ZonedDateTime createdAt) {
+            this(bucket, key, storageClass, etag, userMetadata, objectTags,
+                size, manifestId, versionId, createdAt, false, null);
         }
 
         static Reference from(S3Object object, ManifestId manifestId, VersionId versionId) {
@@ -1008,7 +1166,29 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                 object.size(),
                 manifestId,
                 versionId,
-                object.createdAt());
+                object.createdAt(),
+                false,
+                null);
+        }
+
+        static Reference inlineFrom(
+                S3Object object,
+                ManifestId syntheticManifestId,
+                VersionId versionId,
+                String inlineSha256) {
+            return new Reference(
+                object.key().bucket(),
+                object.key().key(),
+                object.storageClass(),
+                object.etag(),
+                object.userMetadata(),
+                object.objectTags(),
+                object.size(),
+                syntheticManifestId,
+                versionId,
+                object.createdAt(),
+                true,
+                inlineSha256);
         }
 
         ActiveS3Object toS3Object() {

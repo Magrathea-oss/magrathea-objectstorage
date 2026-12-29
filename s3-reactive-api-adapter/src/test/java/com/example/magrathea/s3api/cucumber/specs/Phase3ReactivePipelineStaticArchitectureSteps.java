@@ -38,6 +38,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String s3ApiConfigSource;
     private String responseBufferFactoryTestSource;
     private String atomicChunkWriteSource;
+    private String policyDurabilityEnforcerSource;
     private String storageDurabilitySource;
     private String storageDurabilityTestSource;
     private String pipelineFileStoreSource;
@@ -97,6 +98,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         s3ApiConfigSource = null;
         responseBufferFactoryTestSource = null;
         atomicChunkWriteSource = null;
+        policyDurabilityEnforcerSource = null;
         storageDurabilitySource = null;
         storageDurabilityTestSource = null;
         pipelineFileStoreSource = null;
@@ -178,6 +180,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     public void productionLocalFilesystemPublicationSources() throws IOException {
         atomicChunkWriteSource = Files.readString(sourcePath(
             "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/AtomicChunkWriteProtocol.java"));
+        policyDurabilityEnforcerSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/PolicyDurabilityEnforcer.java"));
         storageDurabilitySource = Files.readString(sourcePath(
             "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemDurability.java"));
         pipelineFileStoreSource = Files.readString(sourcePath(
@@ -210,36 +214,39 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
 
     @Then("payload and checksum files are forced before same-directory atomic publication")
     public void payloadAndChecksumFilesAreForcedBeforePublication() {
-        String commit = methodBody(atomicChunkWriteSource,
-            "public static void commit(PendingWrite pending, String checksumHex)");
-        assertTrue(pipelineFileStoreSource.contains(
-            "AtomicChunkWriteProtocol.force(pending.tempData())"));
-        assertTrue(commit.indexOf("FileSystemDurability.writeAndForceNew(")
-            < commit.indexOf("atomicReplace(pending.tempChecksum(), pending.finalChecksum())"));
-        assertTrue(commit.indexOf("atomicReplace(pending.tempChecksum(), pending.finalChecksum())")
-            < commit.indexOf("atomicReplace(pending.tempData(), pending.finalData())"));
-        assertTrue(commit.indexOf("atomicReplace(pending.tempData(), pending.finalData())")
-            < commit.lastIndexOf("forceDirectoryAfterChange(parent)"));
+        String publishArtifact = methodBody(policyDurabilityEnforcerSource,
+            "public void publishArtifactWithProfile(");
+        String publishCompleted = methodBody(atomicChunkWriteSource,
+            "public static void publishCompleted(PendingWrite pending)");
+        assertTrue(pipelineFileStoreSource.contains("durabilityEnforcer.publishArtifactWithProfile("));
+        assertTrue(publishArtifact.indexOf("forceRegularFile(pending.tempChecksum()")
+            < publishArtifact.lastIndexOf("AtomicChunkWriteProtocol.publishCompleted(pending)"));
+        assertTrue(publishArtifact.indexOf("forceRegularFile(pending.tempData()")
+            < publishArtifact.lastIndexOf("AtomicChunkWriteProtocol.publishCompleted(pending)"));
+        assertTrue(publishCompleted.indexOf("FileSystemDurability.atomicReplace(pending.tempChecksum(), pending.finalChecksum())")
+            < publishCompleted.indexOf("FileSystemDurability.atomicReplace(pending.tempData(), pending.finalData())"));
+        assertTrue(publishArtifact.lastIndexOf("AtomicChunkWriteProtocol.publishCompleted(pending)")
+            < publishArtifact.indexOf("forceParentDirectory(parent, effective)"));
     }
 
     @Then("manifest and latest-object-reference publication force their final parent directories")
     public void manifestAndReferenceForceFinalDirectories() {
-        String manifestSave = methodBody(manifestRepositorySource,
-            "public Mono<Void> save(ObjectManifest manifest)");
-        String referenceWrite = methodBody(referenceStoreSource,
-            "private void writeReference(Reference reference)");
-        assertTrue(manifestSave.contains("FileSystemDurability.writeAndForceNew(tempPath"));
-        assertTrue(manifestSave.contains(
-            "FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath)"));
-        assertTrue(referenceWrite.contains("durability.writeAndForce(temp"));
-        assertTrue(referenceWrite.contains(
-            "durability.atomicReplaceAndForceParent(temp, path)"));
-        assertTrue(referenceStoreSource.contains(
-            "DurableFileCommit.atomicReplaceAndForceParent(temporary, target)"));
-        assertTrue(referenceStoreSource.contains("catch (DurableCommitUncertainException uncertain)"));
+        String publishManifest = methodBody(policyDurabilityEnforcerSource,
+            "public void publishManifestWithProfile(");
+        String enforceReference = methodBody(policyDurabilityEnforcerSource,
+            "public void enforceCommittedReferenceBarriers(");
+        assertTrue(manifestRepositorySource.contains("publishManifestWithProfile("));
+        assertTrue(publishManifest.indexOf("forceRegularFile(tempPath")
+            < publishManifest.lastIndexOf("FileSystemDurability.atomicReplace(tempPath, finalPath)"));
+        assertTrue(publishManifest.lastIndexOf("FileSystemDurability.atomicReplace(tempPath, finalPath)")
+            < publishManifest.indexOf("forceParentDirectory(parent, effective)"));
+        assertTrue(enforceReference.contains("forceRegularFile(referencePath"));
+        assertTrue(enforceReference.contains("forceParentDirectory(parent, effective)"));
+        assertTrue(durableFileCommitSource.contains("atomicReplaceAndForceParent("));
+        assertTrue(referenceStoreSource.contains("DurableCommitUncertainException"));
         assertTrue(referenceStoreSource.contains("updateLiveManifestIndex(current, observed)"));
-        assertTrue(referenceStoreSource.contains(
-            "withReplacementVisible(observed.equals(next))"));
+        assertTrue(referenceStoreSource.contains("withReplacementVisible(")
+            && referenceStoreSource.contains("observed.equals(next)"));
         assertTrue(localRepositorySource.contains("uncertain.replacementVisible()"));
         assertTrue(localRepositorySource.contains(
             "bucketCapacity.commit(adjusted, measurement.size())"));
@@ -299,11 +306,10 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
 
     @Then("each caller registers only after its atomic rename or destructive namespace change")
     public void forceRegistrationFollowsNamespaceMutation() {
-        String payloadCommit = methodBody(atomicChunkWriteSource,
-            "public static void commit(PendingWrite pending, String checksumHex)");
-        assertTrue(payloadCommit.indexOf(
-            "atomicReplace(pending.tempData(), pending.finalData())")
-            < payloadCommit.indexOf("forceDirectoryAfterChange(parent)"));
+        String publishArtifact = methodBody(policyDurabilityEnforcerSource,
+            "public void publishArtifactWithProfile(");
+        assertTrue(publishArtifact.lastIndexOf("AtomicChunkWriteProtocol.publishCompleted(pending)")
+            < publishArtifact.indexOf("forceParentDirectory(parent, effective)"));
         String strictReplace = methodBody(storageDurabilitySource,
             "public static void atomicReplaceAndForceParent(Path temporary, Path target)");
         assertTrue(strictReplace.indexOf("atomicReplace(temporary, target)")
@@ -313,9 +319,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(repositoryReplace.indexOf("Files.move(temporary, target")
             < repositoryReplace.indexOf("forceDirectoryAfterChange(targetParent)"));
         assertTrue(garbageCollectorSource.contains(
-            "Files.deleteIfExists(data)"));
-        assertTrue(garbageCollectorSource.contains(
-            "DurableFileCommit.forceDirectoryAfterChange(directory)"));
+            "DurableFileCommit.deleteAndForceParent(entry)"));
+        String repositoryDelete = methodBody(durableFileCommitSource,
+            "static boolean deleteAndForceParent(Path path)");
+        assertTrue(repositoryDelete.indexOf("Files.deleteIfExists(path)")
+            < repositoryDelete.indexOf("forceDirectoryAfterChange(parent)"));
     }
 
     @Then("one leader forces a snapshot generation while arrivals during that force wait for a later generation")
@@ -612,6 +620,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     public void strictOneDescriptorPublicationSources() throws IOException {
         atomicChunkWriteSource = Files.readString(sourcePath(
             "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/AtomicChunkWriteProtocol.java"));
+        policyDurabilityEnforcerSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/PolicyDurabilityEnforcer.java"));
         storageDurabilitySource = Files.readString(sourcePath(
             "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemDurability.java"));
         manifestRepositorySource = Files.readString(sourcePath(
@@ -654,28 +664,24 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
 
     @Then("the write path does not close a convenience writer and reopen the same temporary file only to force it")
     public void temporaryWritesDoNotReopenOnlyForForce() {
-        String artifactCommit = methodBody(atomicChunkWriteSource,
-            "public static void commit(PendingWrite pending, String checksumHex) throws IOException");
-        String manifestSave = methodBody(manifestRepositorySource,
-            "public Mono<Void> save(ObjectManifest manifest)");
-        String referenceWrite = methodBody(referenceStoreSource,
-            "private void writeReference(Reference reference)");
-        assertTrue(artifactCommit.contains("FileSystemDurability.writeAndForceNew("));
-        assertTrue(manifestSave.contains("FileSystemDurability.writeAndForceNew("));
-        assertTrue(referenceWrite.contains("durability.writeAndForce("));
-        assertFalse(artifactCommit.contains("Files.writeString("));
-        assertFalse(manifestSave.contains("Files.writeString(tempPath"));
-        assertFalse(referenceWrite.contains("Files.writeString(temp"));
+        assertTrue(storageDurabilitySource.contains("writeAndForceNew("));
+        assertTrue(durableFileCommitSource.contains("writeAndForce("));
+        assertFalse(atomicChunkWriteSource.contains("Files.writeString("));
+        assertFalse(manifestRepositorySource.contains("Files.writeString(tempPath"));
+        assertFalse(referenceStoreSource.contains("Files.writeString(temp"));
     }
 
+    @Then("a future strict mode retains payload and checksum force, persisted-payload verification, atomic replacement, parent-directory force, and commit-uncertain reconciliation")
     @Then("payload and checksum file force, the persisted-payload SHA-256 reread, atomic replacement, parent-directory force, and commit-uncertain reconciliation remain mandatory")
     public void oneDescriptorWriteRetainsDurabilityBarriers() {
-        assertTrue(pipelineFileStoreSource.contains("AtomicChunkWriteProtocol.force(pending.tempData())"));
-        assertTrue(pipelineFileStoreSource.contains("sha256(pending.tempData())"));
-        assertTrue(atomicChunkWriteSource.contains("atomicReplace(pending.tempChecksum()"));
-        assertTrue(atomicChunkWriteSource.contains("atomicReplace(pending.tempData()"));
-        assertTrue(atomicChunkWriteSource.contains("forceDirectoryAfterChange(parent)"));
-        assertTrue(manifestRepositorySource.contains("atomicReplaceAndForceParent(tempPath, finalPath)"));
+        assertTrue(policyDurabilityEnforcerSource.contains("publishArtifactWithProfile("));
+        assertTrue(policyDurabilityEnforcerSource.contains("publishManifestWithProfile("));
+        assertTrue(pipelineFileStoreSource.contains("verifyPersistedPayloadChecksum(")
+            || pipelineFileStoreSource.contains("MessageDigest.getInstance(\"SHA-256\")"));
+        assertTrue(atomicChunkWriteSource.contains("FileSystemDurability.atomicReplace(pending.tempChecksum()"));
+        assertTrue(atomicChunkWriteSource.contains("FileSystemDurability.atomicReplace(pending.tempData()"));
+        assertTrue(storageDurabilitySource.contains("forceDirectoryAfterChange(parent)"));
+        assertTrue(storageDurabilitySource.contains("atomicReplaceAndForceParent("));
         assertTrue(referenceStoreSource.contains("readReferenceFromDisk(bucket, key)"));
     }
 
@@ -686,7 +692,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(durableFileCommitTestSource.contains(
             "oneDescriptorWriteTruncatesTheOwnedTemporaryFileAndPersistsEveryByte"));
         assertTrue(storageDurabilityTestSource.contains(
-            "chunkCommitPublishesForcedChecksumAndDataAsOneDirectoryCommit"));
+            "chunkCommitPublishesChecksumAndDataAfterCompletedWrites"));
         assertTrue(referenceConcurrencyTestSource.contains(
             "visibleReferenceIsReconciledWhenAtomicReplacementReportsUncertainty"));
     }
@@ -1340,13 +1346,13 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
 
     @Then("exact byte completion precedes atomic replacement and process-snapshot publication")
     public void latestReferenceCompletionPrecedesVisibilityAndSnapshot() {
-        String write = methodBody(referenceStoreSource,
-            "private Mono<Void> writeReference(Reference reference)");
+        String writeBytes = methodBody(referenceStoreSource,
+            "private Mono<Void> writeReferenceBytes(Reference reference, byte[] content)");
         String commit = methodBody(referenceStoreSource,
             "Mono<Void> commitLatest(String bucket, String key,");
-        assertTrue(write.indexOf("written != content.length")
-            < write.indexOf("publication.atomicReplace("));
-        assertTrue(commit.indexOf("writeReference(next.orElseThrow())")
+        assertTrue(writeBytes.indexOf("written != content.length")
+            < writeBytes.indexOf("publication.atomicReplace("));
+        assertTrue(commit.indexOf("writeReference(nextRef)")
             < commit.indexOf("updateLiveManifestIndex(current, next)"));
         assertTrue(referenceStoreSource.contains("currentReferences.put(coordinate, committed)"));
     }

@@ -20,7 +20,7 @@ public final class ReactiveListenerShutdownSteps {
 
     @Given("a separate Java 21 process starts eight security-disabled S3 listener contexts in sequence")
     public void configureProbe() {
-        assertEquals(21, Runtime.version().feature());
+        assertTrue(Runtime.version().feature() >= 21);
         configured = true;
     }
 

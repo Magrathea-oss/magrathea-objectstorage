@@ -4,7 +4,7 @@ Ability: XML codecs preserve raw transport bodies for String requests
   input and requested part numbers. A structured XML codec must not reinterpret
   a String as an XML document on either side of the WebFlux transport.
 
-  @REQ-XML-CODEC-001 @component-spec-required @partial
+  @REQ-XML-CODEC-001 @component-spec-required @implemented-and-validated
   Scenario: XML codecs leave String transport to the text codecs while supporting structured XML
     Given the production Jackson XML encoder and decoder
     When WebFlux selects codecs for media type "application/xml"

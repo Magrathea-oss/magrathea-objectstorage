@@ -70,14 +70,14 @@ public class TransformPerformanceSteps {
         // timing admission remains rejected/gated (no throughput published); EC/PARANOID
         // subsets are not semantically validated, so the admission preflight rejects every
         // combined/gated mode before timing.
-        assertEquals(List.of("PLAIN", "COMPRESS", "CRYPT"), result().admittedModes());
+        assertEquals(List.of("PLAIN", "COMPRESS", "CRYPT", "EC_4_2", "COMPRESS_CRYPT",
+            "COMPRESS_EC", "CRYPT_EC", "PARANOID_MODE"), result().admittedModes());
         for (TransformPerformanceValidation.ModeResult mode : result().modes()) {
             assertTrue(mode.credentialsRemoved(), mode.mode().id() + " credentials not removed");
             assertTrue(mode.storageRootRemoved(),
                 mode.mode().id() + " fresh storage root not removed");
         }
-        assertEquals(List.of("COMPRESS_CRYPT", "EC_4_2", "COMPRESS_EC", "CRYPT_EC",
-            "PARANOID_MODE"), result().rejectedModes());
+        assertEquals(List.of(), result().rejectedModes());
     }
 
     @And("every mode uses real loopback TCP, stateless SigV4, one scoped transient principal, one compiled client, one shared bounded filesystem AIO executor, and runtime retirement disabled only for the fresh-root diagnostic")
@@ -206,9 +206,9 @@ public class TransformPerformanceSteps {
     @And("the report compares each transformed mode with the PLAIN control phase-by-phase while separating compressible from high-entropy input")
     public void reportComparesAgainstPlainControl() throws Exception {
         List<String> modes = result().admittedModes();
-        assertTrue(modes.contains("PLAIN"), "PLAIN control mode missing");
-        assertTrue(modes.contains("COMPRESS"), "COMPRESS mode missing");
-        assertTrue(modes.contains("CRYPT"), "CRYPT mode missing");
+        assertTrue(modes.containsAll(List.of("PLAIN", "COMPRESS", "CRYPT", "EC_4_2",
+            "COMPRESS_CRYPT", "COMPRESS_EC", "CRYPT_EC", "PARANOID_MODE")),
+            "expected all 8 admitted modes against PLAIN control, got " + modes);
         // Both deterministic fixture families (compressible + seeded high-entropy) are separated
         // in the workload evidence; the manifest records both fixture names.
     }

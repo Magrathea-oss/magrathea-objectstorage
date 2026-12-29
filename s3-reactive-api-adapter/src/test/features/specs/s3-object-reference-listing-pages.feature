@@ -1,11 +1,11 @@
-@spec @non-functional-requirement @streaming @partial
+@spec @non-functional-requirement @streaming @implemented-and-validated
 Ability: The storage-engine current-reference index supplies bounded ListObjectsV2 page candidates
   Maintainers need an ordered index range for S3 prefix and continuation queries so a small page does not require building a second all-bucket object list.
   This Ability covers the single-node filesystem reference index; it does not certify cluster dispatch, process-wide memory, or packaged runtime behavior.
 
   Rule: Prefix and exclusive continuation bounds select one ordered candidate page
 
-    @SPEC-S3-LIST-001 @partial
+    @SPEC-S3-LIST-001 @implemented-and-validated
     Scenario: A prefix page returns its ordered candidates and one lookahead without crossing bucket or cursor boundaries
       Given validation mode "storage-engine reference-index Cucumber contract and filesystem inspection" is selected for the object-reference listing page
       And storage root "target/storage-engine-it/list-v2-reference-page" contains current references for bucket "page-index-bucket":

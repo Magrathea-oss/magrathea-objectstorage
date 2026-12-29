@@ -282,8 +282,7 @@ public class S3MultipartHandler {
                             var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
                                 PartNumber.of(partNumber), storedPart.etag(), storedPart.size()
                             );
-                            var updated = upload.withPart(part);
-                            return multipartUploadService.saveUpload(updated)
+                            return recordUploadedPartSerialized(uploadId, part)
                                 .then(ServerResponse.ok()
                                     .header("ETag", storedPart.etag())
                                     .contentType(MediaType.APPLICATION_XML)
@@ -556,8 +555,42 @@ public class S3MultipartHandler {
         return resolved;
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicReference<Mono<Void>>> partUpdateChains =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private Mono<Void> recordUploadedPartSerialized(
+            UploadId uploadId,
+            com.example.magrathea.objectstore.domain.valueobject.UploadPart part) {
+        var chainRef = partUpdateChains.computeIfAbsent(
+                uploadId.value(),
+                ignored -> new java.util.concurrent.atomic.AtomicReference<>(Mono.empty()));
+        return Mono.defer(() -> {
+            reactor.core.publisher.Sinks.Empty<Void> resultSink = reactor.core.publisher.Sinks.empty();
+            Mono<Void> step = Mono.<Void>defer(() -> multipartUploadService.findById(uploadId)
+                    .switchIfEmpty(Mono.error(new IllegalStateException("UploadId no longer active")))
+                    .flatMap(latest -> {
+                        if (!latest.isActive()) {
+                            return Mono.error(new IllegalStateException("UploadId no longer active"));
+                        }
+                        return multipartUploadService.saveUpload(latest.withPart(part)).then();
+                    })
+                    .doOnSuccess(ignored -> resultSink.tryEmitEmpty())
+                    .doOnError(resultSink::tryEmitError))
+                    .cache();
+            Mono<Void> prev = chainRef.getAndUpdate(c -> c.onErrorResume(e -> Mono.empty()).then(step));
+            return prev.onErrorResume(e -> Mono.empty()).then(step).then(resultSink.asMono());
+        });
+    }
+
     private static String normalizeEtag(String etag) {
-        return etag == null ? "" : etag.trim().replace("&quot;", "\"");
+        if (etag == null) {
+            return "";
+        }
+        String norm = etag.trim().replace("&quot;", "\"");
+        if (norm.length() >= 2 && norm.startsWith("\"") && norm.endsWith("\"")) {
+            norm = norm.substring(1, norm.length() - 1);
+        }
+        return norm;
     }
 
     private record CompletePartSpec(int partNumber, String etag) {

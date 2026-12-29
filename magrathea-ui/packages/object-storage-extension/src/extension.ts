@@ -11,8 +11,10 @@ const pages = [
   ['disk-sets', '/admin/disk-sets', 'objectStorage.nav.diskSets', 'disk-sets', 'storage', 'layers', 'disk-set'],
   ['policy-validation', '/admin/storage-policies/validate', 'objectStorage.nav.validatePolicy', 'policy-validation', 'configuration', 'checklist', 'storage-policy'],
   ['capacity', '/admin/capacity', 'objectStorage.nav.capacity', 'capacity', 'configuration', 'settings', 'bucket'],
-  ['diagnostics', '/admin/s3-diagnostics', 'objectStorage.nav.diagnostics', 'diagnostics', 'configuration', 'operations', 'operations'],
+  ['access-keys', '/admin/security/access-keys', 'objectStorage.nav.accessKeys', 'access-keys', 'configuration', 'settings', 'refresh'],
   ['key-management', '/admin/security/s3-keys', 'objectStorage.nav.keyManagement', 'key-management', 'configuration', 'settings', 'refresh'],
+  ['expiry-policy', '/admin/expiry-policy', 'objectStorage.nav.expiryPolicy', 'expiry-policy', 'configuration', 'operations', 'operations'],
+  ['diagnostics', '/admin/s3-diagnostics', 'objectStorage.nav.diagnostics', 'diagnostics', 'configuration', 'operations', 'operations'],
 ] as const
 
 const messages = {
@@ -20,6 +22,7 @@ const messages = {
     dashboard: 'Dashboard', backend: 'Backend status', policies: 'Storage policies',
     validatePolicy: 'Validate policy', devices: 'Storage devices', diskSets: 'Disk-set topology',
     capacity: 'Bucket capacity', dataHygiene: 'Data hygiene', observability: 'Observability',
+    accessKeys: 'Access keys & grants', expiryPolicy: 'Multipart expiry',
     diagnostics: 'S3 diagnostics', keyManagement: 'Local S3 keys', documentation: 'Documentation',
     primary: { objectStorage: 'Object Storage' },
     groups: { health: 'Assess service health', storage: 'Inspect storage', configuration: 'Administer configuration' },
@@ -36,6 +39,8 @@ const messages = {
       capacity: 'Admin Control Plane quota accounting.', dataHygiene: 'Recovery, garbage-collection, and scrub evidence.',
       'data-hygiene': 'Recovery, garbage-collection, and scrub evidence.',
       observability: 'Audit, metrics, and trace provider evidence.', diagnostics: 'A bounded S3 HeadObject diagnostic.',
+      'access-keys': 'Simple S3 access keys, per-bucket grants, and revocation.',
+      'expiry-policy': 'Cluster multipart upload idle-expiry policy.',
       'key-management': 'Metadata-only local S3 key status and additive rotation.',
       documentation: 'Product, operations, and API guidance.',
     },

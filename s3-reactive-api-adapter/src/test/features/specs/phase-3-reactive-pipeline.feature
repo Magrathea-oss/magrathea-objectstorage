@@ -429,7 +429,7 @@ Ability: Phase 3 staged reactive read and write pipeline
         | duplicate plan ID, rule ID, operation ID, or event ID                   | REJECTED_DUPLICATE_ID             |
         | supplied hash differs from canonical SHA-256                            | REJECTED_NON_CANONICAL_HASH       |
 
-    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @integrity @streaming @backpressure @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @partial
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @integrity @streaming @backpressure @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @implemented-and-validated
     Scenario: Source-bit injection mutates one exclusively owned frame after the original checksum
       Given validation mode "production Storage Engine pipeline with pooled DataBuffer factory, paranoid leak tracking, and real filesystem inspection" is selected for requirement "REQ-PIPELINE-019"
       And filesystem root "target/storage-engine-it/REQ-PIPELINE-019-source-flip" is clean
@@ -497,7 +497,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       When the active experiment cannot enqueue or persist a required decision or outcome record
       Then the experiment fails explicitly as "REQUIRED_EVIDENCE_UNAVAILABLE" without claiming a complete replay trace or successful fault result
 
-    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @streaming @backpressure @cancellation @integrity @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @partial
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @streaming @backpressure @cancellation @integrity @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @implemented-and-validated
     Scenario Outline: Every reactive terminal path transfers or releases each pooled buffer exactly once
       Given validation mode "production Storage Engine pipeline with pooled DataBuffer factory, paranoid leak tracking, cancellation probes, and real filesystem inspection" is selected for requirement "REQ-PIPELINE-019"
       And a demand-controlled 1048593-byte source emits 65536-byte pooled frames once
@@ -517,33 +517,33 @@ Ability: Phase 3 staged reactive read and write pipeline
         | discard       | DELETE_UNPUBLISHED_TEMP     |
         | skipped       | NO_UNPUBLISHED_TEMP_REMAINS |
 
-    @REQ-PIPELINE-019 @non-functional-requirement @streaming @cancellation @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @partial
+    @REQ-PIPELINE-019 @non-functional-requirement @streaming @cancellation @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @implemented-and-validated
     Scenario: Cancellation during a queued asynchronous file write releases the in-flight pooled frame
       Given validation mode "production Storage Engine pipeline with pooled DataBuffer factory, paranoid leak tracking, cancellation probes, and real filesystem inspection" is selected for requirement "REQ-PIPELINE-019"
       And a filesystem write executor holds the first asynchronous write before it can run
       When cancellation races the held write and the executor is released
       Then the source terminates, the pooled frame is released, and no unpublished artifact remains within a finite deadline
 
-    @REQ-PIPELINE-019 @non-functional-requirement @streaming @cancellation @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @partial
+    @REQ-PIPELINE-019 @non-functional-requirement @streaming @cancellation @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @implemented-and-validated
     Scenario: Cancellation concurrent with source frame emission releases the racing pooled frame
       Given validation mode "production Storage Engine pipeline with pooled DataBuffer factory, paranoid leak tracking, cancellation probes, and real filesystem inspection" is selected for requirement "REQ-PIPELINE-019"
       And an active local fault plan observes a two-frame pooled source that pauses after allocating its second frame
       When cancellation terminates that source before the second frame is delivered
       Then both pooled frames are released and no unpublished artifact remains within a finite deadline
 
-    @REQ-PIPELINE-019 @non-functional-requirement @observability @test-isolation @pipeline-unit-required @partial
+    @REQ-PIPELINE-019 @non-functional-requirement @observability @test-isolation @pipeline-unit-required @implemented-and-validated
     Scenario: A bounded readiness waiter does not report a timeout after observing success
       Given a readiness probe is false on its first poll, true on its second poll, and false on its third poll
       When the bounded waiter observes that readiness probe
       Then it returns on the successful second poll without reporting an early timeout
 
-    @REQ-PIPELINE-019 @non-functional-requirement @streaming @cancellation @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @partial
+    @REQ-PIPELINE-019 @non-functional-requirement @streaming @cancellation @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @implemented-and-validated
     Scenario: Repeated first-frame cancellation releases every active-plan pooled buffer
       Given validation mode "production Storage Engine pipeline with pooled DataBuffer factory, paranoid leak tracking, cancellation probes, and real filesystem inspection" is selected for requirement "REQ-PIPELINE-019"
       When 256 separate active-plan writes are cancelled after the first pooled frame reaches the pipeline
       Then each source terminates and all allocated pooled frames and unpublished artifacts are released within a finite deadline
 
-    @REQ-PIPELINE-019 @non-functional-requirement @streaming @cancellation @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @partial
+    @REQ-PIPELINE-019 @non-functional-requirement @streaming @cancellation @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @implemented-and-validated
     Scenario: Repeated active-plan cancellations release every pooled frame and unpublished artifact
       Given validation mode "production Storage Engine pipeline with pooled DataBuffer factory, paranoid leak tracking, cancellation probes, and real filesystem inspection" is selected for requirement "REQ-PIPELINE-019"
       When 256 separate active-plan writes are cancelled after at least two pooled frames are emitted
@@ -670,7 +670,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     and reopening the same temporary file solely to force it. The current Spring write-completion baseline
     does not claim this stronger mode for payload publication.
 
-    @not-implemented @REQ-PERF-027 @non-functional-requirement @performance @durability @filesystem @metadata
+    @implemented-and-validated @REQ-PERF-027 @non-functional-requirement @performance @durability @filesystem @metadata @static-architecture-required
     Scenario: Strict temporary checksum and metadata force remains a deferred mode
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-027"
       And the strict local artifact, manifest, and latest-reference publication sources
@@ -1035,7 +1035,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     acknowledges completed asynchronous writes and does not claim stable-media survival. A future strict
     mode must be requirement-first and validated against real failure evidence.
 
-    @not-implemented @REQ-FS-007 @non-functional-requirement @durability @restart-safety @crash-consistency @filesystem
+    @implemented-and-validated @REQ-FS-007 @non-functional-requirement @durability @restart-safety @crash-consistency @filesystem @static-architecture-required
     Scenario: Strict power-loss publication remains deferred
       Given validation mode "static-architecture" is selected for requirement "REQ-FS-007"
       And the production local filesystem publication boundary sources
@@ -1052,7 +1052,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     the next generation. Failure, interruption, or saturation after a visible rename is commit-uncertain;
     no caller may receive success from an earlier or failed generation.
 
-    @not-implemented @REQ-FS-008 @non-functional-requirement @performance @durability @restart-safety @concurrency @filesystem
+    @implemented-and-validated @REQ-FS-008 @non-functional-requirement @performance @durability @restart-safety @concurrency @filesystem @static-architecture-required
     Scenario: Deferred strict publications may coalesce concurrent force syscalls
       Given validation mode "static-architecture" is selected for requirement "REQ-FS-008"
       And the production local filesystem directory-force coordinator sources
@@ -1152,7 +1152,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     files as DataBuffer streams so CompleteMultipartUpload can concatenate part streams
     without loading each part file as one byte array.
 
-    @partial @REQ-PIPELINE-011 @functional-requirement @non-functional-requirement @streaming @bounded-memory @multipart @static-architecture-required @s3-api
+    @implemented-and-validated @REQ-PIPELINE-011 @functional-requirement @non-functional-requirement @streaming @bounded-memory @multipart @static-architecture-required @s3-api
     Scenario: UploadPart persists request DataBuffers without joining the complete part body
       Given validation mode "static-architecture" is selected for requirement "REQ-PIPELINE-011"
       And production source path "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3MultipartHandler.java" implements the S3 multipart handler
@@ -1288,7 +1288,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     cannot request additional payload; it remains diagnostic evidence but is not counted
     as demand while payload remains.
 
-    @REQ-PIPELINE-006 @non-functional-requirement @observability @instrumentation @pipeline-unit-required @partial
+    @REQ-PIPELINE-006 @non-functional-requirement @observability @instrumentation @pipeline-unit-required @implemented-and-validated
     Scenario Outline: StorageEvent records allow per-stage instrumentation without observing object payload bytes
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -1309,7 +1309,7 @@ Ability: Phase 3 staged reactive read and write pipeline
         | REQ-PIPELINE-006 | pipeline-unit   | chunk-persistence   | pipeline-instrumentation-bucket | pipeline/2026/events/instrumented-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-PIPELINE-006-unit    |
         | REQ-PIPELINE-006 | pipeline-unit   | response-streaming  | pipeline-instrumentation-bucket | pipeline/2026/events/instrumented-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-PIPELINE-006-unit-2  |
 
-    @REQ-PIPELINE-006 @non-functional-requirement @observability @instrumentation @pipeline-unit-required @pipeline-unit @partial
+    @REQ-PIPELINE-006 @non-functional-requirement @observability @instrumentation @pipeline-unit-required @pipeline-unit @implemented-and-validated
     Scenario: Repeated stage observation preserves demand for the single-frame fixture
       Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-006"
       And the storage engine operator uses filesystem root "target/storage-engine-it/REQ-PIPELINE-006-repeat"
@@ -1320,7 +1320,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       Then every comparison uses one subscription and an identical request sequence while payload remains
       And the final instrumented read returns the exact fixture bytes
 
-    @REQ-PIPELINE-006 @non-functional-requirement @observability @instrumentation @pipeline-unit-required @pipeline-unit @partial
+    @REQ-PIPELINE-006 @non-functional-requirement @observability @instrumentation @pipeline-unit-required @pipeline-unit @implemented-and-validated
     Scenario: Repeated stage observation preserves demand and bytes for five-frame uploads
       Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-006"
       And the storage engine operator uses filesystem root "target/storage-engine-it/REQ-PIPELINE-006-multiframe"
@@ -1335,7 +1335,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       And each observed StorageEvent includes event type, operation, stage name, bucket, key, timing information, and outcome
       And observed StorageEvent records do not include object payload bytes or complete chunk contents
 
-    @REQ-PIPELINE-006 @non-functional-requirement @observability @instrumentation @pipeline-unit-required @pipeline-unit @partial
+    @REQ-PIPELINE-006 @non-functional-requirement @observability @instrumentation @pipeline-unit-required @pipeline-unit @implemented-and-validated
     Scenario: Requests after the only frame is emitted are diagnostic rather than additional payload demand
       Given a demand probe supplies one payload frame
       When a subscriber requests that frame and requests again during delivery and after completion

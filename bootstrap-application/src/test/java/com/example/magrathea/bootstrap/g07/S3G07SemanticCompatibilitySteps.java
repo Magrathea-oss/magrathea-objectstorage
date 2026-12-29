@@ -51,9 +51,18 @@ public final class S3G07SemanticCompatibilitySteps {
     private String directoryBucketName;
     private Instant complianceUntil;
     private Instant governanceUntil;
+    private boolean securedMode;
+    private com.sun.net.httpserver.HttpServer webhookServer;
+    private final List<String> webhookPayloads = java.util.Collections.synchronizedList(new ArrayList<>());
 
     @After
     public void cleanup() throws IOException {
+        if (webhookServer != null) {
+            webhookServer.stop(0);
+            webhookServer = null;
+        }
+        webhookPayloads.clear();
+        securedMode = false;
         stopContext();
         deleteRecursively(tempRoot);
         deleteRecursively(catalogRoot);
@@ -721,19 +730,14 @@ public final class S3G07SemanticCompatibilitySteps {
         }
     }
 
-    // ── Scenario 7 (@config-only): Multi-ID Analytics, Inventory, Metrics, IntelligentTiering via canonical botocore URIs ──
+    // ── Scenario 7 (@config-only): Multi-ID Analytics, Metrics, IntelligentTiering via canonical botocore URIs ──
 
-    @When("the client executes PutBucketAnalyticsConfiguration, PutBucketInventoryConfiguration, PutBucketMetricsConfiguration, and PutBucketIntelligentTieringConfiguration for multiple configuration IDs via canonical botocore query parameters and restarts the server")
+    @When("the client executes PutBucketAnalyticsConfiguration, PutBucketMetricsConfiguration, and PutBucketIntelligentTieringConfiguration for multiple configuration IDs via canonical botocore query parameters and restarts the server")
     public void configureMultiIdFamiliesViaCanonicalBotocoreUris() throws Exception {
         for (String id : List.of("an-1", "an-2")) {
             String xml = "<AnalyticsConfiguration><Id>" + id + "</Id><Filter><Prefix>logs/</Prefix></Filter></AnalyticsConfiguration>";
             assertStatus(request("PUT", "/" + BUCKET, "analytics&id=" + id,
                     xml.getBytes(StandardCharsets.UTF_8), Map.of()), 200, "PutBucketAnalytics " + id);
-        }
-        for (String id : List.of("inv-1", "inv-2")) {
-            String xml = "<InventoryConfiguration><Id>" + id + "</Id><IsEnabled>true</IsEnabled><Schedule><Frequency>Daily</Frequency></Schedule></InventoryConfiguration>";
-            assertStatus(request("PUT", "/" + BUCKET, "inventory&id=" + id,
-                    xml.getBytes(StandardCharsets.UTF_8), Map.of()), 200, "PutBucketInventory " + id);
         }
         for (String id : List.of("met-1", "met-2")) {
             String xml = "<MetricsConfiguration><Id>" + id + "</Id><Filter><Prefix>data/</Prefix></Filter></MetricsConfiguration>";
@@ -749,19 +753,13 @@ public final class S3G07SemanticCompatibilitySteps {
         restartContext();
     }
 
-    @Then("GetBucketAnalyticsConfiguration, ListBucketAnalyticsConfigurations, GetBucketInventoryConfiguration, ListBucketInventoryConfigurations, GetBucketMetricsConfiguration, ListBucketMetricsConfigurations, GetBucketIntelligentTieringConfiguration, and ListBucketIntelligentTieringConfigurations return every persisted ID independently")
+    @Then("GetBucketAnalyticsConfiguration, ListBucketAnalyticsConfigurations, GetBucketMetricsConfiguration, ListBucketMetricsConfigurations, GetBucketIntelligentTieringConfiguration, and ListBucketIntelligentTieringConfigurations return every persisted ID independently")
     public void verifyMultiIdFamiliesAfterRestart() throws Exception {
         assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "analytics&id=an-1", new byte[0], Map.of()), 200, "GetAnalytics an-1")), "an-1", "an-1");
         assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "analytics&id=an-2", new byte[0], Map.of()), 200, "GetAnalytics an-2")), "an-2", "an-2");
         String listAnalytics = bodyStr(assertStatus(request("GET", "/" + BUCKET, "analytics", new byte[0], Map.of()), 200, "Canonical ListAnalytics without list-type"));
         assertContains(listAnalytics, "an-1", "ListAnalytics an-1");
         assertContains(listAnalytics, "an-2", "ListAnalytics an-2");
-
-        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "inventory&id=inv-1", new byte[0], Map.of()), 200, "GetInventory inv-1")), "inv-1", "inv-1");
-        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "inventory&id=inv-2", new byte[0], Map.of()), 200, "GetInventory inv-2")), "inv-2", "inv-2");
-        String listInventory = bodyStr(assertStatus(request("GET", "/" + BUCKET, "inventory", new byte[0], Map.of()), 200, "Canonical ListInventory without list-type"));
-        assertContains(listInventory, "inv-1", "ListInventory inv-1");
-        assertContains(listInventory, "inv-2", "ListInventory inv-2");
 
         assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metrics&id=met-1", new byte[0], Map.of()), 200, "GetMetrics met-1")), "met-1", "met-1");
         assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metrics&id=met-2", new byte[0], Map.of()), 200, "GetMetrics met-2")), "met-2", "met-2");
@@ -776,15 +774,11 @@ public final class S3G07SemanticCompatibilitySteps {
         assertContains(listTiering, "tier-2", "ListTiering tier-2");
     }
 
-    @Then("DeleteBucketAnalyticsConfiguration, DeleteBucketInventoryConfiguration, DeleteBucketMetricsConfiguration, and DeleteBucketIntelligentTieringConfiguration remove only the targeted ID")
+    @Then("DeleteBucketAnalyticsConfiguration, DeleteBucketMetricsConfiguration, and DeleteBucketIntelligentTieringConfiguration remove only the targeted ID")
     public void deleteTargetedIdOnly() throws Exception {
         assertStatus(request("DELETE", "/" + BUCKET, "analytics&id=an-1", new byte[0], Map.of()), 204, "Delete an-1");
         assertStatus(request("GET", "/" + BUCKET, "analytics&id=an-1", new byte[0], Map.of()), 404, "an-1 deleted");
         assertStatus(request("GET", "/" + BUCKET, "analytics&id=an-2", new byte[0], Map.of()), 200, "an-2 preserved");
-
-        assertStatus(request("DELETE", "/" + BUCKET, "inventory&id=inv-1", new byte[0], Map.of()), 204, "Delete inv-1");
-        assertStatus(request("GET", "/" + BUCKET, "inventory&id=inv-1", new byte[0], Map.of()), 404, "inv-1 deleted");
-        assertStatus(request("GET", "/" + BUCKET, "inventory&id=inv-2", new byte[0], Map.of()), 200, "inv-2 preserved");
 
         assertStatus(request("DELETE", "/" + BUCKET, "metrics&id=met-1", new byte[0], Map.of()), 204, "Delete met-1");
         assertStatus(request("GET", "/" + BUCKET, "metrics&id=met-1", new byte[0], Map.of()), 404, "met-1 deleted");
@@ -795,58 +789,247 @@ public final class S3G07SemanticCompatibilitySteps {
         assertStatus(request("GET", "/" + BUCKET, "intelligent-tiering&id=tier-2", new byte[0], Map.of()), 200, "tier-2 preserved");
     }
 
-    // ── Scenario 8 (@config-only): Cloud-External Accelerate, Notification, ABAC, and Canonical S3 Metadata Tables ──
+    // ── Scenario 8 (@config-only): Cloud-External Accelerate ──
 
-    @When("the client persists Accelerate, Notification, ABAC, and canonical S3 Metadata Tables configurations across a full server restart")
+    @When("the client persists PutBucketAccelerateConfiguration across a full server restart")
     public void configureCloudExternalFamiliesViaCanonicalUris() throws Exception {
         String accXml = "<AccelerateConfiguration><Status>Enabled</Status></AccelerateConfiguration>";
         assertStatus(request("PUT", "/" + BUCKET, "accelerate", accXml.getBytes(StandardCharsets.UTF_8), Map.of()),
                 200, "PutBucketAccelerateConfiguration");
+        restartContext();
+    }
 
-        String notifXml = "<NotificationConfiguration><QueueConfiguration><Id>q1</Id><Queue>arn:aws:sqs:us-east-1:123456789012:q1</Queue><Event>s3:ObjectCreated:*</Event></QueueConfiguration></NotificationConfiguration>";
-        assertStatus(request("PUT", "/" + BUCKET, "notification", notifXml.getBytes(StandardCharsets.UTF_8), Map.of()),
+    @Then("GetBucketAccelerateConfiguration returns the stored XML document after restart")
+    public void verifyCloudExternalFamiliesAfterRestart() throws Exception {
+        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "accelerate", new byte[0], Map.of()), 200, "GetBucketAccelerateConfiguration")), "Enabled", "accelerate");
+    }
+
+    // ── Scenario 9 (@implemented-and-validated): Local Event Notifications (Webhook + Bucket Sink) & Tag-Based ABAC ──
+
+    private static final String ADMIN_AK = "AKIAG07ADMIN00000001";
+    private static final String ADMIN_SK = "g07-admin-secret-key-at-least-32-chars!";
+    private static final String ALICE_AK = "AKIAG07ALICE00000002";
+    private static final String ALICE_SK = "g07-alice-secret-key-at-least-32-chars!";
+    private static final String EVENT_SINK_BUCKET = "g07-events-sink";
+
+    @When("the client configures PutBucketNotification and PutBucketNotificationConfiguration targeting a local webhook and event bucket with prefix filter {string}, configures PutBucketAbac tag-gated rules, and restarts the server")
+    public void configureNotificationsAndAbacAcrossRestart(String prefixFilter) throws Exception {
+        webhookPayloads.clear();
+        webhookServer = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        webhookServer.createContext("/s3-events", exchange -> {
+            byte[] payload = exchange.getRequestBody().readAllBytes();
+            webhookPayloads.add(new String(payload, StandardCharsets.UTF_8));
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().close();
+        });
+        webhookServer.start();
+        int webhookPort = webhookServer.getAddress().getPort();
+        String webhookUrl = "http://127.0.0.1:" + webhookPort + "/s3-events";
+
+        securedMode = true;
+        restartContext();
+
+        assertStatus(signedRequest("PUT", "/" + EVENT_SINK_BUCKET, "", new byte[0], Map.of(), ADMIN_AK, ADMIN_SK),
+                200, "Create event sink bucket");
+
+        String notifXml = "<NotificationConfiguration>"
+                + "<TopicConfiguration>"
+                + "<Id>webhook-invoices</Id>"
+                + "<Topic>arn:magrathea:webhook:" + webhookUrl + "</Topic>"
+                + "<Event>s3:ObjectCreated:*</Event>"
+                + "<Event>s3:ObjectRemoved:*</Event>"
+                + "<Filter><S3Key><FilterRule><Name>prefix</Name><Value>" + prefixFilter + "</Value></FilterRule></S3Key></Filter>"
+                + "</TopicConfiguration>"
+                + "<QueueConfiguration>"
+                + "<Id>bucket-invoices</Id>"
+                + "<Queue>arn:aws:s3:::" + EVENT_SINK_BUCKET + "/events</Queue>"
+                + "<Event>s3:ObjectCreated:*</Event>"
+                + "<Event>s3:ObjectRemoved:*</Event>"
+                + "<Filter><S3Key><FilterRule><Name>prefix</Name><Value>" + prefixFilter + "</Value></FilterRule></S3Key></Filter>"
+                + "</QueueConfiguration>"
+                + "</NotificationConfiguration>";
+        assertStatus(signedRequest("PUT", "/" + BUCKET, "notification",
+                notifXml.getBytes(StandardCharsets.UTF_8), Map.of("Content-Type", "application/xml"), ADMIN_AK, ADMIN_SK),
                 200, "PutBucketNotificationConfiguration");
 
-        String abacXml = "<AbacConfiguration><AbacRule><Id>ab1</Id><Principal>alice</Principal><Resource>/*</Resource><Action>s3:GetObject</Action></AbacRule></AbacConfiguration>";
-        assertStatus(request("PUT", "/" + BUCKET, "abac", abacXml.getBytes(StandardCharsets.UTF_8), Map.of()),
+        String abacXml = "<AbacConfiguration>"
+                + "<AbacRule>"
+                + "<Id>abac-finance-read</Id>"
+                + "<Principal>alice</Principal>"
+                + "<Resource>arn:aws:s3:::" + BUCKET + "/*</Resource>"
+                + "<Action>s3:GetObject</Action>"
+                + "<Condition><Tag>department</Tag><Value>finance</Value></Condition>"
+                + "</AbacRule>"
+                + "</AbacConfiguration>";
+        assertStatus(signedRequest("PUT", "/" + BUCKET, "abac",
+                abacXml.getBytes(StandardCharsets.UTF_8), Map.of("Content-Type", "application/xml"), ADMIN_AK, ADMIN_SK),
                 200, "PutBucketAbac");
-
-        // Canonical AWS S3 botocore verbs & query parameters for Metadata Tables
-        String metaXml = "<MetadataConfiguration><MetadataRule><Id>m1</Id><Status>ENABLED</Status><MetadataResourceType>TABLE</MetadataResourceType><MetadataResourceSubtype>JOURNAL</MetadataResourceSubtype></MetadataRule></MetadataConfiguration>";
-        assertStatus(request("POST", "/" + BUCKET, "metadataConfiguration", metaXml.getBytes(StandardCharsets.UTF_8), Map.of()),
-                200, "Canonical POST ?metadataConfiguration");
-
-        String metaTableXml = "<MetadataTableConfiguration><MetadataTableRule><Id>mt1</Id><Status>ENABLED</Status><MetadataTableName>tbl1</MetadataTableName><MetadataTableDatabase>db1</MetadataTableDatabase></MetadataTableRule></MetadataTableConfiguration>";
-        assertStatus(request("POST", "/" + BUCKET, "metadataTable", metaTableXml.getBytes(StandardCharsets.UTF_8), Map.of()),
-                200, "Canonical POST ?metadataTable");
-
-        String invTableXml = "<InventoryTableConfiguration><Id>it1</Id><DestinationFormat>PARQUET</DestinationFormat><ScheduleFrequency>DAILY</ScheduleFrequency><Enabled>true</Enabled></InventoryTableConfiguration>";
-        assertStatus(request("PUT", "/" + BUCKET, "metadataInventoryTable", invTableXml.getBytes(StandardCharsets.UTF_8), Map.of()),
-                200, "Canonical PUT ?metadataInventoryTable");
-
-        String jrnTableXml = "<JournalTableConfiguration><Id>jt1</Id><DestinationFormat>PARQUET</DestinationFormat><ScheduleFrequency>HOURLY</ScheduleFrequency><Enabled>true</Enabled></JournalTableConfiguration>";
-        assertStatus(request("PUT", "/" + BUCKET, "metadataJournalTable", jrnTableXml.getBytes(StandardCharsets.UTF_8), Map.of()),
-                200, "Canonical PUT ?metadataJournalTable");
 
         restartContext();
     }
 
-    @Then("GetBucketAccelerateConfiguration, GetBucketNotification, GetBucketNotificationConfiguration, GetBucketAbac, GetBucketMetadataConfiguration, GetBucketMetadataTableConfiguration, inventory table configuration, and journal table configuration return the stored XML documents after restart")
-    public void verifyCloudExternalFamiliesAfterRestart() throws Exception {
-        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "accelerate", new byte[0], Map.of()), 200, "GetBucketAccelerateConfiguration")), "Enabled", "accelerate");
-        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "notification", new byte[0], Map.of()), 200, "GetBucketNotificationConfiguration")), "s3:ObjectCreated:*", "notification");
-        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "abac", new byte[0], Map.of()), 200, "GetBucketAbac")), "ab1", "ABAC");
-        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metadataConfiguration", new byte[0], Map.of()), 200, "Canonical GET ?metadataConfiguration")), "m1", "metadataConfiguration");
-        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metadataTable", new byte[0], Map.of()), 200, "Canonical GET ?metadataTable")), "tbl1", "metadataTable");
-        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metadataInventoryTable", new byte[0], Map.of()), 200, "Canonical GET ?metadataInventoryTable")), "it1", "metadataInventoryTable");
-        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metadataJournalTable", new byte[0], Map.of()), 200, "Canonical GET ?metadataJournalTable")), "jt1", "metadataJournalTable");
+    @Then("GetBucketNotification, GetBucketNotificationConfiguration, and GetBucketAbac return the persisted configurations after restart")
+    public void verifyPersistedNotificationAndAbacAfterRestart() throws Exception {
+        String notifBody = bodyStr(assertStatus(signedRequest("GET", "/" + BUCKET, "notification",
+                new byte[0], Map.of(), ADMIN_AK, ADMIN_SK), 200, "GetBucketNotificationConfiguration"));
+        assertContains(notifBody, "s3:ObjectCreated:*", "notification event");
+        assertContains(notifBody, "prefix:invoices/", "notification filter");
+
+        String abacBody = bodyStr(assertStatus(signedRequest("GET", "/" + BUCKET, "abac",
+                new byte[0], Map.of(), ADMIN_AK, ADMIN_SK), 200, "GetBucketAbac"));
+        assertContains(abacBody, "abac-finance-read", "abac rule id");
+        assertContains(abacBody, "finance", "abac tag condition");
     }
 
-    @Then("DeleteBucketMetadataConfiguration and DeleteBucketMetadataTableConfiguration remove the metadata definitions cleanly")
-    public void deleteCanonicalMetadataConfigurations() throws Exception {
-        assertStatus(request("DELETE", "/" + BUCKET, "metadataConfiguration", new byte[0], Map.of()), 204, "Canonical DELETE ?metadataConfiguration");
+    @Then("uploading and deleting matching objects delivers authentic S3 Event v2.1 JSON notifications to both the webhook and local event bucket while filtering non-matching keys")
+    public void verifyWebhookAndBucketNotificationDelivery() throws Exception {
+        byte[] financePdf = "FINANCE-INVOICE-Q4-2026".getBytes(StandardCharsets.UTF_8);
+        assertStatus(signedRequest("PUT", "/" + BUCKET + "/invoices/q4.pdf", "",
+                financePdf, Map.of("x-amz-tagging", "department=finance"), ADMIN_AK, ADMIN_SK),
+                200, "PUT invoices/q4.pdf");
+
+        byte[] hrNote = "HR-CONFIDENTIAL-NOTE".getBytes(StandardCharsets.UTF_8);
+        assertStatus(signedRequest("PUT", "/" + BUCKET + "/drafts/hr.txt", "",
+                hrNote, Map.of("x-amz-tagging", "department=hr"), ADMIN_AK, ADMIN_SK),
+                200, "PUT drafts/hr.txt");
+
+        if (webhookPayloads.size() != 1) {
+            throw new AssertionError("Expected 1 webhook notification (filtered by invoices/), got " + webhookPayloads.size() + ": " + webhookPayloads);
+        }
+        assertContains(webhookPayloads.get(0), "\"eventVersion\":\"2.1\"", "S3 Event v2.1");
+        assertContains(webhookPayloads.get(0), "\"eventName\":\"ObjectCreated:Put\"", "Put eventName");
+        assertContains(webhookPayloads.get(0), "\"key\":\"invoices/q4.pdf\"", "matching key");
+
+        // Verify local event-sink bucket also received the event JSON object
+        String listXml = bodyStr(assertStatus(signedRequest("GET", "/" + EVENT_SINK_BUCKET, "list-type=2&prefix=events/",
+                new byte[0], Map.of(), ADMIN_AK, ADMIN_SK), 200, "List event sink bucket"));
+        assertContains(listXml, "events/" + BUCKET + "/", "stored event JSON key");
+        assertNotContains(listXml, "hr.txt", "filtered non-matching key");
+
+        // Also upload a second matching key and delete it to verify ObjectRemoved:Delete delivery
+        assertStatus(signedRequest("PUT", "/" + BUCKET + "/invoices/temp.pdf", "",
+                "TEMP".getBytes(StandardCharsets.UTF_8), Map.of(), ADMIN_AK, ADMIN_SK), 200, "PUT temp.pdf");
+        assertStatus(signedRequest("DELETE", "/" + BUCKET + "/invoices/temp.pdf", "",
+                new byte[0], Map.of(), ADMIN_AK, ADMIN_SK), 204, "DELETE temp.pdf");
+        if (webhookPayloads.size() != 3) {
+            throw new AssertionError("Expected 3 webhook events after second PUT + DELETE, got " + webhookPayloads.size());
+        }
+        assertContains(webhookPayloads.get(2), "\"eventName\":\"ObjectRemoved:Delete\"", "Delete eventName");
+    }
+
+    @Then("tag-based ABAC rules allow matching tagged object reads and reject non-matching tags with AccessDenied")
+    public void verifyAbacRuntimeTagEnforcement() throws Exception {
+        // Alice has NO static IAM allow rule on BUCKET — access is governed purely by PutBucketAbac!
+        HttpResponse<byte[]> allowed = signedRequest("GET", "/" + BUCKET + "/invoices/q4.pdf", "",
+                new byte[0], Map.of(), ALICE_AK, ALICE_SK);
+        assertStatus(allowed, 200, "Alice ABAC allowed on department=finance");
+        assertContains(bodyStr(allowed), "FINANCE-INVOICE-Q4-2026", "Alice read payload");
+
+        HttpResponse<byte[]> denied = signedRequest("GET", "/" + BUCKET + "/drafts/hr.txt", "",
+                new byte[0], Map.of(), ALICE_AK, ALICE_SK);
+        assertStatus(denied, 403, "Alice ABAC denied on department=hr");
+        assertContains(bodyStr(denied), "AccessDenied", "AccessDenied XML code");
+    }
+
+    // ── Scenario 10 (@implemented-and-validated): Local Bucket Inventory Reports & S3 Metadata Tables ──
+
+    private static final String INVENTORY_DEST_BUCKET = "g07-inventory-dest";
+    private static final String METADATA_DB_BUCKET = "g07-meta-db";
+
+    @When("the client configures PutBucketInventoryConfiguration, CreateBucketMetadataConfiguration, CreateBucketMetadataTableConfiguration, UpdateBucketMetadataInventoryTableConfiguration, and UpdateBucketMetadataJournalTableConfiguration across a full server restart")
+    public void configureInventoryAndMetadataTablesAcrossRestart() throws Exception {
+        assertStatus(request("PUT", "/" + INVENTORY_DEST_BUCKET, "", new byte[0], Map.of()), 200, "Create inventory dest bucket");
+        assertStatus(request("PUT", "/" + METADATA_DB_BUCKET, "", new byte[0], Map.of()), 200, "Create metadata db bucket");
+
+        String inv1 = "<InventoryConfiguration>"
+                + "<Id>inv-1</Id>"
+                + "<IsEnabled>true</IsEnabled>"
+                + "<Destination><S3BucketDestination>"
+                + "<Format>CSV</Format>"
+                + "<Bucket>arn:aws:s3:::" + INVENTORY_DEST_BUCKET + "</Bucket>"
+                + "<Prefix>daily-inv</Prefix>"
+                + "</S3BucketDestination></Destination>"
+                + "<Schedule><Frequency>Daily</Frequency></Schedule>"
+                + "</InventoryConfiguration>";
+        assertStatus(request("PUT", "/" + BUCKET, "inventory&id=inv-1", inv1.getBytes(StandardCharsets.UTF_8), Map.of()),
+                200, "PutBucketInventory inv-1");
+
+        String inv2 = "<InventoryConfiguration><Id>inv-2</Id><IsEnabled>false</IsEnabled><Schedule><Frequency>Weekly</Frequency></Schedule></InventoryConfiguration>";
+        assertStatus(request("PUT", "/" + BUCKET, "inventory&id=inv-2", inv2.getBytes(StandardCharsets.UTF_8), Map.of()),
+                200, "PutBucketInventory inv-2");
+
+        String metaXml = "<MetadataConfiguration><MetadataRule><Id>m1</Id><Status>ENABLED</Status><MetadataResourceType>TABLE</MetadataResourceType><MetadataResourceSubtype>JOURNAL</MetadataResourceSubtype></MetadataRule></MetadataConfiguration>";
+        assertStatus(request("POST", "/" + BUCKET, "metadataConfiguration", metaXml.getBytes(StandardCharsets.UTF_8), Map.of()),
+                200, "CreateBucketMetadataConfiguration");
+
+        String metaTableXml = "<MetadataTableConfiguration><MetadataTableRule><Id>mt1</Id><Status>ENABLED</Status><MetadataTableName>obj_ledger</MetadataTableName><MetadataTableDatabase>" + METADATA_DB_BUCKET + "</MetadataTableDatabase></MetadataTableRule></MetadataTableConfiguration>";
+        assertStatus(request("POST", "/" + BUCKET, "metadataTable", metaTableXml.getBytes(StandardCharsets.UTF_8), Map.of()),
+                200, "CreateBucketMetadataTableConfiguration");
+
+        String invTableXml = "<InventoryTableConfiguration><Id>it1</Id><DestinationFormat>JSON</DestinationFormat><ScheduleFrequency>DAILY</ScheduleFrequency><Enabled>true</Enabled></InventoryTableConfiguration>";
+        assertStatus(request("PUT", "/" + BUCKET, "metadataInventoryTable", invTableXml.getBytes(StandardCharsets.UTF_8), Map.of()),
+                200, "UpdateBucketMetadataInventoryTableConfiguration");
+
+        String jrnTableXml = "<JournalTableConfiguration><Id>jt1</Id><DestinationFormat>JSON</DestinationFormat><ScheduleFrequency>HOURLY</ScheduleFrequency><Enabled>true</Enabled></JournalTableConfiguration>";
+        assertStatus(request("PUT", "/" + BUCKET, "metadataJournalTable", jrnTableXml.getBytes(StandardCharsets.UTF_8), Map.of()),
+                200, "UpdateBucketMetadataJournalTableConfiguration");
+
+        restartContext();
+    }
+
+    @Then("GetBucketInventoryConfiguration, ListBucketInventoryConfigurations, GetBucketMetadataConfiguration, GetBucketMetadataTableConfiguration, inventory table configuration, and journal table configuration survive restart")
+    public void verifyInventoryAndMetadataConfigsSurviveRestart() throws Exception {
+        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "inventory&id=inv-1", new byte[0], Map.of()), 200, "GetInventory inv-1")), "daily-inv", "inv-1 prefix");
+        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "inventory&id=inv-2", new byte[0], Map.of()), 200, "GetInventory inv-2")), "inv-2", "inv-2");
+        String listInv = bodyStr(assertStatus(request("GET", "/" + BUCKET, "inventory", new byte[0], Map.of()), 200, "ListInventory"));
+        assertContains(listInv, "inv-1", "ListInventory inv-1");
+        assertContains(listInv, "inv-2", "ListInventory inv-2");
+
+        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metadataConfiguration", new byte[0], Map.of()), 200, "GetMetadataConfiguration")), "m1", "m1");
+        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metadataTable", new byte[0], Map.of()), 200, "GetMetadataTableConfiguration")), "obj_ledger", "obj_ledger");
+        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metadataInventoryTable", new byte[0], Map.of()), 200, "GetInventoryTable")), "it1", "it1");
+        assertContains(bodyStr(assertStatus(request("GET", "/" + BUCKET, "metadataJournalTable", new byte[0], Map.of()), 200, "GetJournalTable")), "jt1", "jt1");
+    }
+
+    @Then("object mutations materialize MD5-verified S3 Inventory CSV and manifest artifacts plus queryable journal and inventory metadata table records in their target local buckets")
+    public void verifyMaterializedInventoryAndMetadataTables() throws Exception {
+        assertStatus(request("PUT", "/" + BUCKET + "/datasets/alpha.csv", "", "id,val\n1,100\n".getBytes(StandardCharsets.UTF_8), Map.of()), 200, "PUT alpha.csv");
+        assertStatus(request("PUT", "/" + BUCKET + "/datasets/ephemeral.tmp", "", "temp".getBytes(StandardCharsets.UTF_8), Map.of()), 200, "PUT ephemeral.tmp");
+        assertStatus(request("DELETE", "/" + BUCKET + "/datasets/ephemeral.tmp", "", new byte[0], Map.of()), 204, "DELETE ephemeral.tmp");
+
+        // 1. Verify S3 Inventory CSV + manifest.json + manifest.checksum MD5
+        String invPrefix = "daily-inv/" + BUCKET + "/inv-1";
+        byte[] manifestBytes = assertStatus(request("GET", "/" + INVENTORY_DEST_BUCKET + "/" + invPrefix + "/manifest.json", "", new byte[0], Map.of()), 200, "GET inventory manifest.json").body();
+        String checksumText = bodyStr(assertStatus(request("GET", "/" + INVENTORY_DEST_BUCKET + "/" + invPrefix + "/manifest.checksum", "", new byte[0], Map.of()), 200, "GET inventory manifest.checksum")).trim();
+        String expectedMd5 = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("MD5").digest(manifestBytes));
+        if (!expectedMd5.equals(checksumText)) {
+            throw new AssertionError("Inventory manifest.checksum mismatch: expected " + expectedMd5 + " got " + checksumText);
+        }
+        String invCsv = bodyStr(assertStatus(request("GET", "/" + INVENTORY_DEST_BUCKET + "/" + invPrefix + "/data/inventory.csv", "", new byte[0], Map.of()), 200, "GET inventory.csv"));
+        assertContains(invCsv, "\"datasets/alpha.csv\"", "live object in inventory.csv");
+        assertNotContains(invCsv, "\"datasets/ephemeral.tmp\"", "deleted object excluded from live inventory.csv");
+
+        // 2. Verify S3 Metadata Journal Table & Inventory Table
+        String journalJsonl = bodyStr(assertStatus(request("GET", "/" + METADATA_DB_BUCKET + "/_metadata-tables/obj_ledger/journal/latest.jsonl", "", new byte[0], Map.of()), 200, "GET journal/latest.jsonl"));
+        assertContains(journalJsonl, "\"key\":\"datasets/alpha.csv\"", "alpha.csv in journal");
+        assertContains(journalJsonl, "\"operation\":\"PUT\"", "PUT operation in journal");
+        assertContains(journalJsonl, "\"key\":\"datasets/ephemeral.tmp\"", "ephemeral.tmp in journal");
+        assertContains(journalJsonl, "\"operation\":\"DELETE\"", "DELETE operation in journal");
+
+        String invTableJsonl = bodyStr(assertStatus(request("GET", "/" + METADATA_DB_BUCKET + "/_metadata-tables/obj_ledger/inventory/latest.jsonl", "", new byte[0], Map.of()), 200, "GET inventory/latest.jsonl"));
+        assertContains(invTableJsonl, "\"key\":\"datasets/alpha.csv\"", "alpha.csv in metadata inventory table");
+        assertNotContains(invTableJsonl, "\"key\":\"datasets/ephemeral.tmp\"", "deleted ephemeral.tmp absent from metadata inventory table");
+    }
+
+    @Then("DeleteBucketInventoryConfiguration, DeleteBucketMetadataConfiguration, and DeleteBucketMetadataTableConfiguration remove the targeted definitions cleanly")
+    public void verifyDeleteInventoryAndMetadataConfigurations() throws Exception {
+        assertStatus(request("DELETE", "/" + BUCKET, "inventory&id=inv-1", new byte[0], Map.of()), 204, "Delete inv-1");
+        assertStatus(request("GET", "/" + BUCKET, "inventory&id=inv-1", new byte[0], Map.of()), 404, "inv-1 absent");
+        assertStatus(request("GET", "/" + BUCKET, "inventory&id=inv-2", new byte[0], Map.of()), 200, "inv-2 preserved");
+
+        assertStatus(request("DELETE", "/" + BUCKET, "metadataConfiguration", new byte[0], Map.of()), 204, "Delete metadataConfiguration");
         assertStatus(request("GET", "/" + BUCKET, "metadataConfiguration", new byte[0], Map.of()), 404, "metadataConfiguration absent");
-        assertStatus(request("DELETE", "/" + BUCKET, "metadataTable", new byte[0], Map.of()), 204, "Canonical DELETE ?metadataTable");
+        assertStatus(request("DELETE", "/" + BUCKET, "metadataTable", new byte[0], Map.of()), 204, "Delete metadataTable");
         assertStatus(request("GET", "/" + BUCKET, "metadataTable", new byte[0], Map.of()), 404, "metadataTable absent");
     }
 
@@ -937,20 +1120,37 @@ public final class S3G07SemanticCompatibilitySteps {
     }
 
     private void startContext() {
+        List<String> props = new ArrayList<>(List.of(
+                "server.port=0",
+                "admin.server.port=0",
+                "magrathea.object-store.backend=storage-engine",
+                "storage.engine.filesystem.root=" + tempRoot.toAbsolutePath(),
+                "storage.engine.filesystem.node-count=1",
+                "storage.engine.policies.dir=" + policiesDir.toAbsolutePath(),
+                "storage.engine.devices.dir=" + devicesDir.toAbsolutePath(),
+                "storage.engine.disksets.dir=" + disksetsDir.toAbsolutePath(),
+                "storage.engine.maintenance.enabled=false",
+                "s3.security.enabled=" + securedMode,
+                "logging.level.root=WARN"));
+        if (securedMode) {
+            props.addAll(List.of(
+                    "s3.security.region=us-east-1",
+                    "s3.security.key-file=" + tempRoot.resolve("metadata/security/s3-local-master.key").toAbsolutePath(),
+                    "s3.security.audit-file=" + tempRoot.resolve("metadata/security/s3-audit.jsonl").toAbsolutePath(),
+                    "s3.security.credentials[0].access-key=" + ADMIN_AK,
+                    "s3.security.credentials[0].secret-key=" + ADMIN_SK,
+                    "s3.security.credentials[0].principal=admin",
+                    "s3.security.credentials[1].access-key=" + ALICE_AK,
+                    "s3.security.credentials[1].secret-key=" + ALICE_SK,
+                    "s3.security.credentials[1].principal=alice",
+                    "s3.security.allow-rules[0].principal=admin",
+                    "s3.security.allow-rules[0].action=*",
+                    "s3.security.allow-rules[0].bucket=*",
+                    "s3.security.allow-rules[0].key-prefix="));
+        }
         activeContext = new SpringApplicationBuilder(MagratheaApplication.class)
                 .profiles("storage-engine")
-                .properties(
-                        "server.port=0",
-                        "admin.server.port=0",
-                        "magrathea.object-store.backend=storage-engine",
-                        "storage.engine.filesystem.root=" + tempRoot.toAbsolutePath(),
-                        "storage.engine.filesystem.node-count=1",
-                        "storage.engine.policies.dir=" + policiesDir.toAbsolutePath(),
-                        "storage.engine.devices.dir=" + devicesDir.toAbsolutePath(),
-                        "storage.engine.disksets.dir=" + disksetsDir.toAbsolutePath(),
-                        "storage.engine.maintenance.enabled=false",
-                        "s3.security.enabled=false",
-                        "logging.level.root=WARN")
+                .properties(props.toArray(String[]::new))
                 .run();
         activePort = activeContext.getBean(Environment.class).getRequiredProperty("local.server.port", Integer.class);
     }
@@ -976,6 +1176,79 @@ public final class S3G07SemanticCompatibilitySteps {
                 : HttpRequest.BodyPublishers.ofByteArray(body);
         builder.method(method, pub);
         return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    private HttpResponse<byte[]> signedRequest(
+            String method, String path, String query, byte[] body, Map<String, String> extraHeaders,
+            String accessKey, String secretKey) throws Exception {
+        byte[] payload = body == null ? new byte[0] : body;
+        String host = "127.0.0.1:" + activePort;
+        String amzDate = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+                .withZone(java.time.ZoneOffset.UTC)
+                .format(Instant.now());
+        String dateStamp = amzDate.substring(0, 8);
+        String payloadHash = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(payload));
+
+        java.util.TreeMap<String, String> canonicalHeaders = new java.util.TreeMap<>();
+        canonicalHeaders.put("host", host);
+        canonicalHeaders.put("x-amz-content-sha256", payloadHash);
+        canonicalHeaders.put("x-amz-date", amzDate);
+        extraHeaders.forEach((k, v) -> canonicalHeaders.put(k.toLowerCase(java.util.Locale.ROOT), v.trim()));
+
+        String canonicalQuery = "";
+        if (query != null && !query.isEmpty()) {
+            List<String> pairs = new ArrayList<>();
+            for (String p : query.split("&")) {
+                int eq = p.indexOf('=');
+                String k = eq >= 0 ? p.substring(0, eq) : p;
+                String v = eq >= 0 ? p.substring(eq + 1) : "";
+                pairs.add(sigv4Encode(k) + "=" + sigv4Encode(v));
+            }
+            java.util.Collections.sort(pairs);
+            canonicalQuery = String.join("&", pairs);
+        }
+
+        StringBuilder hdrBlock = new StringBuilder();
+        List<String> signedHeaderNames = new ArrayList<>();
+        canonicalHeaders.forEach((k, v) -> {
+            hdrBlock.append(k).append(':').append(v).append('\n');
+            signedHeaderNames.add(k);
+        });
+        String signedHeaders = String.join(";", signedHeaderNames);
+        String canonicalReq = method + "\n" + path + "\n" + canonicalQuery + "\n"
+                + hdrBlock + "\n" + signedHeaders + "\n" + payloadHash;
+        String canonHash = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(canonicalReq.getBytes(StandardCharsets.UTF_8)));
+        String scope = dateStamp + "/us-east-1/s3/aws4_request";
+        String stringToSign = "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + canonHash;
+        byte[] kDate = hmacSha256(("AWS4" + secretKey).getBytes(StandardCharsets.UTF_8), dateStamp);
+        byte[] kRegion = hmacSha256(kDate, "us-east-1");
+        byte[] kService = hmacSha256(kRegion, "s3");
+        byte[] kSigning = hmacSha256(kService, "aws4_request");
+        String signature = java.util.HexFormat.of().formatHex(hmacSha256(kSigning, stringToSign));
+        String authHeader = "AWS4-HMAC-SHA256 Credential=" + accessKey + "/" + scope
+                + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
+
+        Map<String, String> allHeaders = new LinkedHashMap<>(extraHeaders);
+        allHeaders.put("x-amz-date", amzDate);
+        allHeaders.put("x-amz-content-sha256", payloadHash);
+        allHeaders.put("Authorization", authHeader);
+        return request(method, path, query, payload, allHeaders);
+    }
+
+    private static String sigv4Encode(String s) {
+        return java.net.URLEncoder.encode(s, StandardCharsets.UTF_8)
+                .replace("+", "%20")
+                .replace("*", "%2A")
+                .replace("%7E", "~");
+    }
+
+    private static byte[] hmacSha256(byte[] key, String data) throws Exception {
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
+        return mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
     }
 
     private static HttpResponse<byte[]> assertStatus(HttpResponse<byte[]> resp, int expected, String label) {

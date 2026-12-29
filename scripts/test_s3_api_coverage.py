@@ -26,19 +26,39 @@ class OperationEvidenceAggregationTest(unittest.TestCase):
             "  When DeleteObjectTagging is requested\n"
             "  Then the tag set is empty",
         )
-        absent = (
-            "s3-reactive-api-adapter/src/test/features/requirements/absent.feature",
-            "DeleteObjectTagging does not support a separately declared behavior",
-            {"@functional-requirement", "@absent"},
-            "Scenario: DeleteObjectTagging has a separately absent behavior\n"
-            "  When DeleteObjectTagging is requested\n"
-            "  Then that behavior is not available",
+        for conflicting_tag in ("@absent", "@partial", "@not-implemented", "@config-only", "@placeholder"):
+            conflicting = (
+                "s3-reactive-api-adapter/src/test/features/requirements/conflicting.feature",
+                "DeleteObjectTagging has an unresolved limitation",
+                {"@functional-requirement", conflicting_tag},
+                "Scenario: DeleteObjectTagging has an unresolved limitation\n"
+                "  When DeleteObjectTagging is requested\n"
+                "  Then that behavior is limited",
+            )
+            status, _, _ = GENERATOR.evidence_for(
+                "DeleteObjectTagging", [validated, conflicting])
+            self.assertEqual("partial", status, f"Expected partial when conflicting tag is {conflicting_tag}")
+
+    def test_all_validated_requirements_promote_operation_to_implemented_and_validated(self) -> None:
+        single_node = (
+            "s3-reactive-api-adapter/src/test/features/requirements/single-node.feature",
+            "GetBucketTagging returns the configured tag set",
+            {"@functional-requirement", "@implemented-and-validated", "@webclient-required", "@awscli-required"},
+            "Scenario: GetBucketTagging returns the configured tag set\n"
+            "  When GetBucketTagging is requested\n"
+            "  Then the tag set matches",
         )
-
-        status, _, _ = GENERATOR.evidence_for(
-            "DeleteObjectTagging", [validated, absent])
-
-        self.assertEqual("partial", status)
+        restart = (
+            "s3-reactive-api-adapter/src/test/features/requirements/durability.feature",
+            "GetBucketTagging survives full process restart",
+            {"@functional-requirement", "@implemented-and-validated", "@ep2-full-process-restart"},
+            "Scenario: GetBucketTagging survives full process restart\n"
+            "  When GetBucketTagging is requested\n"
+            "  Then the tag set matches after restart",
+        )
+        status, modes, _ = GENERATOR.evidence_for("GetBucketTagging", [single_node, restart])
+        self.assertEqual("implemented-and-validated", status)
+        self.assertIn("full process restart", modes)
 
 
 if __name__ == "__main__":

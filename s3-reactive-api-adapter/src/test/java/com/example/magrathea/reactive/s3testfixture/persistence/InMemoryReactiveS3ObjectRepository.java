@@ -289,11 +289,48 @@ public class InMemoryReactiveS3ObjectRepository
     public Flux<DataBuffer> findTorrent(String bucketName, ObjectKey key) {
         return findObjectByBucketNameAndKey(bucketName, key)
             .flatMapMany(obj -> {
-                var torrentContent = "Placeholder torrent file for %s/%s%nThis is a mock torrent response for S3 API compatibility."
-                    .formatted(bucketName, key.key());
-                var dataBuffer = DATA_BUFFER_FACTORY.wrap(torrentContent.getBytes(StandardCharsets.UTF_8));
-                return Flux.just(dataBuffer);
+                byte[] payload = contentByKey.getOrDefault(objectKeyStoreKey(obj.key()), new byte[0]);
+                byte[] torrentBytes = buildBitTorrentV1Metainfo(bucketName, key.key(), payload);
+                return Flux.just(DATA_BUFFER_FACTORY.wrap(torrentBytes));
             });
+    }
+
+    private static byte[] buildBitTorrentV1Metainfo(String bucketName, String key, byte[] payload) {
+        final int pieceLength = 262_144;
+        try {
+            var sha1 = java.security.MessageDigest.getInstance("SHA-1");
+            var pieces = new java.io.ByteArrayOutputStream();
+            if (payload.length == 0) {
+                pieces.write(sha1.digest(new byte[0]));
+            } else {
+                for (int offset = 0; offset < payload.length; offset += pieceLength) {
+                    int len = Math.min(pieceLength, payload.length - offset);
+                    sha1.reset();
+                    sha1.update(payload, offset, len);
+                    pieces.write(sha1.digest());
+                }
+            }
+            byte[] piecesBytes = pieces.toByteArray();
+            String announce = "http://localhost/" + bucketName + "/announce";
+            byte[] announceBytes = announce.getBytes(StandardCharsets.UTF_8);
+            byte[] nameBytes = key.getBytes(StandardCharsets.UTF_8);
+
+            var out = new java.io.ByteArrayOutputStream();
+            out.write('d');
+            out.write(("8:announce" + announceBytes.length + ":").getBytes(StandardCharsets.US_ASCII));
+            out.write(announceBytes);
+            out.write("4:infod".getBytes(StandardCharsets.US_ASCII));
+            out.write(("6:lengthi" + payload.length + "e").getBytes(StandardCharsets.US_ASCII));
+            out.write(("4:name" + nameBytes.length + ":").getBytes(StandardCharsets.US_ASCII));
+            out.write(nameBytes);
+            out.write(("12:piece lengthi" + pieceLength + "e").getBytes(StandardCharsets.US_ASCII));
+            out.write(("6:pieces" + piecesBytes.length + ":").getBytes(StandardCharsets.US_ASCII));
+            out.write(piecesBytes);
+            out.write("ee".getBytes(StandardCharsets.US_ASCII));
+            return out.toByteArray();
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to build BitTorrent v1 metainfo", ex);
+        }
     }
 
     // ── Phase F object config writes ──

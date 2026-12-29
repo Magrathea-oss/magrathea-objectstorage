@@ -106,9 +106,13 @@ public class StorageEngineReactiveS3ObjectRepository
     private static final String RESPONSE_BUFFER_FACTORY = "s3ResponseDataBufferFactory";
     private static final DataBufferFactory DEFAULT_RESPONSE_BUFFER_FACTORY =
         new DefaultDataBufferFactory();
+    private static final int MAX_INLINE_BYTES_CAP = 1024 * 1024;
     private final DataBufferFactory responseBufferFactory;
+    private final Path resolvedStorageRoot;
     private final Path referencesRoot;
+    private final Path autoMultipartStagingRoot;
     private final ExecutorService asyncFileExecutor;
+    private volatile int inlineMaxBytes;
 
     // Durable per-object configuration (legal hold, encryption, lock, retention, restore)
     private final ObjectConfigMetadataStore objectConfigStore;
@@ -124,7 +128,7 @@ public class StorageEngineReactiveS3ObjectRepository
             ReactiveStorageOrchestrator orchestrator,
             String storageRoot) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
-            DEFAULT_RESPONSE_BUFFER_FACTORY, null);
+            DEFAULT_RESPONSE_BUFFER_FACTORY, null, 0);
     }
 
     StorageEngineReactiveS3ObjectRepository(
@@ -133,7 +137,20 @@ public class StorageEngineReactiveS3ObjectRepository
             String storageRoot,
             DataBufferFactory responseBufferFactory) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
-            responseBufferFactory, null);
+            responseBufferFactory, null, 0);
+    }
+
+    public StorageEngineReactiveS3ObjectRepository(
+            ObjectStoreToStorageEngineTranslator translator,
+            ReactiveStorageOrchestrator orchestrator,
+            String storageRoot,
+            BucketCapacityPort bucketCapacity,
+            ExecutorService asyncFileExecutor,
+            ObjectProvider<DataBufferFactory> responseBufferFactories) {
+        this(translator, orchestrator, storageRoot, bucketCapacity,
+            responseBufferFactories.getIfAvailable(() -> DEFAULT_RESPONSE_BUFFER_FACTORY),
+            asyncFileExecutor,
+            0);
     }
 
     @Autowired
@@ -145,10 +162,12 @@ public class StorageEngineReactiveS3ObjectRepository
             @Qualifier("storageEngineAsyncFileExecutor")
             ExecutorService asyncFileExecutor,
             @Qualifier(RESPONSE_BUFFER_FACTORY)
-            ObjectProvider<DataBufferFactory> responseBufferFactories) {
+            ObjectProvider<DataBufferFactory> responseBufferFactories,
+            @Value("${storage.engine.inline-max-bytes:0}") int inlineMaxBytes) {
         this(translator, orchestrator, storageRoot, bucketCapacity,
             responseBufferFactories.getIfAvailable(() -> DEFAULT_RESPONSE_BUFFER_FACTORY),
-            asyncFileExecutor);
+            asyncFileExecutor,
+            inlineMaxBytes);
     }
 
     private StorageEngineReactiveS3ObjectRepository(
@@ -157,27 +176,46 @@ public class StorageEngineReactiveS3ObjectRepository
             String storageRoot,
             BucketCapacityPort bucketCapacity,
             DataBufferFactory responseBufferFactory,
-            ExecutorService asyncFileExecutor) {
+            ExecutorService asyncFileExecutor,
+            int inlineMaxBytes) {
         this.translator = translator;
         this.orchestrator = orchestrator;
         this.bucketCapacity = bucketCapacity;
         this.responseBufferFactory = java.util.Objects.requireNonNull(
             responseBufferFactory, "responseBufferFactory must not be null");
-        Path resolvedStorageRoot = resolveStorageRoot(storageRoot);
-        Path metadataRoot = resolvedStorageRoot.resolve("metadata");
+        Path resolvedRoot = resolveStorageRoot(storageRoot);
+        this.resolvedStorageRoot = resolvedRoot;
+        Path metadataRoot = resolvedRoot.resolve("metadata");
         Path referencesRoot = metadataRoot.resolve("s3-object-references");
         this.referencesRoot = referencesRoot;
+        this.autoMultipartStagingRoot = metadataRoot.resolve("auto-multipart-staging");
         this.asyncFileExecutor = asyncFileExecutor;
+        this.inlineMaxBytes = clampInlineMaxBytes(inlineMaxBytes);
         this.referenceStore = asyncFileExecutor == null
             ? new S3ObjectManifestReferenceStore(referencesRoot)
             : new S3ObjectManifestReferenceStore(
                 referencesRoot, asyncFileExecutor);
         this.versionStore = new S3ObjectVersionStore(
             metadataRoot.resolve("s3-object-versions"));
-        this.garbageCollector = new FileSystemArtifactGarbageCollector(resolvedStorageRoot);
+        this.garbageCollector = new FileSystemArtifactGarbageCollector(resolvedRoot);
         this.manifestAccessFence = new ManifestAccessFence();
         this.objectConfigStore = new ObjectConfigMetadataStore(
             metadataRoot.resolve("object-config"));
+    }
+
+    public int inlineMaxBytes() {
+        return inlineMaxBytes;
+    }
+
+    public void setInlineMaxBytes(int inlineMaxBytes) {
+        this.inlineMaxBytes = clampInlineMaxBytes(inlineMaxBytes);
+    }
+
+    private static int clampInlineMaxBytes(int configured) {
+        if (configured <= 0) {
+            return 0;
+        }
+        return Math.min(configured, MAX_INLINE_BYTES_CAP);
     }
 
     @Override
@@ -390,7 +428,9 @@ public class StorageEngineReactiveS3ObjectRepository
                             clean.size(),
                             committed.manifestId(),
                             committed.versionId(),
-                            clean.createdAt()));
+                            clean.createdAt(),
+                            committed.inline(),
+                            committed.inlineSha256()));
                     })
                 .onErrorResume(error -> {
                     storeByKey.remove(storeKey);
@@ -538,6 +578,92 @@ public class StorageEngineReactiveS3ObjectRepository
             checksumOpt,
             encryptionOpt);
 
+        int configuredInlineMax = this.inlineMaxBytes;
+        if (configuredInlineMax > 0
+                && object.encryption() == null
+                && object.size() <= configuredInlineMax
+                && !isCompositeMultipartEtag(object.etag())) {
+            return orchestrator.inlineEligibleDurabilityProfile(command)
+                .flatMap(profileOpt -> {
+                    if (profileOpt.isEmpty()) {
+                        return saveWithContentViaOrchestrator(
+                            object, content, effectiveStorageClass, precondition, command);
+                    }
+                    var durabilityProfile = profileOpt.get();
+                    return InlinePrefixProbe.probe(content, configuredInlineMax, responseBufferFactory)
+                        .flatMap(probed -> {
+                            if (!probed.fitsInline()) {
+                                return saveWithContentViaOrchestrator(
+                                    object, probed.overflowStream(), effectiveStorageClass, precondition, command);
+                            }
+                            return commitInlinePayload(
+                                object,
+                                probed.inlineBytes(),
+                                effectiveStorageClass,
+                                precondition,
+                                durabilityProfile);
+                        });
+                });
+        }
+
+        return saveWithContentViaOrchestrator(
+            object, content, effectiveStorageClass, precondition, command);
+    }
+
+    private Mono<CommandResult<S3Object>> commitInlinePayload(
+            S3Object object,
+            byte[] inlineBytes,
+            String effectiveStorageClass,
+            ConditionalWritePrecondition precondition,
+            com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile durabilityProfile) {
+        String bucket = object.key().bucket();
+        String key = object.key().key();
+        return withCapacityReservation(
+                bucket, key, inlineBytes.length,
+                reservation -> Mono.defer(() -> {
+            UploadMeasurement measurement = new UploadMeasurement();
+            measurement.updateBytes(inlineBytes);
+            String sha256Hex = sha256Hex(inlineBytes);
+            ManifestId syntheticManifestId = ManifestId.generate();
+            VersionId syntheticVersionId = VersionId.of(java.util.UUID.randomUUID().toString());
+            var storeKey = storeKey(bucket, key);
+            S3Object committed = committedObject(object, effectiveStorageClass, measurement);
+            long version = versionCounter.getAndIncrement();
+            CommandResult<S3Object> result =
+                new CommandResult.Created<>(committed, object.domainEvents(), version);
+
+            return bucketCapacity.resize(reservation, inlineBytes.length)
+                .flatMap(adjusted -> referenceStore.commitLatestInline(
+                        bucket, key, inlineBytes,
+                        current -> {
+                            if (!precondition.allows(currentEtag(current))) {
+                                throw new ObjectWritePreconditionFailedException();
+                            }
+                            storeByKey.put(storeKey, committed);
+                            manifestByKey.put(storeKey, syntheticManifestId);
+                            return Optional.of(S3ObjectManifestReferenceStore.Reference.inlineFrom(
+                                committed, syntheticManifestId, syntheticVersionId, sha256Hex));
+                        })
+                    .then(enforceReferenceDurability(bucket, key, durabilityProfile))
+                    .onErrorResume(error -> {
+                        storeByKey.remove(storeKey);
+                        manifestByKey.remove(storeKey);
+                        return Mono.error(error);
+                    })
+                    .then(bucketCapacity.commit(adjusted, inlineBytes.length)))
+                .thenReturn(result);
+        })).onErrorMap(BucketQuotaExceededException.class,
+                error -> capacityFailure(ObjectStorageCapacityException.Kind.QUOTA, error))
+            .onErrorMap(StorageCapacityException.class,
+                error -> capacityFailure(ObjectStorageCapacityException.Kind.BACKEND, error));
+    }
+
+    private Mono<CommandResult<S3Object>> saveWithContentViaOrchestrator(
+            S3Object object,
+            Flux<DataBuffer> content,
+            String effectiveStorageClass,
+            ConditionalWritePrecondition precondition,
+            CompleteUploadCommand command) {
         // Use orchestrator to store content. The upload's own bytes are measured while
         // streaming so the committed reference is composed entirely from THIS upload's
         // result (versionId + manifestId + etag + size) — single-writer compose.
@@ -671,12 +797,22 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public Flux<DataBuffer> getContent(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
-        return Flux.defer(() -> acquireCurrentManifest(key)
-                .flatMapMany(lease -> Flux.using(
-                    () -> lease,
-                    acquired -> orchestrator.readBuffers(
-                        acquired.manifestId(), key.bucket(), key.key(), responseBufferFactory),
-                    ManifestAccessFence.ReadLease::close)))
+        return Flux.defer(() -> referenceStore.find(key.bucket(), key.key())
+                .flatMapMany(refOpt -> {
+                    if (refOpt.isPresent() && refOpt.get().inline()) {
+                        var ref = refOpt.get();
+                        return referenceStore.readVerifiedInlinePayload(key.bucket(), key.key(), ref)
+                            .flatMapMany(bytes -> bytes.length == 0
+                                ? Flux.empty()
+                                : Flux.just(responseBufferFactory.wrap(bytes)));
+                    }
+                    return acquireCurrentManifest(key)
+                        .flatMapMany(lease -> Flux.using(
+                            () -> lease,
+                            acquired -> orchestrator.readBuffers(
+                                acquired.manifestId(), key.bucket(), key.key(), responseBufferFactory),
+                            ManifestAccessFence.ReadLease::close));
+                }))
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));
@@ -685,12 +821,20 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public Mono<Void> validateContentIntegrity(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
-        return acquireCurrentManifest(key)
-            .flatMap(lease -> Mono.using(
-                () -> lease,
-                acquired -> orchestrator.validateReadable(
-                    acquired.manifestId(), key.bucket(), key.key()),
-                ManifestAccessFence.ReadLease::close))
+        return referenceStore.find(key.bucket(), key.key())
+            .flatMap(refOpt -> {
+                if (refOpt.isPresent() && refOpt.get().inline()) {
+                    return referenceStore.readVerifiedInlinePayload(
+                            key.bucket(), key.key(), refOpt.get())
+                        .then();
+                }
+                return acquireCurrentManifest(key)
+                    .flatMap(lease -> Mono.using(
+                        () -> lease,
+                        acquired -> orchestrator.validateReadable(
+                            acquired.manifestId(), key.bucket(), key.key()),
+                        ManifestAccessFence.ReadLease::close));
+            })
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));
@@ -699,17 +843,27 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
-        return acquireCurrentManifest(key)
-            .flatMap(lease -> orchestrator.prepareReadBuffers(
-                    lease.manifestId(), key.bucket(), key.key(), responseBufferFactory)
-                .map(content -> content
-                    .onErrorMap(
-                        e -> e instanceof ChunkIntegrityException
-                            || e instanceof ManifestIntegrityException,
-                        e -> new StorageObjectIntegrityException(e.getMessage(), e))
-                    .doFinally(ignored -> lease.close()))
-                .doOnError(ignored -> lease.close())
-                .doOnCancel(lease::close))
+        return referenceStore.find(key.bucket(), key.key())
+            .flatMap(refOpt -> {
+                if (refOpt.isPresent() && refOpt.get().inline()) {
+                    return referenceStore.readVerifiedInlinePayload(
+                            key.bucket(), key.key(), refOpt.get())
+                        .map(bytes -> bytes.length == 0
+                            ? Flux.<DataBuffer>empty()
+                            : Flux.just(responseBufferFactory.wrap(bytes)));
+                }
+                return acquireCurrentManifest(key)
+                    .flatMap(lease -> orchestrator.prepareReadBuffers(
+                            lease.manifestId(), key.bucket(), key.key(), responseBufferFactory)
+                        .map(content -> content
+                            .onErrorMap(
+                                e -> e instanceof ChunkIntegrityException
+                                    || e instanceof ManifestIntegrityException,
+                                e -> new StorageObjectIntegrityException(e.getMessage(), e))
+                            .doFinally(ignored -> lease.close()))
+                        .doOnError(ignored -> lease.close())
+                        .doOnCancel(lease::close));
+            })
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));
@@ -914,26 +1068,97 @@ public class StorageEngineReactiveS3ObjectRepository
     public Mono<Void> renameObject(String bucketName,
                                     com.example.magrathea.objectstore.domain.valueobject.ObjectKey oldKey,
                                     com.example.magrathea.objectstore.domain.valueobject.ObjectKey newKey) {
+        if (oldKey.key().equals(newKey.key())) {
+            return Mono.empty();
+        }
         return findObjectByBucketNameAndKey(bucketName, oldKey)
-            .flatMap(obj -> {
-                var storedObject = ActiveS3Object.restoreActive(
-                    newKey, obj.storageClass(), obj.userMetadata(),
-                    obj.encryption(), obj.checksum(), obj.size(),
-                    obj.createdAt(), obj.domainEvents());
-                var clean = storedObject.clearEvents();
-                var oldStoreKey = storeKey(bucketName, oldKey);
-                var newStoreKey = storeKey(bucketName, newKey);
-                storeByKey.remove(oldStoreKey);
-                storeByKey.put(newStoreKey, clean);
-                ManifestId manifestId = manifestByKey.remove(oldStoreKey);
-                if (manifestId != null) {
-                    manifestByKey.put(newStoreKey, manifestId);
-                }
-                return Mono.<Void>empty();
-            })
-            .switchIfEmpty(Mono.<Void>error(
-                new RuntimeException(
-                    "S3Object not found for rename: " + bucketName + "/" + oldKey.key())));
+            .switchIfEmpty(Mono.error(new RuntimeException(
+                "S3Object not found for rename: " + bucketName + "/" + oldKey.key())))
+            .flatMap(obj -> referenceStore.find(bucketName, oldKey.key())
+                .flatMap(srcRefOpt -> referenceStore.find(bucketName, newKey.key())
+                    .flatMap(dstRefOpt -> {
+                        var checksum = obj.checksum() != null
+                            ? obj.checksum()
+                            : com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum.of(java.util.Set.of());
+                        var clean = ActiveS3Object.restoreActive(
+                                newKey,
+                                obj.storageClass(),
+                                obj.userMetadata(),
+                                obj.encryption(),
+                                checksum,
+                                obj.size(),
+                                obj.createdAt(),
+                                obj.domainEvents())
+                            .withEtag(obj.etag())
+                            .withObjectTags(obj.objectTags())
+                            .clearEvents();
+                        var oldStoreKey = storeKey(bucketName, oldKey);
+                        var newStoreKey = storeKey(bucketName, newKey);
+
+                        if (srcRefOpt.isEmpty()) {
+                            storeByKey.put(newStoreKey, clean);
+                            storeByKey.remove(oldStoreKey);
+                            ManifestId mid = manifestByKey.remove(oldStoreKey);
+                            if (mid != null) {
+                                manifestByKey.put(newStoreKey, mid);
+                            }
+                            return Mono.just(Boolean.TRUE);
+                        }
+
+                        var srcRef = srcRefOpt.get();
+                        long overwrittenBytes = dstRefOpt
+                            .map(S3ObjectManifestReferenceStore.Reference::size)
+                            .orElse(0L);
+                        var targetRef = new S3ObjectManifestReferenceStore.Reference(
+                            bucketName,
+                            newKey.key(),
+                            clean.storageClass(),
+                            clean.etag() != null ? clean.etag() : srcRef.etag(),
+                            clean.userMetadata(),
+                            clean.objectTags(),
+                            clean.size(),
+                            srcRef.manifestId(),
+                            srcRef.versionId(),
+                            clean.createdAt(),
+                            srcRef.inline(),
+                            srcRef.inlineSha256());
+
+                        // 1. Publish destination reference first so liveManifestReferenceCounts
+                        // increments 1 -> 2 before source deletion (crash-safe & GC-safe).
+                        Mono<Void> publishDestination = srcRef.inline()
+                            ? referenceStore.readVerifiedInlinePayload(bucketName, oldKey.key(), srcRef)
+                                .flatMap(inlineBytes -> referenceStore.commitLatestInline(
+                                    bucketName, newKey.key(), inlineBytes, current -> Optional.of(targetRef)))
+                            : referenceStore.commitLatest(
+                                bucketName, newKey.key(), current -> Optional.of(targetRef));
+                        Mono<Void> durableRename = publishDestination
+                            .then(Mono.fromRunnable(() -> {
+                                storeByKey.put(newStoreKey, clean);
+                                manifestByKey.put(newStoreKey, srcRef.manifestId());
+                                objectConfigStore.find(bucketName, oldKey.key()).ifPresent(cfg -> {
+                                    objectConfigStore.update(bucketName, newKey.key(), ignored -> cfg);
+                                    objectConfigStore.delete(bucketName, oldKey.key());
+                                });
+                            }).subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic()))
+                            .then(referenceStore.delete(bucketName, oldKey.key()))
+                            .then(Mono.fromRunnable(() -> {
+                                storeByKey.remove(oldStoreKey);
+                                manifestByKey.remove(oldStoreKey);
+                            }));
+
+                        if (overwrittenBytes > 0L) {
+                            return Mono.usingWhen(
+                                bucketCapacity.reserve(bucketName, newKey.key(), 0L, overwrittenBytes),
+                                reservation -> durableRename
+                                    .then(bucketCapacity.commit(reservation, 0L))
+                                    .thenReturn(Boolean.TRUE),
+                                ignored -> Mono.empty(),
+                                (reservation, err) -> bucketCapacity.release(reservation),
+                                bucketCapacity::release);
+                        }
+                        return durableRename.thenReturn(Boolean.TRUE);
+                    })))
+            .then();
     }
 
     // ── Helper ──
@@ -1235,6 +1460,13 @@ public class StorageEngineReactiveS3ObjectRepository
         private final MessageDigest digest = md5();
         private final AtomicLong size = new AtomicLong();
 
+        void updateBytes(byte[] bytes) {
+            if (bytes != null && bytes.length > 0) {
+                digest.update(bytes);
+                size.addAndGet(bytes.length);
+            }
+        }
+
         void update(DataBuffer buffer) {
             size.addAndGet(buffer.readableByteCount());
             try (DataBuffer.ByteBufferIterator iterator = buffer.readableByteBuffers()) {
@@ -1334,6 +1566,26 @@ public class StorageEngineReactiveS3ObjectRepository
     // ── S3ObjectVersionRepository (durable multi-versioning & delete markers) ──
 
     @Override
+    public Mono<StagedAutoMultipartStream> stageStreamForAutoMultipart(
+            com.example.magrathea.objectstore.domain.valueobject.UploadId uploadId,
+            long thresholdBytes,
+            long partSizeBytes,
+            Flux<DataBuffer> content) {
+        long effectiveThreshold = Math.max(1L, thresholdBytes);
+        long effectivePartSize = Math.max(1L, partSizeBytes);
+        String safeDir = "mp-" + uploadId.value().replaceAll("[^A-Za-z0-9._-]", "_");
+        Path uploadStagingDir = autoMultipartStagingRoot.resolve(safeDir);
+        return Mono.using(
+            () -> new AutoMultipartStreamStager(uploadStagingDir, effectiveThreshold, effectivePartSize, responseBufferFactory),
+            stager -> content
+                .publishOn(reactor.core.scheduler.Schedulers.boundedElastic())
+                .doOnNext(stager::acceptAndRelease)
+                .then(Mono.fromCallable(stager::finish)
+                    .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())),
+            AutoMultipartStreamStager::abortIfIncomplete);
+    }
+
+    @Override
     public Mono<VersionedWriteResult> stitchMultipartWithFallback(
             S3Object object,
             java.util.List<StitchedMultipartPart> parts,
@@ -1377,8 +1629,11 @@ public class StorageEngineReactiveS3ObjectRepository
             s3PartDescriptors);
 
         boolean recordVersionHistory = bucketVersioningEnabled || versionStore.hasHistory(bucket, key);
+        Mono<Void> promoteIfNeeded = recordVersionHistory
+            ? promoteInlineReferenceBeforeVersioning(bucket, key)
+            : Mono.empty();
 
-        return withManifestPublication(withCapacityReservation(
+        return promoteIfNeeded.then(withManifestPublication(withCapacityReservation(
                 bucket, key, totalSize,
                 reservation -> orchestrator.tryStitchMultipartParts(command, prepersistedParts)
                     .flatMap(stitchedOpt -> {
@@ -1446,7 +1701,7 @@ public class StorageEngineReactiveS3ObjectRepository
                                     })
                                     .then(bucketCapacity.commit(adjusted, totalSize)))
                             .thenReturn(Optional.of(new VersionedWriteResult(committed, assignedVersionId)));
-                    })))
+                    }))))
             .onErrorMap(BucketQuotaExceededException.class,
                 error -> capacityFailure(ObjectStorageCapacityException.Kind.QUOTA, error))
             .onErrorMap(StorageCapacityException.class,
@@ -1483,7 +1738,9 @@ public class StorageEngineReactiveS3ObjectRepository
                     ? Mono.<Void>empty()
                     : Mono.<Void>error(new ObjectWritePreconditionFailedException()));
 
-        return checkCurrent.then(Mono.defer(() -> {
+        return checkCurrent
+            .then(promoteInlineReferenceBeforeVersioning(bucket, key))
+            .then(Mono.defer(() -> {
             var checksumOpt = object.checksum() != null
                 ? Optional.of(convertChecksum(object.checksum()))
                 : Optional.<ChecksumDescriptor>empty();
@@ -1604,6 +1861,27 @@ public class StorageEngineReactiveS3ObjectRepository
     public Mono<Flux<DataBuffer>> prepareVersionContent(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
             String versionId) {
+        if ("null".equals(versionId) && !versionStore.hasHistory(key.bucket(), key.key())) {
+            return referenceStore.find(key.bucket(), key.key())
+                .flatMap(refOpt -> {
+                    if (refOpt.isEmpty()) {
+                        return Mono.error(new NoSuchVersionException(key, versionId));
+                    }
+                    if (refOpt.get().inline()) {
+                        return referenceStore.readVerifiedInlinePayload(key.bucket(), key.key(), refOpt.get())
+                            .map(bytes -> bytes.length == 0
+                                ? Flux.<DataBuffer>empty()
+                                : Flux.just(responseBufferFactory.wrap(bytes)));
+                    }
+                    return prepareManifestVersionContent(key, versionId);
+                });
+        }
+        return prepareManifestVersionContent(key, versionId);
+    }
+
+    private Mono<Flux<DataBuffer>> prepareManifestVersionContent(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
+            String versionId) {
         return resolveVersionManifestId(key, versionId)
             .flatMap(manifestId -> {
                 Optional<ManifestAccessFence.ReadLease> leaseOpt =
@@ -1662,7 +1940,8 @@ public class StorageEngineReactiveS3ObjectRepository
             : "null";
         var now = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC);
 
-        return referenceStore.find(bucket, keyName).flatMap(currentRef -> {
+        return promoteInlineReferenceBeforeVersioning(bucket, keyName)
+            .then(referenceStore.find(bucket, keyName)).flatMap(currentRef -> {
             long removedBytes = currentRef.map(S3ObjectManifestReferenceStore.Reference::size).orElse(0L);
             return Mono.usingWhen(
                 bucketCapacity.reserve(bucket, keyName, 0, removedBytes),
@@ -2033,6 +2312,376 @@ public class StorageEngineReactiveS3ObjectRepository
                 DurableFileCommit.forceDirectory(parent);
             } else {
                 DurableFileCommit.forceDirectoryAfterChange(parent);
+            }
+        }
+    }
+
+    /**
+     * If a bucket enables versioning after a key was previously persisted as an unversioned
+     * single-file inline reference, promotes that single key into a standard storage-engine
+     * manifest once so {@link S3ObjectVersionStore} historical versions always reference a
+     * physical {@link ManifestId}.
+     */
+    private Mono<Void> promoteInlineReferenceBeforeVersioning(String bucket, String key) {
+        if (versionStore.hasHistory(bucket, key)) {
+            return Mono.empty();
+        }
+        return referenceStore.find(bucket, key)
+            .flatMap(refOpt -> {
+                if (refOpt.isEmpty() || !refOpt.get().inline()) {
+                    return Mono.empty();
+                }
+                var inlineRef = refOpt.get();
+                var restored = inlineRef.toS3Object();
+                var command = buildCommandFromS3Object(restored);
+                return referenceStore.readVerifiedInlinePayload(bucket, key, inlineRef)
+                    .flatMap(bytes -> withManifestPublication(
+                        orchestrator.store(
+                            command,
+                            bytes.length == 0
+                                ? Flux.empty()
+                                : Flux.just(responseBufferFactory.wrap(bytes)))
+                        .flatMap(stored -> referenceStore.commitLatest(
+                            bucket, key,
+                            current -> {
+                                if (current.isEmpty()
+                                        || !current.get().manifestId().equals(inlineRef.manifestId())) {
+                                    return current;
+                                }
+                                var storeKey = storeKey(bucket, key);
+                                manifestByKey.put(storeKey, stored.manifestId());
+                                return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
+                                    restored, stored.manifestId(), stored.versionId()));
+                            }))));
+            });
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of().formatHex(digest.digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    /**
+     * Single-subscription reactive prefix probe for inline object packing.
+     * Buffers at most {@code maxInlineBytes + 1 frame} with {@code request(1)} demand; if the
+     * stream completes within {@code maxInlineBytes}, returns the exact {@code byte[]}; otherwise
+     * seamlessly hands the live upstream {@link org.reactivestreams.Subscription} over to a
+     * backpressure-propagating continuation {@link Flux} with zero re-subscription or lost bytes.
+     */
+    private static final class InlinePrefixProbe {
+
+        record Result(boolean fitsInline, byte[] inlineBytes, Flux<DataBuffer> overflowStream) {}
+
+        static Mono<Result> probe(
+                Flux<DataBuffer> source,
+                int maxInlineBytes,
+                DataBufferFactory bufferFactory) {
+            return Mono.create(monoSink -> {
+                ProbeSubscriber subscriber = new ProbeSubscriber(maxInlineBytes, bufferFactory, monoSink);
+                monoSink.onCancel(subscriber::cancelFromMono);
+                source.subscribe(subscriber);
+            });
+        }
+
+        private static final class ProbeSubscriber implements reactor.core.CoreSubscriber<DataBuffer> {
+            private final int maxInlineBytes;
+            private final DataBufferFactory bufferFactory;
+            private final reactor.core.publisher.MonoSink<Result> monoSink;
+            private final java.io.ByteArrayOutputStream prefix = new java.io.ByteArrayOutputStream(4096);
+
+            private org.reactivestreams.Subscription upstream;
+            private boolean overflowed;
+            private byte[] overflowFirstChunk;
+            private volatile reactor.core.publisher.FluxSink<DataBuffer> downstreamSink;
+            private volatile boolean upstreamDone;
+            private volatile Throwable upstreamError;
+            private final java.util.concurrent.atomic.AtomicBoolean downstreamAttached =
+                new java.util.concurrent.atomic.AtomicBoolean();
+            private final java.util.concurrent.atomic.AtomicBoolean cancelled =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+            private ProbeSubscriber(
+                    int maxInlineBytes,
+                    DataBufferFactory bufferFactory,
+                    reactor.core.publisher.MonoSink<Result> monoSink) {
+                this.maxInlineBytes = maxInlineBytes;
+                this.bufferFactory = bufferFactory;
+                this.monoSink = monoSink;
+            }
+
+            void cancelFromMono() {
+                if (!overflowed && cancelled.compareAndSet(false, true)) {
+                    org.reactivestreams.Subscription s = this.upstream;
+                    if (s != null) {
+                        s.cancel();
+                    }
+                }
+            }
+
+            @Override
+            public void onSubscribe(org.reactivestreams.Subscription s) {
+                this.upstream = s;
+                if (cancelled.get()) {
+                    s.cancel();
+                    return;
+                }
+                s.request(1);
+            }
+
+            @Override
+            public void onNext(DataBuffer buffer) {
+                if (!overflowed) {
+                    byte[] chunk;
+                    try {
+                        int n = buffer.readableByteCount();
+                        chunk = new byte[n];
+                        buffer.read(chunk);
+                    } finally {
+                        org.springframework.core.io.buffer.DataBufferUtils.release(buffer);
+                    }
+                    if (prefix.size() + chunk.length <= maxInlineBytes) {
+                        prefix.writeBytes(chunk);
+                        upstream.request(1);
+                        return;
+                    }
+                    overflowed = true;
+                    overflowFirstChunk = chunk;
+                    byte[] accumulatedPrefix = prefix.toByteArray();
+                    prefix.reset();
+
+                    Flux<DataBuffer> continuation = Flux.create(fluxSink -> {
+                        if (!downstreamAttached.compareAndSet(false, true)) {
+                            fluxSink.error(new IllegalStateException("Overflow stream can only be subscribed once"));
+                            return;
+                        }
+                        if (accumulatedPrefix.length > 0) {
+                            fluxSink.next(bufferFactory.wrap(accumulatedPrefix));
+                        }
+                        if (overflowFirstChunk != null && overflowFirstChunk.length > 0) {
+                            fluxSink.next(bufferFactory.wrap(overflowFirstChunk));
+                            overflowFirstChunk = null;
+                        }
+                        if (upstreamError != null) {
+                            fluxSink.error(upstreamError);
+                            return;
+                        }
+                        if (upstreamDone) {
+                            fluxSink.complete();
+                            return;
+                        }
+                        downstreamSink = fluxSink;
+                        fluxSink.onCancel(() -> {
+                            if (cancelled.compareAndSet(false, true)) {
+                                upstream.cancel();
+                            }
+                        });
+                        fluxSink.onRequest(n -> {
+                            if (!cancelled.get() && !upstreamDone && upstreamError == null) {
+                                upstream.request(n);
+                            }
+                        });
+                    });
+                    monoSink.success(new Result(false, null, continuation));
+                    return;
+                }
+
+                reactor.core.publisher.FluxSink<DataBuffer> sink = this.downstreamSink;
+                if (sink != null && !sink.isCancelled()) {
+                    sink.next(buffer);
+                } else {
+                    org.springframework.core.io.buffer.DataBufferUtils.release(buffer);
+                }
+            }
+
+            @Override
+            public void onError(Throwable t) {
+                upstreamError = t;
+                if (!overflowed) {
+                    monoSink.error(t);
+                    return;
+                }
+                reactor.core.publisher.FluxSink<DataBuffer> sink = this.downstreamSink;
+                if (sink != null && !sink.isCancelled()) {
+                    sink.error(t);
+                }
+            }
+
+            @Override
+            public void onComplete() {
+                upstreamDone = true;
+                if (!overflowed) {
+                    monoSink.success(new Result(true, prefix.toByteArray(), null));
+                    return;
+                }
+                reactor.core.publisher.FluxSink<DataBuffer> sink = this.downstreamSink;
+                if (sink != null && !sink.isCancelled()) {
+                    sink.complete();
+                }
+            }
+        }
+    }
+
+    /**
+     * Bounded {@code O(1)}-memory part stager for {@link #stageStreamForAutoMultipart}.
+     * Writes sequential {@code partSizeBytes} files onto the storage-engine filesystem so
+     * {@link #stitchMultipartWithFallback} can hard-link parts directly into {@code chunks/}
+     * without copying payload bytes.
+     */
+    private static final class AutoMultipartStreamStager {
+        private static final int READ_CHUNK_BYTES = 64 * 1024;
+
+        private final Path stagingDir;
+        private final long thresholdBytes;
+        private final long partSizeBytes;
+        private final DataBufferFactory bufferFactory;
+        private final java.util.List<StitchedMultipartPart> finishedParts = new java.util.ArrayList<>();
+        private final MessageDigest compositeMd5 = newMd5();
+        private final byte[] scratch = new byte[READ_CHUNK_BYTES];
+
+        private java.nio.channels.FileChannel currentChannel;
+        private Path currentPartPath;
+        private MessageDigest currentPartMd5;
+        private MessageDigest currentPartSha256;
+        private long currentPartBytes;
+        private int nextPartNumber = 1;
+        private long totalBytes;
+        private volatile boolean completed;
+
+        AutoMultipartStreamStager(
+                Path stagingDir,
+                long thresholdBytes,
+                long partSizeBytes,
+                DataBufferFactory bufferFactory) throws IOException {
+            this.stagingDir = stagingDir;
+            this.thresholdBytes = thresholdBytes;
+            this.partSizeBytes = partSizeBytes;
+            this.bufferFactory = bufferFactory;
+            Files.createDirectories(stagingDir);
+        }
+
+        void acceptAndRelease(DataBuffer buffer) {
+            try {
+                int remainingInBuf = buffer.readableByteCount();
+                while (remainingInBuf > 0) {
+                    if (currentChannel == null) {
+                        openNextPart();
+                    }
+                    long remainingInPart = partSizeBytes - currentPartBytes;
+                    int step = (int) Math.min(Math.min(remainingInBuf, scratch.length), remainingInPart);
+                    buffer.read(scratch, 0, step);
+                    java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(scratch, 0, step);
+                    while (bb.hasRemaining()) {
+                        currentChannel.write(bb);
+                    }
+                    currentPartMd5.update(scratch, 0, step);
+                    currentPartSha256.update(scratch, 0, step);
+                    currentPartBytes += step;
+                    totalBytes += step;
+                    remainingInBuf -= step;
+                    if (currentPartBytes >= partSizeBytes) {
+                        closeAndRecordCurrentPart();
+                    }
+                }
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException("Failed to stage auto-multipart part stream", e);
+            } finally {
+                org.springframework.core.io.buffer.DataBufferUtils.release(buffer);
+            }
+        }
+
+        StagedAutoMultipartStream finish() throws IOException {
+            if (currentChannel != null) {
+                closeAndRecordCurrentPart();
+            }
+            boolean exceeded = totalBytes > thresholdBytes;
+            String compositeEtag = finishedParts.isEmpty()
+                ? "\"d41d8cd98f00b204e9800998ecf8427e\""
+                : "\"" + java.util.HexFormat.of().formatHex(compositeMd5.digest()) + "-" + finishedParts.size() + "\"";
+            java.util.List<StitchedMultipartPart> snapshot = java.util.List.copyOf(finishedParts);
+            java.util.List<Path> partFiles = snapshot.stream().map(StitchedMultipartPart::sourceFile).toList();
+            java.util.function.Supplier<Flux<DataBuffer>> streamSupplier = () -> partFiles.isEmpty()
+                ? Flux.empty()
+                : Flux.fromIterable(partFiles)
+                    .concatMap(p -> org.springframework.core.io.buffer.DataBufferUtils.read(
+                        p, bufferFactory, READ_CHUNK_BYTES));
+            Runnable cleanup = () -> deleteDirectoryQuietly(stagingDir);
+            completed = true;
+            return new StagedAutoMultipartStream(
+                totalBytes,
+                exceeded,
+                compositeEtag,
+                snapshot,
+                streamSupplier,
+                cleanup);
+        }
+
+        void abortIfIncomplete() {
+            if (completed) {
+                return;
+            }
+            if (currentChannel != null) {
+                try {
+                    currentChannel.close();
+                } catch (IOException ignored) {
+                }
+                currentChannel = null;
+            }
+            deleteDirectoryQuietly(stagingDir);
+        }
+
+        private void openNextPart() throws IOException {
+            currentPartPath = stagingDir.resolve("part-" + nextPartNumber + ".bin");
+            currentChannel = java.nio.channels.FileChannel.open(
+                currentPartPath,
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                java.nio.file.StandardOpenOption.WRITE);
+            currentPartMd5 = newMd5();
+            try {
+                currentPartSha256 = MessageDigest.getInstance("SHA-256");
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException("SHA-256 unavailable", e);
+            }
+            currentPartBytes = 0L;
+        }
+
+        private static MessageDigest newMd5() {
+            try {
+                return MessageDigest.getInstance("MD5");
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException("MD5 unavailable", e);
+            }
+        }
+
+        private void closeAndRecordCurrentPart() throws IOException {
+            currentChannel.close();
+            currentChannel = null;
+            byte[] md5Bytes = currentPartMd5.digest();
+            compositeMd5.update(md5Bytes);
+            String partEtag = "\"" + java.util.HexFormat.of().formatHex(md5Bytes) + "\"";
+            String partShaHex = java.util.HexFormat.of().formatHex(currentPartSha256.digest());
+            finishedParts.add(new StitchedMultipartPart(
+                nextPartNumber,
+                currentPartPath,
+                currentPartBytes,
+                partEtag,
+                partShaHex));
+            nextPartNumber++;
+        }
+
+        private static void deleteDirectoryQuietly(Path dir) {
+            if (dir == null || !Files.exists(dir)) {
+                return;
+            }
+            try (var walk = Files.walk(dir)) {
+                for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(p);
+                }
+            } catch (IOException ignored) {
             }
         }
     }

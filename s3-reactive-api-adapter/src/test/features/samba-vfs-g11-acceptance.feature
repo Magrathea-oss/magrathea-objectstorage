@@ -1,6 +1,7 @@
-@magrathea @g11 @samba @grpc @webdav @s3-api @storage-engine
+@business-need @requirement @magrathea @g11 @samba @grpc @webdav @s3-api @storage-engine
 Feature: Magrathea Object Storage G11 Samba VFS Dedicated gRPC Gateway and 3-Way Cross-Ingress Parity
 
+  @REQ-G11-001 @functional-requirement @non-functional-requirement @implemented-and-validated
   Scenario: Dedicated Samba VFS gRPC gateway enforces dual identity, shared S3 policies, 3-way S3/WebDAV/SMB parity, cross-ingress locking, and restart durability
     Given a live storage-engine Object Storage server with SigV4 S3, WebDAV, and dedicated Samba VFS gRPC gateway enabled
     When a Samba VFS gRPC client proves native C HMAC delegation parity and writes an object on behalf of alice

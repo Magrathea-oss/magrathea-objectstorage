@@ -99,12 +99,17 @@ public final class S3ResponseBuilder {
      */
     public static void applyHeaders(ServerResponse.HeadersBuilder<?> builder, S3Object obj) {
         applyEtag(builder, obj);
+        applyLastModified(builder, obj.createdAt());
         var enc = obj.encryption();
         if (enc != null) {
             applyEncryptionHeaders(builder, enc);
         }
         applyChecksumHeaders(builder, obj);
         applyUserMetadataHeaders(builder, obj);
+    }
+
+    private static void applyLastModified(ServerResponse.HeadersBuilder<?> builder, java.time.ZonedDateTime timestamp) {
+        builder.headers(h -> h.setLastModified(timestamp != null ? timestamp.toInstant() : java.time.Instant.EPOCH));
     }
 
     private static void applyEncryptionHeaders(ServerResponse.HeadersBuilder<?> builder,
@@ -298,6 +303,7 @@ public final class S3ResponseBuilder {
     public static Mono<ServerResponse> headObject(S3Object obj, String versionId, Map<String, String> extraHeaders) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
+        applyLastModified(builder, obj.createdAt());
         applyStoredInternalEncryptionHeadersIfNeeded(builder, obj.encryption(), obj.userMetadata());
         applyChecksumHeaders(builder, obj);
         applyUserMetadataHeaders(builder, obj);
@@ -319,6 +325,7 @@ public final class S3ResponseBuilder {
     public static Mono<ServerResponse> headObjectVersion(ObjectVersionEntry entry, Map<String, String> extraHeaders) {
         var builder = ServerResponse.ok();
         builder.header("ETag", entry.etag() != null ? entry.etag() : "\"\"");
+        applyLastModified(builder, entry.lastModified());
         applyStoredInternalEncryptionHeadersIfNeeded(builder, null, entry.userMetadata());
         applyUserMetadataHeaders(builder, entry.userMetadata(), false);
         applyStorageClassHeader(builder, entry.storageClass());
@@ -349,6 +356,7 @@ public final class S3ResponseBuilder {
                                                   String versionId, Map<String, String> extraHeaders) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
+        applyLastModified(builder, obj.createdAt());
         applyStoredInternalEncryptionHeadersIfNeeded(builder, obj.encryption(), obj.userMetadata());
         applyChecksumHeaders(builder, obj);
         applyUserMetadataHeaders(builder, obj.userMetadata(), true);
@@ -371,6 +379,7 @@ public final class S3ResponseBuilder {
                                                          Map<String, String> extraHeaders) {
         var builder = ServerResponse.ok();
         builder.header("ETag", entry.etag() != null ? entry.etag() : "\"\"");
+        applyLastModified(builder, entry.lastModified());
         applyStoredInternalEncryptionHeadersIfNeeded(builder, null, entry.userMetadata());
         applyUserMetadataHeaders(builder, entry.userMetadata(), true);
         applyStorageClassHeader(builder, entry.storageClass());
@@ -387,6 +396,7 @@ public final class S3ResponseBuilder {
     public static Mono<ServerResponse> okWithBodyAndContentType(S3Object obj, Flux<DataBuffer> body, String contentType) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
+        applyLastModified(builder, obj.createdAt());
         var enc = obj.encryption();
         if (enc != null) {
             applyEncryptionHeaders(builder, enc);

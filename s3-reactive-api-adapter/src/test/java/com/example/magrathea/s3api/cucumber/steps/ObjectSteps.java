@@ -903,10 +903,35 @@ public class ObjectSteps {
         var result = webTestClient.get()
             .uri("/test-bucket/{key}?torrent", key)
             .exchange()
-            .expectBody(String.class)
+            .expectBody(byte[].class)
             .returnResult();
-        retrievedContent = result.getResponseBody();
+        byte[] raw = result.getResponseBody();
+        retrievedContent = raw == null ? null : new String(raw, java.nio.charset.StandardCharsets.ISO_8859_1);
         commonSteps.setResponseStatus(result.getStatus());
+    }
+
+    @Then("the torrent response contains bencoded metainfo for {string} of length {int}")
+    public void torrentResponseContainsBencodedMetainfo(String key, int expectedLength) {
+        assertNotNull(retrievedContent, "Torrent response body must not be null");
+        assertTrue(retrievedContent.startsWith("d8:announce"),
+            "Expected bencoded torrent dictionary starting with d8:announce, got: " + retrievedContent);
+        String expectedInfoPrefix = "4:infod6:lengthi" + expectedLength + "e4:name" + key.length() + ":" + key + "12:piece lengthi262144e6:pieces20:";
+        assertTrue(retrievedContent.contains(expectedInfoPrefix),
+            "Expected bencoded info dictionary containing '" + expectedInfoPrefix + "'");
+        assertTrue(retrievedContent.endsWith("ee"), "Expected bencoded torrent to terminate with 'ee'");
+    }
+
+    @Then("HEAD response for {string} includes x-amz-restore header containing {string}")
+    public void headResponseIncludesRestoreHeader(String key, String expectedSubstring) {
+        var headResult = webTestClient.head()
+            .uri("/test-bucket/{key}", key)
+            .exchange()
+            .returnResult(Void.class);
+        assertEquals(200, headResult.getStatus().value());
+        var restoreHeader = headResult.getResponseHeaders().getFirst("x-amz-restore");
+        assertNotNull(restoreHeader, "Expected x-amz-restore header on restored object " + key);
+        assertTrue(restoreHeader.contains(expectedSubstring),
+            "Expected x-amz-restore to contain '" + expectedSubstring + "', got: " + restoreHeader);
     }
 
     // ── Batch 1 Phase F: RestoreObject ──

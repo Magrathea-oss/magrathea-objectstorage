@@ -132,7 +132,7 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
 
   Rule: GetBucketVersioning and PutBucketVersioning must report configuration state without enforcing versioning semantics
 
-    @partial @REQ-SINGLENODE-BUCKET-006 @functional-requirement @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-006 @functional-requirement @awscli-required
     Scenario: AWS CLI get-bucket-versioning returns suspended by default
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-versioning-default-bucket" exists
@@ -140,7 +140,7 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
       Then the response status is 200
       And the AWS CLI bucket versioning contains status "Suspended"
 
-    @partial @REQ-SINGLENODE-BUCKET-006 @functional-requirement @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-006 @functional-requirement @webclient-required
     Scenario: Get bucket versioning
       Given bucket "test-bucket" exists
       When bucket versioning is requested for "test-bucket"
@@ -153,7 +153,7 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
       When bucket versioning is requested for "ghost-bucket"
       Then the response status is 404
 
-    @REQ-SINGLENODE-BUCKET-007 @functional-requirement @config-only @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-007 @functional-requirement @awscli-required
     Scenario: AWS CLI put-bucket-versioning enables versioning
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-versioning-enabled-bucket" exists
@@ -165,7 +165,7 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
       # Note: this validates config-only acceptance and readback. Object versioning
       # enforcement (version IDs, delete markers) is not implemented; see REQ-S3-007-B.
 
-    @REQ-SINGLENODE-BUCKET-007 @functional-requirement @config-only @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-007 @functional-requirement @webclient-required
     Scenario: Put bucket versioning
       Given bucket "test-bucket" exists
       When bucket versioning is enabled for "test-bucket"

@@ -78,9 +78,10 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         exchange.getAttributes().put(S3CustomerEncryptionSupport.KMS_SERVICE_ATTRIBUTE, keyManagementService);
 
         String rawQuery = exchange.getRequest().getURI().getRawQuery();
-        boolean plainObjectRoute = rawQuery == null;
-        boolean versionedObjectRoute = rawQuery != null
-            && rawQuery.startsWith("versionId=") && !rawQuery.contains("&");
+        java.util.List<String> effectiveQuery = stripPresignedQueryParameters(rawQuery);
+        boolean plainObjectRoute = effectiveQuery.isEmpty();
+        boolean versionedObjectRoute = effectiveQuery.size() == 1
+            && effectiveQuery.get(0).startsWith("versionId=");
 
         if (plainObjectRoute || versionedObjectRoute) {
             S3CustomerEncryptionSupport.HeaderValidationOutcome targetSseC =
@@ -127,6 +128,27 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
             return decryptGet(exchange, chain, resource);
         }
         return chain.filter(exchange);
+    }
+
+    static java.util.List<String> stripPresignedQueryParameters(String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return java.util.List.of();
+        }
+        java.util.List<String> remaining = new java.util.ArrayList<>();
+        for (String pair : rawQuery.split("&")) {
+            if (pair.isBlank()) {
+                continue;
+            }
+            int eq = pair.indexOf('=');
+            String name = (eq >= 0 ? pair.substring(0, eq) : pair).toLowerCase(Locale.ROOT);
+            if (name.startsWith("x-amz-")
+                    || name.equals("x-magrathea-max-content-length")
+                    || name.startsWith("response-")) {
+                continue;
+            }
+            remaining.add(pair);
+        }
+        return remaining;
     }
 
     private static Mono<Void> rejectInvalidCustomerEncryption(

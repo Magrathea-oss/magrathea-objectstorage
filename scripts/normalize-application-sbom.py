@@ -9,12 +9,15 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PRODUCTION_MODULES = {
-    "admin-api-adapter", "s3-reactive-api-adapter", "object-store-domain",
-    "storage-engine-domain", "storage-engine-reactive-repository-application",
-    "storage-engine-reactive-application", "storage-engine-reactive-infrastructure",
-    "bootstrap-application", "object-store-reactive-repository-application",
-    "object-store-reactive-application", "object-store-reactive-infrastructure",
-    "object-store-reactive-repository-storage-engine-infrastructure",
+    "admin-api-adapter", "s3-reactive-api-adapter", "webdav-reactive-api-adapter",
+    "samba-vfs-gateway-protocol", "samba-vfs-gateway-grpc-adapter", "timemachine-reactive-api-adapter",
+    "object-store-domain", "storage-engine-domain",
+    "cluster-protocol", "storage-engine-fault-injection-application", "storage-engine-cluster-application",
+    "cluster-control-ratis-infrastructure", "cluster-data-grpc-infrastructure",
+    "storage-engine-reactive-repository-application", "storage-engine-reactive-application",
+    "storage-engine-reactive-infrastructure", "bootstrap-application",
+    "object-store-reactive-repository-application", "object-store-reactive-application",
+    "object-store-reactive-infrastructure", "object-store-reactive-repository-storage-engine-infrastructure",
 }
 
 

@@ -164,6 +164,93 @@ export interface S3KeyStatus {
   readonly _links: AdminLinks
 }
 
+export interface AccessKeyPolicyRule {
+  readonly effect: string
+  readonly action: string
+  readonly bucket: string
+  readonly keyPrefix: string
+}
+
+export interface AccessKeySummary {
+  readonly accessKey: string
+  readonly principal: string
+  readonly accountType?: 'HUMAN' | 'SERVICE_KEY'
+  readonly revoked: boolean
+  readonly mutable: boolean
+  readonly rules: readonly AccessKeyPolicyRule[]
+}
+
+export interface AccessKeyInventory extends AdminCollection {
+  readonly durableMutationSupported: boolean
+  readonly accessKeys: readonly AccessKeySummary[]
+}
+
+export interface UserSummary {
+  readonly username: string
+  readonly principal: string
+  readonly revoked: boolean
+  readonly mutable: boolean
+  readonly rules: readonly AccessKeyPolicyRule[]
+}
+
+export interface UserInventory extends AdminCollection {
+  readonly durableMutationSupported: boolean
+  readonly quickConnectAvailable: boolean
+  readonly quickConnectPrincipal: string
+  readonly users: readonly UserSummary[]
+}
+
+export interface CreateUserInput {
+  readonly username: string
+  readonly password: string
+  readonly grants: readonly BucketGrantInput[]
+}
+
+export interface ConsoleLoginInput {
+  readonly username?: string
+  readonly password?: string
+  readonly quickConnect?: boolean
+}
+
+export interface AuthenticatedConsoleSession {
+  readonly authenticated: boolean
+  readonly accountType: 'HUMAN' | 'SERVICE_KEY'
+  readonly principal: string
+  readonly accessKey: string
+  readonly secretKey: string
+  readonly region: string
+  readonly rules: readonly AccessKeyPolicyRule[]
+}
+
+export type SimpleBucketPermission = 'READ_ONLY' | 'READ_WRITE' | 'OWNER'
+
+export interface BucketGrantInput {
+  readonly bucket: string
+  readonly permission: SimpleBucketPermission
+  readonly keyPrefix?: string
+}
+
+export interface CreateAccessKeyInput {
+  readonly principal: string
+  readonly accessKey?: string
+  readonly grants: readonly BucketGrantInput[]
+}
+
+export interface CreatedAccessKey {
+  readonly accessKey: string
+  readonly secretKey: string
+  readonly principal: string
+  readonly rules: readonly AccessKeyPolicyRule[]
+  readonly _links: AdminLinks
+}
+
+export interface MultipartExpiryPolicy {
+  readonly idleAgeSeconds?: number
+  readonly policyVersion?: number
+  readonly committed?: boolean
+  readonly [key: string]: unknown
+}
+
 export interface AdminErrorDocument {
   readonly error: {
     readonly code: string
@@ -212,6 +299,17 @@ export interface AdminApiClient {
   getOperationalReport(report: OperationalReportType): Promise<OperationalReport>
   getS3KeyStatus(): Promise<S3KeyStatus>
   rotateS3Key(): Promise<S3KeyStatus>
+  listAccessKeys(): Promise<AccessKeyInventory>
+  createAccessKey(input: CreateAccessKeyInput): Promise<CreatedAccessKey>
+  updateAccessKeyGrants(accessKey: string, grants: readonly BucketGrantInput[]): Promise<AccessKeySummary>
+  revokeAccessKey(accessKey: string): Promise<AccessKeySummary>
+  listUsers(): Promise<UserInventory>
+  createUser(input: CreateUserInput): Promise<UserSummary>
+  updateUserPassword(username: string, password: string): Promise<UserSummary>
+  revokeUser(username: string): Promise<UserSummary>
+  authenticateSession(input: ConsoleLoginInput): Promise<AuthenticatedConsoleSession>
+  getExpiryPolicy(): Promise<MultipartExpiryPolicy>
+  commitExpiryPolicy(policyVersion: number, idleAgeSeconds: number): Promise<MultipartExpiryPolicy>
 }
 
 export interface AdminApiClientOptions {
@@ -263,7 +361,7 @@ export function createAdminApiClient(options: AdminApiClientOptions): AdminApiCl
   const isOnline = options.isOnline ?? (() => globalThis.navigator?.onLine !== false)
 
   async function request<T>(
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     path: string,
     body?: unknown,
     acceptedStatuses: readonly number[] = [200],
@@ -357,6 +455,39 @@ export function createAdminApiClient(options: AdminApiClientOptions): AdminApiCl
     getOperationalReport: (report) => request<OperationalReport>('GET', `/admin/reports/${report}`),
     getS3KeyStatus: () => request<S3KeyStatus>('GET', '/admin/security/s3-keys'),
     rotateS3Key: () => request<S3KeyStatus>('POST', '/admin/security/s3-keys/rotate'),
+    listAccessKeys: () => request<AccessKeyInventory>('GET', '/admin/security/access-keys'),
+    createAccessKey: (input) => request<CreatedAccessKey>('POST', '/admin/security/access-keys', input, [200, 201]),
+    updateAccessKeyGrants: (accessKey, grants) => request<AccessKeySummary>(
+      'PUT',
+      `/admin/security/access-keys/${encodePathSegment(accessKey, 'Access key')}/grants`,
+      { grants },
+    ),
+    revokeAccessKey: (accessKey) => request<AccessKeySummary>(
+      'DELETE',
+      `/admin/security/access-keys/${encodePathSegment(accessKey, 'Access key')}`,
+    ),
+    listUsers: () => request<UserInventory>('GET', '/admin/security/users'),
+    createUser: (input) => request<UserSummary>('POST', '/admin/security/users', input, [200, 201]),
+    updateUserPassword: (username, password) => request<UserSummary>(
+      'PUT',
+      `/admin/security/users/${encodePathSegment(username, 'Username')}/password`,
+      { password },
+    ),
+    revokeUser: (username) => request<UserSummary>(
+      'DELETE',
+      `/admin/security/users/${encodePathSegment(username, 'Username')}`,
+    ),
+    authenticateSession: (input) => request<AuthenticatedConsoleSession>('POST', '/admin/security/session', input),
+    getExpiryPolicy: () => request<MultipartExpiryPolicy>('GET', '/admin/expiry-policy'),
+    commitExpiryPolicy: (policyVersion, idleAgeSeconds) => {
+      if (!Number.isSafeInteger(policyVersion) || policyVersion < 1) {
+        throw new TypeError('policyVersion must be a positive safe integer')
+      }
+      if (!Number.isSafeInteger(idleAgeSeconds) || idleAgeSeconds <= 0) {
+        throw new TypeError('idleAgeSeconds must be a positive safe integer')
+      }
+      return request<MultipartExpiryPolicy>('POST', '/admin/expiry-policy', { policyVersion, idleAgeSeconds })
+    },
   }
   return Object.freeze(client)
 }

@@ -21,7 +21,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
 
   Rule: Ownership controls set to BucketOwnerEnforced must reject reversion to a weaker ownership mode
 
-    @REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-ENFORCE-001 @functional-requirement @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-ENFORCE-001 @functional-requirement @webclient-required
     Scenario: BucketOwnerEnforced ownership controls cannot be reverted
       Given bucket "ownership-runtime-bucket" exists
       When bucket ownership controls are set directly for "ownership-runtime-bucket" to "BucketOwnerEnforced"
@@ -31,7 +31,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
 
   Rule: Bucket policy uploads are limited to 20480 UTF-8 bytes without replacing an existing policy
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-001 @functional-requirement @non-functional-requirement @security @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-001 @functional-requirement @non-functional-requirement @security @s3-api @webclient-required @awscli-required
     Scenario: A policy exactly at the S3 bucket policy size limit is stored
       Given bucket "policy-limit-bucket" exists
       When a private policy for "policy-limit-bucket" is padded to exactly 20480 UTF-8 bytes and submitted
@@ -40,7 +40,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
       Then the response status is 200
       And the returned policy matches the padded private policy for "policy-limit-bucket"
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-002 @functional-requirement @non-functional-requirement @security @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-002 @functional-requirement @non-functional-requirement @security @s3-api @webclient-required @awscli-required
     Scenario: A policy exceeding the S3 bucket policy size limit cannot replace a private policy
       Given bucket "policy-over-limit-bucket" exists
       When bucket policy is submitted for "policy-over-limit-bucket" as JSON:
@@ -58,7 +58,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
         {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"s3:GetObject","Resource":"arn:aws:s3:::policy-over-limit-bucket/*"}]}
         """
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-004 @functional-requirement @non-functional-requirement @security @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-004 @functional-requirement @non-functional-requirement @security @s3-api @webclient-required @awscli-required
     Scenario: A multibyte UTF-8 policy at the byte limit round-trips unchanged
       Given bucket "policy-unicode-limit-bucket" exists
       When a Unicode private policy for "policy-unicode-limit-bucket" is padded to exactly 20480 UTF-8 bytes and submitted
@@ -67,7 +67,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
       Then the response status is 200
       And the returned policy matches the padded private policy for "policy-unicode-limit-bucket"
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-005 @functional-requirement @non-functional-requirement @security @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-005 @functional-requirement @non-functional-requirement @security @s3-api @webclient-required @awscli-required
     Scenario: A multibyte UTF-8 policy above the byte limit cannot replace a private policy
       Given bucket "policy-unicode-over-bucket" exists
       When bucket policy is submitted for "policy-unicode-over-bucket" as JSON:
@@ -85,7 +85,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
         {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"s3:GetObject","Resource":"arn:aws:s3:::policy-unicode-over-bucket/*"}]}
         """
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-003 @functional-requirement @non-functional-requirement @streaming @security @s3-api @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-003 @functional-requirement @non-functional-requirement @streaming @security @s3-api @webclient-required
     Scenario: A chunked policy exceeding the limit leaves the existing private policy unchanged
       Given bucket "policy-chunked-bucket" exists
       When bucket policy is submitted for "policy-chunked-bucket" as JSON:
@@ -471,7 +471,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
         | "Effect":"Allow","Principal":"*","Principal":{"AWS":"arn:aws:iam::123456789012:root"} |
         | "Effect":"Allow","Principal":{"AWS":"*","AWS":"arn:aws:iam::123456789012:root"}       |
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-017 @functional-requirement @security @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-017 @functional-requirement @security @s3-api @webclient-required @awscli-required
     Scenario Outline: Partial principal wildcards are malformed and cannot replace a private bucket policy
       AWS IAM does not permit a wildcard to match part of a principal name or ARN.
       Given bucket "policy-principal-wildcard-bucket" exists
@@ -502,7 +502,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
         | "Principal":{"AWS":["arn:aws:iam::123456789012:root","arn:aws:iam::123456789012:role/read*"]} |
         | "NotPrincipal":{"AWS":"arn:aws:iam::123456789012:role/read?"}                                  |
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-018 @functional-requirement @security @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-018 @functional-requirement @security @s3-api @webclient-required @awscli-required
     Scenario Outline: Trailing JSON values cannot replace a valid bucket policy
       Given bucket "policy-trailing-json-bucket" exists
       When bucket public access block is configured for "policy-trailing-json-bucket" with blockPublicAcls "false", ignorePublicAcls "false", blockPublicPolicy "true", restrictPublicBuckets "false"
@@ -534,7 +534,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
         | "second document"      |
         | unparseable            |
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-019 @functional-requirement @security @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-019 @functional-requirement @security @s3-api @webclient-required @awscli-required
     Scenario Outline: Unknown principal types cannot replace a private bucket policy
       Given bucket "policy-principal-type-bucket" exists
       When bucket public access block is configured for "policy-principal-type-bucket" with blockPublicAcls "false", ignorePublicAcls "false", blockPublicPolicy "true", restrictPublicBuckets "false"
@@ -565,7 +565,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
         | "Principal":{"AWS":"arn:aws:iam::123456789012:root","Unknown":"*"}                     |
         | "NotPrincipal":{"Unknown":"arn:aws:iam::123456789012:root"}                               |
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-020 @functional-requirement @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-020 @functional-requirement @s3-api @webclient-required @awscli-required
     Scenario Outline: Known principal types retain their submitted private policy
       Given bucket "policy-known-principal-bucket" exists
       When bucket policy is submitted for "policy-known-principal-bucket" as JSON:
@@ -587,7 +587,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
         | "Federated":"arn:aws:iam::123456789012:saml-provider/example"           |
         | "CanonicalUser":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" |
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-021 @functional-requirement @security @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-021 @functional-requirement @security @s3-api @webclient-required @awscli-required
     Scenario Outline: An unsupported policy language version cannot replace a private policy
       Given bucket "policy-invalid-version-bucket" exists
       When bucket public access block is configured for "policy-invalid-version-bucket" with blockPublicAcls "false", ignorePublicAcls "false", blockPublicPolicy "true", restrictPublicBuckets "false"
@@ -618,7 +618,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
         | 2012            |
         | ["2012-10-17"]  |
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-022 @functional-requirement @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-022 @functional-requirement @s3-api @webclient-required @awscli-required
     Scenario Outline: Supported policy language versions retain their submitted policy
       Given bucket "policy-supported-version-bucket" exists
       When bucket policy is submitted for "policy-supported-version-bucket" as JSON:
@@ -638,7 +638,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
         | "Version":"2012-10-17",  |
         | "Version":"2008-10-17",  |
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-022 @functional-requirement @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-022 @functional-requirement @s3-api @webclient-required @awscli-required
     Scenario: An omitted policy language version retains the submitted policy
       Given bucket "policy-omitted-version-bucket" exists
       When bucket policy is submitted for "policy-omitted-version-bucket" as JSON:
@@ -655,7 +655,7 @@ Business Need: Bucket configuration enforcement effects against the single-node 
 
   Rule: PublicAccessBlock with blockPublicPolicy enabled must reject a subsequent public bucket policy
 
-    @partial @REQ-SINGLENODE-BUCKETCFG-PAB-ENFORCE-001 @functional-requirement @s3-api @webclient-required @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKETCFG-PAB-ENFORCE-001 @functional-requirement @s3-api @webclient-required @awscli-required
     Scenario: PublicAccessBlock blocks public bucket policies
       Given bucket "pab-policy-bucket" exists
       When bucket public access block is configured for "pab-policy-bucket" with blockPublicAcls "false", ignorePublicAcls "false", blockPublicPolicy "true", restrictPublicBuckets "false"

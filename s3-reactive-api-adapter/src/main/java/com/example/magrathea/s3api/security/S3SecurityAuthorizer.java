@@ -30,6 +30,10 @@ public final class S3SecurityAuthorizer {
         return properties;
     }
 
+    public DurableS3SecurityPolicyStore policyStore() {
+        return policyStore;
+    }
+
     public AuthorizationResult authorize(String principal, ServerHttpRequest request) {
         RequestResource resource = RequestResource.from(request);
         return authorize(principal,

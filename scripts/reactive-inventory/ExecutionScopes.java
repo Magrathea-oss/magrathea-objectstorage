@@ -209,7 +209,7 @@ public final class ExecutionScopes extends TreePathScanner<Void, Void> {
 
     public static void main(String[] args) throws Exception {
         if (args.length != 2) throw new IllegalArgumentException("root and relative source-list required");
-        if (Runtime.version().feature() != 21) throw new IllegalStateException("Java 21 is required");
+        if (Runtime.version().feature() < 21) throw new IllegalStateException("Java 21+ is required");
         Path root = Path.of(args[0]).toAbsolutePath().normalize();
         List<Path> sources = Files.readAllLines(Path.of(args[1]), StandardCharsets.UTF_8).stream()
                 .map(root::resolve).sorted().toList();

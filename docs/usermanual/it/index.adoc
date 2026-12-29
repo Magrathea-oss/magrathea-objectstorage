@@ -2,64 +2,244 @@
 :doctype: article
 :icons: font
 :sectlinks:
+:toc: left
+:toclevels: 3
+:imagesdir: ../images
 :source-highlighter: highlight.js
 
-== Panoramica del Frontend
+== 1. Installazione e Quickstart
 
-Magrathea ObjectStore include un frontend di amministrazione basato su Vue.js, servito sulla porta 8081.
+Magrathea ObjectStore è un server di archiviazione personale e aziendale che permette di gestire i propri file da browser web, montarli come normali cartelle di rete su Mac, Windows e Linux ed eseguire backup automatici, mantenendo tutti i dati su un unico spazio condiviso.
 
-=== Accesso al Frontend
+=== Requisiti e Porte di Rete
 
-Apri il browser su:
+Per avviare il server in rete locale (homelab, studio professionale o ufficio) è sufficiente **Docker** (oppure **Java 21** per l'esecuzione diretta del pacchetto `.jar`):
 
-* `http://localhost:8081/` — default
-* `http://<host>:8081/` — da un'altra macchina sulla LAN
+* **Porta `8081` — Interfaccia Web:** ospita sia l'area **User Workspace** (gestione file e bucket) sia l'area **Administration** (gestione accessi, quote e stato del server).
+* **Porta `8080` — Accesso Dati (S3 e WebDAV):** utilizzata automaticamente dall'interfaccia web, dai client WebDAV e dagli strumenti di backup/sincronizzazione.
+* **Porta `445` — Condivisione di Rete SMB (opzionale):** attiva quando si avvia lo stack completo con il servizio Samba VFS per Finder, Esplora File e Time Machine via SMB.
 
-Il frontend è servito dal server amministrativo (Netty embedded separato sulla porta 8081), indipendente dall'API S3 sulla porta 8080.
+=== Opzione A — Avvio Rapido in un Solo Comando (Docker)
 
-=== Pagine
+Questo comando avvia Magrathea in modalità rete locale (`developer`), imposta le credenziali iniziali scelte dall'utente e salva tutti i dati nella cartella locale `./magrathea-data`:
 
-[%header]
+[source,sh]
+----
+docker run -d --name magrathea-storage \
+  -p 8080:8080 -p 8081:8081 \
+  -e SPRING_PROFILES_ACTIVE=storage-engine,developer \
+  -e WEBDAV_API_ENABLED=true \
+  -e MAGRATHEA_ROOT_ACCESS_KEY=admin \
+  -e MAGRATHEA_ROOT_SECRET_KEY=change-me-local \
+  -v ./magrathea-data:/app/data/storage-engine \
+  ghcr.io/magrathea-oss/magrathea-objectstorage:latest
+----
+
+NOTE: Se ometti `MAGRATHEA_ROOT_ACCESS_KEY` e `MAGRATHEA_ROOT_SECRET_KEY`, al primo avvio Magrathea genera automaticamente una coppia di credenziali casuali e ne salva la ricevuta nel file protetto `magrathea-data/metadata/security/homelab-root-credentials.properties`.
+
+=== Opzione B — Stack Completo con Cartelle di Rete SMB
+
+Se desideri montare gli spazi anche tramite protocollo nativo **SMB (`:445`)** su Windows, macOS Finder o Time Machine, avvia la composizione Docker inclusa nel repository che affianca al server il modulo gateway Samba VFS:
+
+[source,sh]
+----
+docker compose up -d
+----
+
+=== Primo Accesso dal Browser
+
+. Apri il browser all'indirizzo `http://localhost:8081` (oppure `http://<ip-del-server>:8081` da un altro computer della rete locale).
+. Usa i menu in alto a destra per scegliere la **Lingua** (*Italiano*, *English*, *Español*, *Deutsch*, *简体中文*) e l'**Aspetto** (*System*, *Light* o il tema scuro ad alto contrasto *Dark*).
+
+---
+
+== 2. Panoramica della Storage Console
+
+Aprendo la porta `:8081` accedi direttamente alla **Storage Console** unificata (`/workspace`), organizzata attorno a una **sidebar laterale fissa** con accesso immediato a stato dischi, bucket e protezioni, albero del File Manager, utenti, montaggio dispositivi e **Node Diagnostics** (`/admin`):
+
+* **Overview, Buckets & File Manager (`/workspace`)** — Monitora spazio libero e salute dei dischi, crea bucket con quote in `MiB/GiB/TiB`, cifratura SSE-S3 AES-256, blocco Anti-Ransomware WORM Object Lock e regole Lifecycle, carica intere cartelle con barra di avanzamento, visualizza tabelle CSV/Markdown/immagini/PDF inline, rinomina/sposta file e genera link di condivisione con QR Code.
+* **Users & Access Keys (`/workspace?section=users`)** — Crea **Utenti reali (`Username + Password`)** validi contemporaneamente per login nella Web Console, unità di rete WebDAV e cartelle SMB, separati dalle chiavi tecniche `AKIA…` per script e backup.
+* **Node Diagnostics & Manuale Offline (`/admin` · `/admin/docs`)** — Consulta sonde di readiness, cataloghi dischi/policy, report di manutenzione *Data hygiene*, rotazione chiavi locali e questo Manuale Utente con indice ad albero.
+
+.Overview della Storage Console in Dark Mode con sidebar laterale, stato pool NVMe, porte protocolli e tabella bucket
+image::01-console-overview.png[Finestra del browser su http://127.0.0.1:8081/workspace con sidebar laterale, barra capacità Storage Pool, badge protocolli e tabella Storage Spaces]
+
+=== Sessione di Scheda Resistente al Refresh (`F5`) e Zero Segreti su Disco
+
+Sia accedendo con **Username e Password** (o con **Quick Connect** in 1 clic su nodo homelab), sia usando una chiave S3, la sessione resta attiva nella scheda corrente anche premendo `F5` (refresh) e viene cancellata automaticamente alla chiusura della scheda o premendo **Sign out** — senza mai scrivere password in `localStorage` o nei cookie.
+
+---
+
+== 3. Gestire Spazi (Bucket), Cartelle e File
+
+Nella sezione **Buckets & Protection** ogni **Bucket** (es. `team-files` o `macbook-backup`) viene configurato in un unico passaggio con limiti di spazio e protezioni dati.
+
+=== Creare un Bucket con Quota in GiB, Cifratura, WORM e Lifecycle
+
+. Apri **Buckets & Protection** nella sidebar a sinistra.
+. Inserisci il **Bucket name** (es. `team-files`), scegli la **Storage Class / Policy** e imposta la **Space Quota** scegliendo direttamente `MiB`, `GiB` o `TiB`.
+. Attiva le protezioni desiderate: **Versioning** (ripristino in 1 clic), **SSE-S3 AES-256 Encryption**, **WORM Object Lock** anti-ransomware e **Lifecycle** per la pulizia automatica delle versioni storiche, quindi premi **+ Create Storage Space**.
+
+.Creazione di bucket con quote in GiB, cifratura SSE-S3 AES-256, blocco WORM e pulizia Lifecycle
+image::02-workspace-buckets.png[Finestra del browser su http://127.0.0.1:8081/workspace?section=buckets con modulo Create Storage Space e schede bucket complete di barre quota]
+
+=== File Manager: Upload Cartelle, Ricerca, Rinomina, Tabelle CSV e Legal Hold
+
+Seleziona un bucket direttamente nell'albero della sidebar (o premi **Open files →**) per aprire il **File Manager**.
+
+.File Manager con tipi e date leggibili, barra ricerca/ordinamento, anteprima tabellare CSV, WORM Legal Hold ed etichette
+image::03-workspace-files-preview.png[Finestra del browser su http://127.0.0.1:8081/workspace/buckets/team-files con tabella file e Inspector che mostra budget-2026.csv formattato come tabella]
+
+* **Upload di file e intere cartelle con barra progresso:** trascina file o intere cartelle nidificate nell'area tratteggiata (o usa **Upload files** / **Upload folder**). I tipi MIME vengono riconosciuti automaticamente e i file grandi usano il caricamento Multipart con avanzamento in tempo reale.
+* **Ricerca, Ordinamento, Vista Griglia, Selezione Multipla e Rinomina/Sposta:** filtra i file all'istante, ordinali per nome/dimensione/data, passa tra vista **List** e **Grid**, seleziona più file con le checkbox per download/eliminazione multipla e rinomina o sposta file e cartelle lato server senza ricaricarli.
+* **Inspector avanzato, WORM Legal Hold e Tag:** clicca su un file per visualizzare tabelle CSV, Markdown, JSON, codice, immagini o PDF direttamente nella pagina, attivare il blocco **WORM Legal Hold** sul singolo documento e salvare tag personalizzati.
+
+---
+
+== 4. Condivisione Esterna e Ripristino Versioni
+
+=== Condividere un File tramite Link Temporaneo (Share Link)
+
+Se devi inviare un documento o un archivio a una persona esterna senza crearle un accesso permanente al tuo server:
+
+. Sulla riga del file desiderato, premi **Share Link**.
+. Scegli il tipo di link in **Allowed HTTP operation**:
+  * **Download / Preview:** permette al destinatario di aprire o scaricare quel singolo file dal browser senza inserire password.
+  * **Direct Upload / Drop:** genera un link con cui un collaboratore esterno può caricarti un file direttamente in quella posizione; puoi anche indicare un limite massimo di dimensione in byte (*Max upload size cap*).
+. Seleziona la durata in **Expiration window** (`15 minutes`, `1 hour`, `24 hours` o `7 days`) e premi **Copy Share Link**. Scaduto il tempo scelto, il link smette automaticamente di funzionare.
+
+.Creazione di uno Share Link temporaneo a 24 ore con QR Code SVG scansionabile da smartphone
+image::04-workspace-share-link.png[Finestra del browser su http://127.0.0.1:8081/workspace/buckets/team-files con pannello Share Link & QR Code impostato a 24 ore]
+
+=== Recuperare Versioni Precedenti o File Eliminati
+
+Nei bucket con **Versioning** attivo non rischi di perdere lavoro per una sovrascrittura sbagliata o un clic su *Delete*:
+
+* **Tornare a una versione precedente:** premi **Versions** sulla riga del file per aprire **Version timeline & Rewind**. Vedrai l'elenco cronologico di tutte le versioni salvate: puoi scaricare una copia specifica (**Download**) oppure riportare immediatamente il file allo stato passato con un clic su **Rewind to this version**.
+* **Ripristinare un file cancellato:** spunta la casella **Show deleted objects (Time-Travel)** nella barra degli strumenti del bucket. I file eliminati riappaiono nell'elenco con l'indicazione `Delete Marker`; premi **Restore object (Remove Delete Marker)** per renderli subito di nuovo disponibili.
+
+.Cronologia completa delle versioni di un file con ripristino immediato in un clic
+image::05-workspace-version-rewind.png[Finestra del browser su http://127.0.0.1:8081/workspace/buckets/team-files con tabella Version timeline & Rewind e pulsante Rewind to this version]
+
+---
+
+== 5. Collegare Computer, Dispositivi e Backup
+
+Uno dei vantaggi principali di Magrathea è che **ogni bucket creato via web può essere montato direttamente come disco o cartella di rete** sui tuoi computer, senza dover sincronizzare copie duplicate dei file.
+
+Premi **Connect device** nella barra superiore della User Workspace o sulla scheda di un bucket per visualizzare gli indirizzi e i comandi già compilati per il tuo server:
+
+.Assistente Connect Device con gli indirizzi pronti per macOS Finder, Windows Explorer e Linux
+image::06-workspace-connect-device.png[Finestra del browser su http://127.0.0.1:8081/workspace/buckets/team-files con pannello Connect devices to bucket team-files aperto sulla scheda SMB3 / Finder / Explorer]
+
+* **macOS Finder (SMB o WebDAV):** premi `Cmd + K` nel Finder (*Vai → Connessione al server…*) e inserisci `smb://<ip-server>/<nome-bucket>` oppure `http://<ip-server>:8080/webdav/<nome-bucket>/`.
+* **Windows Esplora File:** collega un'unità di rete verso `\\<ip-server>\<nome-bucket>` (SMB) o usa l'indirizzo WebDAV.
+* **Linux (GNOME Files, KDE Dolphin o terminale):** monta `smb://<ip-server>/<nome-bucket>` dal file manager oppure con `mount -t cifs`.
+* **macOS Time Machine:** apri la scheda *macOS Time Machine* nell'assistente per registrare il bucket come disco di backup automatico del Mac.
+* **Riga di comando e backup (`AWS CLI`, `rclone`, `restic`):** apri la scheda *S3 CLI & SDKs* per copiare la configurazione pronta per l'endpoint `:8080`. *(La scheda Magrathea Drive anticipa inoltre i comandi del client desktop di sincronizzazione selettiva in arrivo).*
+
+---
+
+== 6. Guida Amministratore: Utenti, Chiavi d'Accesso, Quote e Salute
+
+=== Gestire Utenti Umani e Chiavi Tecniche S3
+
+Apri **Users & Access Keys** nella sidebar laterale per gestire gli account delle persone separatamente dalle chiavi per script e backup:
+
+. **Utenti Umani (`👤 Human Users`):** inserisci uno **Username** (es. `mario`), imposta una **Password** (minimo 8 caratteri) e scegli il permesso sul bucket (**Read Only**, **Read & Write** o **Owner / Admin**). Quello stesso username e password funziona subito per **entrare nella Web Console**, montare unità **WebDAV** e connettere cartelle **SMB**. Puoi reimpostare la password o disabilitare l'account in qualsiasi momento.
+. **Chiavi Tecniche App & Backup (`🔑 App & Backup Access Keys`):** genera chiavi `AKIA…` dedicate per strumenti a riga di comando (`rclone`, `restic`, AWS CLI).
+
+.Gestione degli Utenti umani (Web UI, WebDAV e SMB) affiancata alle chiavi tecniche S3
+image::07-admin-access-keys.png[Finestra del browser su http://127.0.0.1:8081/workspace?section=users con creazione utente mario ed elenco account attivi]
+
+=== Configurare Quote in GiB/TiB, Cifratura, WORM e Lifecycle
+
+Premi **Configure** su qualsiasi bucket in **Buckets & Protection** per impostare o modificare la quota spazio direttamente in `MiB`, `GiB` o `TiB` (con pulsanti rapidi `10 GiB`, `50 GiB`, `250 GiB`, `1 TiB`), attivare la cifratura **SSE-S3 AES-256**, impostare i giorni di blocco **WORM Object Lock** e regolare la pulizia automatica **Lifecycle**.
+
+.Configurazione di quota 50 GiB, cifratura SSE-S3, blocco WORM 30 giorni e Lifecycle su macbook-backup
+image::08-admin-bucket-quota.png[Finestra del browser su http://127.0.0.1:8081/workspace?section=buckets con pannello Configure Bucket per macbook-backup]
+
+=== Controllare Dischi, Pulizia Automatica e Riferimento Pagine Admin
+
+Il server esegue in autonomia controlli periodici di integrità dei dati (*scrub*) e pulizia dello spazio non più utilizzato (*garbage-collection* e caricamenti incompleti scaduti), consultabili in sola lettura da **Data hygiene** (`/admin/data-hygiene`) e **Observability** (`/admin/observability`).
+
+.Pannello Data Hygiene con lo stato delle attività automatiche di verifica integrità e pulizia spazio
+image::09-admin-data-hygiene.png[Finestra del browser su http://127.0.0.1:8081/admin/data-hygiene con le tre schede informative scrub, garbage-collection e recovery]
+
+[%header,cols="2,2,4"]
 |===
-| Pagina | URL | Descrizione
-| Dashboard | `/` | Panoramica con design glassmorphism
-| Bucket | `/buckets` | Gestione bucket S3
-| Storage Policies | `/storage-policies` | Configurazione policy di storage (API Admin)
-| Documentazione | `/docs` | Questo manuale utente
+| Sezione Admin | Indirizzo | Quando utilizzarla
+
+| Admin dashboard
+| `/admin`
+| Verificare a colpo d'occhio che il server e tutti i cataloghi siano pronti (`Service is ready`).
+
+| Access keys & grants
+| `/admin/security/access-keys`
+| Creare chiavi per utenti/dispositivi, modificare i permessi sui bucket o revocare accessi.
+
+| Bucket capacity
+| `/admin/capacity`
+| Controllare lo spazio occupato da un bucket e impostare o modificare la sua quota massima.
+
+| Storage devices & Disk-sets
+| `/admin/storage-devices` · `/admin/disk-sets`
+| Controllare lo stato di salute (`HEALTHY` / `DEGRADED`) e lo spazio libero dei dischi configurati.
+
+| Storage policies & Validate
+| `/admin/storage-policies`
+| Consultare le regole di archiviazione configurate o validare una proposta senza modificare il server.
+
+| Data hygiene & Observability
+| `/admin/data-hygiene` · `/admin/observability`
+| Verificare l'esito dei controlli periodici di integrità, pulizia spazio, registro audit e metriche.
+
+| Local S3 keys
+| `/admin/security/s3-keys`
+| Eseguire la rotazione periodica della chiave di cifratura locale del server mantenendo leggibili i dati esistenti.
+
+| Multipart expiry & S3 diagnostics
+| `/admin/expiry-policy` · `/admin/s3-diagnostics`
+| Gestire la scadenza dei caricamenti incompleti ( in modalità cluster) o testare l'accesso a un singolo oggetto.
+
+| Documentation
+| `/admin/docs`
+| Consultare sempre offline questo Manuale Utente, la documentazione architetturale e i report.
 |===
 
-=== Lingue Supportate
+---
 
-Il frontend supporta 5 lingue tramite vue-i18n:
+== 7. Corollario: Scenari Pratici d'Uso Quotidiano
 
-* English (en)
-* Italiano (it)
-* Español (es)
-* Deutsch (de)
-* 中文 (cn)
+Gli scenari seguenti mostrano come combinare in pochi minuti le funzioni descritte nei capitoli precedenti per le esigenze più comuni in casa, in studio o in un piccolo team.
 
-La lingua può essere cambiata tramite il selettore di lingua nell'angolo in alto a destra.
+=== Scenario A — Creare una cartella di lavoro condivisa tra Mac, Windows e browser
 
-=== Tema
+*Obiettivo:* mettere a disposizione della famiglia o del team uno spazio condiviso accessibile sia come cartella del computer sia da browser web.
 
-L'interfaccia utilizza un design glassmorphism con:
+. Vai in **User Workspace** (`/workspace`) e crea il bucket `team-files` lasciando attivo **Enable Object Versioning** *(Capitolo 3)*.
+. Apri **Administration → Access keys & grants**, crea una chiave per ciascun membro del team assegnando il permesso **Read & Write** sul solo bucket `team-files` *(Capitolo 6)*.
+. Su ciascun computer apri **Connect device** sul bucket `team-files` e monta `smb://<ip-server>/team-files` in Finder o Esplora File *(Capitolo 5)*: ogni file salvato dal computer sarà subito visibile anche via browser e viceversa.
 
-* Sfondi in vetro smerigliato (`backdrop-filter: blur`)
-* Overlay con gradienti
-* Transizioni morbide
-* Tema scuro con colori accento
+=== Scenario B — Backup Time Machine di un Mac con tetto massimo di spazio
 
-=== API Admin
+*Obiettivo:* eseguire il backup automatico del proprio Mac sul server evitando che Time Machine occupi con il tempo tutto il disco disponibile.
 
-L'API amministrativa è REST con HATEOAS, disponibile sulla porta 8081:
+. Crea in **User Workspace** un bucket dedicato `macbook-backup` con **Versioning** attivo *(Capitolo 3)*.
+. Apri **Administration → Bucket capacity**, cerca `macbook-backup` e fissa una quota adeguata (ad esempio 500 GiB) con **Update quota** *(Capitolo 6)*.
+. In **Access keys & grants**, crea una chiave dedicata `macbook-timemachine` limitata esclusivamente al bucket `macbook-backup` (`Read & Write`), poi segui i comandi della scheda **macOS Time Machine** in **Connect device** *(Capitolo 5)*.
 
-* `GET /admin/health` — controllo salute
-* `GET /admin/storage-policies` — elenca tutte le policy di storage
-* `GET /admin/storage-policies/{id}` — ottiene una singola policy
-* `POST /admin/storage-policies` — crea una policy
-* `PUT /admin/storage-policies/{id}` — aggiorna una policy
-* `DELETE /admin/storage-policies/{id}` — elimina una policy
+=== Scenario C — Inviare o ricevere un file pesante con un collaboratore esterno
 
-Tutte le risposte includono `_links` per la navigazione HATEOAS.
+*Obiettivo:* consegnare un progetto voluminoso a un cliente (o farsi caricare materiale) senza creare account né aprire l'intero bucket.
 
-NOTE: TODO: capture screenshot of Admin UI Dashboard, Buckets, and Storage Policies pages from a running build into `../images/`.
+. Carica il file nel tuo bucket tramite drag-and-drop in **User Workspace** *(Capitolo 3)*.
+. Premi **Share Link** accanto al file, scegli **Download / Preview**, imposta la scadenza a **24 hours** e invia il link copiato al destinatario *(Capitolo 4)*.
+. Se invece devi *ricevere* un file dal cliente, apri **Share Link** su un file segnaposto o nome destinazione, seleziona **Direct Upload / Drop**, imposta il limite massimo in byte e invia il link di caricamento.
+
+=== Scenario D — Annullare una modifica sbagliata o recuperare un file cancellato per errore
+
+*Obiettivo:* ripristinare subito un documento sovrascritto per sbaglio da un collega o eliminato da una cartella condivisa.
+
+. Apri il bucket in **User Workspace**: se il file è stato modificato ma è ancora presente, premi **Versions** sulla sua riga e fai clic su **Rewind to this version** accanto alla versione precedente corretta *(Capitolo 4)*.
+. Se il file non compare più perché è stato eliminato, attiva **Show deleted objects (Time-Travel)** nella barra in alto e premi **Restore object (Remove Delete Marker)**: il file tornerà immediatamente al suo posto sia sul browser sia nelle cartelle di rete SMB/WebDAV.

@@ -26,6 +26,7 @@ public class WebDavProperties {
     private int maxLocks = 1024;
     private long defaultLockTtlSeconds = 300L;
     private long maxLockTtlSeconds = 3600L;
+    private int maxCollectionMutationObjects = 10_000;
 
     public boolean isEnabled() {
         return enabled;
@@ -147,5 +148,13 @@ public class WebDavProperties {
 
     public void setMaxLockTtlSeconds(long maxLockTtlSeconds) {
         this.maxLockTtlSeconds = Math.max(1L, maxLockTtlSeconds);
+    }
+
+    public int getMaxCollectionMutationObjects() {
+        return maxCollectionMutationObjects;
+    }
+
+    public void setMaxCollectionMutationObjects(int maxCollectionMutationObjects) {
+        this.maxCollectionMutationObjects = Math.max(1, maxCollectionMutationObjects);
     }
 }

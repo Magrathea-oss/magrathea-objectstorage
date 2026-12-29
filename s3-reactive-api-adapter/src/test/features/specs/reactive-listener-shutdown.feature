@@ -5,7 +5,7 @@ Ability: Repeated S3 listener shutdown must finish after served requests
   so a stuck close cannot hang the Cucumber runner. A finite experiment does not
   certify shutdown with in-flight uploads, every resource drain, or production HA.
 
-  @REQ-RX-SHUTDOWN-001 @component-spec-required @partial
+  @REQ-RX-SHUTDOWN-001 @component-spec-required @implemented-and-validated
   Scenario: Eight live S3 contexts serve requests and close within a finite process deadline
     Given a separate Java 21 process starts eight security-disabled S3 listener contexts in sequence
     When each real listener serves a ListBuckets request and its context closes gracefully

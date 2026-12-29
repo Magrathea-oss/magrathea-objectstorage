@@ -21,7 +21,7 @@ rm -f "$ROOT/target/supply-chain/application.cdx.json" \
   "$ROOT/target/supply-chain/evidence-manifest.json"
 (
   cd "$ROOT"
-  mvn -B --no-transfer-progress -Psupply-chain -DskipTests \
+  "${MVN_BIN:-$ROOT/mvnw}" -B --no-transfer-progress -Psupply-chain -DskipTests \
     -Dproject.build.outputTimestamp="$SOURCE_DATE_EPOCH" package "$@"
 )
 python3 "$ROOT/scripts/normalize-application-sbom.py" \

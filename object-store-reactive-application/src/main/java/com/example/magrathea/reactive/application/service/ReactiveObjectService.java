@@ -3,6 +3,7 @@ package com.example.magrathea.reactive.application.service;
 import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.LockedS3Object;
+import com.example.magrathea.objectstore.domain.aggregate.MultipartUpload;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
@@ -13,15 +14,20 @@ import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLambdaResponse;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
+import com.example.magrathea.objectstore.domain.valueobject.PartNumber;
 import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.SelectRequest;
 import com.example.magrathea.objectstore.domain.valueobject.SelectResponse;
+import com.example.magrathea.objectstore.domain.valueobject.StorageClass;
+import com.example.magrathea.objectstore.domain.valueobject.UploadId;
+import com.example.magrathea.objectstore.domain.valueobject.UploadPart;
 import com.example.magrathea.objectstore.domain.valueobject.UserMetadata;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.ConditionalS3ObjectWriteRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.ConditionalWriteNotSupportedException;
 import com.example.magrathea.objectstore.reactive.repository.application.DeleteMarkerMethodNotAllowedException;
 import com.example.magrathea.objectstore.reactive.repository.application.NoSuchVersionException;
+import com.example.magrathea.objectstore.reactive.repository.application.ObjectWritePreconditionFailedException;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery;
@@ -31,47 +37,107 @@ import com.example.magrathea.objectstore.reactive.repository.application.Command
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Flux;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class ReactiveObjectService {
+
+    /**
+     * Application-level policy controlling transparent internal switching from single-stream writes
+     * (WebDAV {@code PUT}, SMB/Samba VFS writes, Time Machine SMB3 writes) into S3 Multipart Upload
+     * lifecycle whenever the uploaded payload exceeds {@code thresholdBytes}.
+     */
+    public record AutoMultipartPolicy(boolean enabled, long thresholdBytes, long partSizeBytes) {
+        public static final long DEFAULT_THRESHOLD_BYTES = 64L * 1024L * 1024L;
+        public static final long DEFAULT_PART_SIZE_BYTES = 16L * 1024L * 1024L;
+
+        public AutoMultipartPolicy {
+            if (thresholdBytes <= 0L) {
+                throw new IllegalArgumentException("auto-multipart thresholdBytes must be positive");
+            }
+            if (partSizeBytes <= 0L) {
+                throw new IllegalArgumentException("auto-multipart partSizeBytes must be positive");
+            }
+        }
+
+        public static AutoMultipartPolicy defaults() {
+            return new AutoMultipartPolicy(true, DEFAULT_THRESHOLD_BYTES, DEFAULT_PART_SIZE_BYTES);
+        }
+    }
 
     private final S3ObjectCommandRepository commandRepository;
     private final S3ObjectQueryRepository queryRepository;
     private final BucketQueryRepository bucketQueryRepository;
     private final Clock clock;
+    private final ReactiveMultipartUploadService multipartUploadService;
+    private final AutoMultipartPolicy autoMultipartPolicy;
 
     public ReactiveObjectService(S3ObjectCommandRepository commandRepository,
                                   S3ObjectQueryRepository queryRepository,
                                   BucketQueryRepository bucketQueryRepository) {
-        this(commandRepository, queryRepository, bucketQueryRepository, Clock.systemUTC());
+        this(commandRepository, queryRepository, bucketQueryRepository, Clock.systemUTC(), null,
+            AutoMultipartPolicy.defaults());
     }
 
-    @Autowired
     public ReactiveObjectService(S3ObjectCommandRepository commandRepository,
                                   S3ObjectQueryRepository queryRepository,
                                   BucketQueryRepository bucketQueryRepository,
                                   ObjectProvider<Clock> clocks) {
         this(commandRepository, queryRepository, bucketQueryRepository,
-            clocks.getIfAvailable(Clock::systemUTC));
+            clocks.getIfAvailable(Clock::systemUTC), null, AutoMultipartPolicy.defaults());
+    }
+
+    @Autowired
+    public ReactiveObjectService(
+            S3ObjectCommandRepository commandRepository,
+            S3ObjectQueryRepository queryRepository,
+            BucketQueryRepository bucketQueryRepository,
+            ObjectProvider<Clock> clocks,
+            ObjectProvider<ReactiveMultipartUploadService> multipartUploadServices,
+            @Value("${magrathea.object-store.auto-multipart.enabled:true}") boolean autoMultipartEnabled,
+            @Value("${magrathea.object-store.auto-multipart.threshold-bytes:67108864}") long autoMultipartThresholdBytes,
+            @Value("${magrathea.object-store.auto-multipart.part-size-bytes:16777216}") long autoMultipartPartSizeBytes) {
+        this(
+            commandRepository,
+            queryRepository,
+            bucketQueryRepository,
+            clocks.getIfAvailable(Clock::systemUTC),
+            multipartUploadServices.getIfAvailable(),
+            new AutoMultipartPolicy(
+                autoMultipartEnabled,
+                Math.max(1L, autoMultipartThresholdBytes),
+                Math.max(1L, autoMultipartPartSizeBytes)));
     }
 
     private ReactiveObjectService(S3ObjectCommandRepository commandRepository,
                                   S3ObjectQueryRepository queryRepository,
                                   BucketQueryRepository bucketQueryRepository,
-                                  Clock clock) {
+                                  Clock clock,
+                                  ReactiveMultipartUploadService multipartUploadService,
+                                  AutoMultipartPolicy autoMultipartPolicy) {
         this.commandRepository = commandRepository;
         this.queryRepository = queryRepository;
         this.bucketQueryRepository = bucketQueryRepository;
         this.clock = java.util.Objects.requireNonNull(clock, "clock must not be null");
+        this.multipartUploadService = multipartUploadService;
+        this.autoMultipartPolicy = java.util.Objects.requireNonNull(
+            autoMultipartPolicy, "autoMultipartPolicy must not be null");
+    }
+
+    public AutoMultipartPolicy autoMultipartPolicy() {
+        return autoMultipartPolicy;
     }
 
     // ── Core object operations ──
@@ -469,6 +535,167 @@ public class ReactiveObjectService {
             return commandRepository.saveWithContent(object, content, storageClass)
                 .map(r -> new VersionedObjectResult(r.aggregate(), null));
         });
+    }
+
+    /**
+     * Stores an arbitrary single-stream upload from protocols that do not expose native multipart
+     * verbs (WebDAV {@code PUT}, SMB/Samba VFS writes, Time Machine SMB3 writes).
+     *
+     * <p>When {@link AutoMultipartPolicy#enabled()} is active and the uploaded stream strictly
+     * exceeds {@link AutoMultipartPolicy#thresholdBytes()} (whether {@code declaredContentLength}
+     * is known up front or unknown {@code < 0}), this application service transparently switches
+     * internally into full S3 Multipart Upload execution ({@code InitiateMultipartUpload} &rarr;
+     * {@code UploadPart 1..N} &rarr; {@code CompleteMultipartUpload} zero-copy stitching, or
+     * {@code AbortMultipartUpload} + cleanup on failure).</p>
+     */
+    public Mono<VersionedObjectResult> saveStreamWithAutoMultipart(
+            ObjectKey key,
+            String storageClass,
+            ObjectChecksum checksum,
+            EncryptionConfiguration encryption,
+            String contentType,
+            long declaredContentLength,
+            Map<String, String> userMetadata,
+            Flux<DataBuffer> content,
+            ConditionalWritePrecondition precondition) {
+        java.util.Objects.requireNonNull(precondition, "precondition must not be null");
+        String effectiveStorageClass = (storageClass == null || storageClass.isBlank())
+            ? StorageClass.STANDARD.name()
+            : storageClass.trim();
+        ObjectChecksum effectiveChecksum = checksum != null
+            ? checksum
+            : ObjectChecksum.of(java.util.Set.of());
+        Map<String, String> effectiveMetadata = userMetadata != null ? userMetadata : Map.of();
+
+        boolean autoMultipartCapable = autoMultipartPolicy.enabled()
+            && multipartUploadService != null
+            && encryption == null
+            && (commandRepository instanceof S3ObjectVersionRepository);
+
+        if (!autoMultipartCapable
+                || (declaredContentLength >= 0L && declaredContentLength <= autoMultipartPolicy.thresholdBytes())) {
+            return saveVersionedObjectWithContent(
+                key,
+                effectiveStorageClass,
+                effectiveChecksum,
+                encryption,
+                contentType,
+                Math.max(0L, declaredContentLength),
+                effectiveMetadata,
+                content,
+                precondition);
+        }
+
+        S3ObjectVersionRepository versionRepo = (S3ObjectVersionRepository) commandRepository;
+        return verifyBucketExists(key.bucket())
+            .flatMap(bucket -> verifyWritePrecondition(key, precondition)
+                .onErrorResume(err -> drainAndRelease(content).then(Mono.error(err)))
+                .then(Mono.defer(() -> {
+                    UploadId candidateUploadId = UploadId.generate();
+                    return versionRepo.stageStreamForAutoMultipart(
+                            candidateUploadId,
+                            autoMultipartPolicy.thresholdBytes(),
+                            autoMultipartPolicy.partSizeBytes(),
+                            content)
+                        .switchIfEmpty(Mono.defer(() -> saveVersionedObjectWithContent(
+                            key,
+                            effectiveStorageClass,
+                            effectiveChecksum,
+                            null,
+                            contentType,
+                            Math.max(0L, declaredContentLength),
+                            effectiveMetadata,
+                            content,
+                            precondition)
+                            .flatMap(fallbackResult -> Mono.error(
+                                new AutoMultipartDirectFallbackCompleted(fallbackResult)))))
+                        .flatMap(staged -> {
+                            if (!staged.exceededThreshold()) {
+                                return saveVersionedObjectWithContent(
+                                        key,
+                                        effectiveStorageClass,
+                                        effectiveChecksum,
+                                        null,
+                                        contentType,
+                                        staged.totalBytes(),
+                                        effectiveMetadata,
+                                        staged.concatenatedStreamSupplier().get(),
+                                        precondition)
+                                    .doFinally(ignored -> staged.cleanupAction().run());
+                            }
+                            MultipartUpload upload = MultipartUpload.create(
+                                MultipartUpload.Id.generate(),
+                                Bucket.Id.of(key.bucket()),
+                                key,
+                                candidateUploadId);
+                            MultipartUpload populated = upload;
+                            Instant partNow = clock.instant();
+                            for (StitchedMultipartPart sp : staged.parts()) {
+                                populated = populated.withPart(UploadPart.of(
+                                    PartNumber.of(sp.partNumber()),
+                                    sp.etag(),
+                                    sp.size(),
+                                    partNow));
+                            }
+                            MultipartUpload uploadWithParts = populated;
+                            ActiveS3Object target = ActiveS3Object.create(
+                                    key,
+                                    effectiveStorageClass,
+                                    effectiveMetadata,
+                                    null,
+                                    effectiveChecksum,
+                                    staged.totalBytes(),
+                                    ZonedDateTime.ofInstant(partNow, ZoneOffset.UTC))
+                                .withEtag(staged.compositeMultipartEtag());
+
+                            return multipartUploadService.saveUpload(upload.clearEvents())
+                                .then(multipartUploadService.saveUpload(uploadWithParts.clearEvents()))
+                                .then(verifyWritePrecondition(key, precondition))
+                                .then(completeMultipartObject(
+                                    target,
+                                    staged.parts(),
+                                    staged.concatenatedStreamSupplier(),
+                                    effectiveStorageClass))
+                                .flatMap(completed -> multipartUploadService
+                                    .saveUpload(uploadWithParts.withCompleted().clearEvents())
+                                    .thenReturn(completed))
+                                .onErrorResume(failure -> multipartUploadService
+                                    .deleteUpload(uploadWithParts.withAborted().clearEvents())
+                                    .onErrorResume(ignored -> Mono.empty())
+                                    .then(Mono.error(failure)))
+                                .doFinally(ignored -> staged.cleanupAction().run());
+                        })
+                        .onErrorResume(AutoMultipartDirectFallbackCompleted.class,
+                            done -> Mono.just(done.result));
+                })));
+    }
+
+    private Mono<Void> verifyWritePrecondition(
+            ObjectKey key, ConditionalWritePrecondition precondition) {
+        if (precondition.isUnconditional()) {
+            return Mono.empty();
+        }
+        return queryRepository.findByBucketAndKey(key)
+            .map(existing -> Optional.of(existing.etag() == null ? "" : existing.etag()))
+            .defaultIfEmpty(Optional.empty())
+            .flatMap(currentEtag -> precondition.allows(currentEtag)
+                ? Mono.empty()
+                : Mono.error(new ObjectWritePreconditionFailedException()));
+    }
+
+    private static Mono<Void> drainAndRelease(Flux<DataBuffer> content) {
+        return content.doOnNext(DataBufferUtils::release)
+            .onErrorResume(ignored -> Mono.empty())
+            .then();
+    }
+
+    private static final class AutoMultipartDirectFallbackCompleted extends RuntimeException {
+        private final VersionedObjectResult result;
+
+        private AutoMultipartDirectFallbackCompleted(VersionedObjectResult result) {
+            super(null, null, true, false);
+            this.result = result;
+        }
     }
 
     /**

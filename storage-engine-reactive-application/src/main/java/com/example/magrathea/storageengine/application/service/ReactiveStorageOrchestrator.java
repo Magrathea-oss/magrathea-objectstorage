@@ -263,6 +263,27 @@ public class ReactiveStorageOrchestrator {
     }
 
     /**
+     * Checks whether an upload command resolves to a pure {@code PLAIN} storage policy (no dedup,
+     * compression, encryption, or erasure coding) eligible for single-file inline packing, and
+     * returns its effective {@link com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile}.
+     */
+    public Mono<Optional<com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile>>
+            inlineEligibleDurabilityProfile(CompleteUploadCommand command) {
+        return validateWrite(StorageContext.write(command, Flux.empty()))
+            .flatMap(this::resolveWritePolicy)
+            .map(context -> {
+                PersistencePlan plan = context.plan().orElseThrow();
+                if (stepIsExecuted(plan, StepId.DEDUP)
+                        || stepIsExecuted(plan, StepId.COMPRESS)
+                        || stepIsExecuted(plan, StepId.CRYPT)
+                        || stepIsExecuted(plan, StepId.ERASURE_CODING)) {
+                    return Optional.<com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile>empty();
+                }
+                return Optional.of(plan.effectivePolicy().durabilityProfile());
+            });
+    }
+
+    /**
      * Zero-copy multipart manifest stitching fast-path.
      *
      * <p>When the effective storage policy contains no active transform step (no dedup,
@@ -770,6 +791,8 @@ public class ReactiveStorageOrchestrator {
                                     .orElse((long) windowBytes.length));
                     List<StorageArtifactReferenceDescriptor> windowArtifacts =
                             buildDescriptors(context, persistedWindow, windowEcInputLength);
+                    verifyPhysicalTransformEvidence(
+                            plan, windowArtifacts, windowComp, windowEnc, windowBytes.length);
 
                     int startOrdinal = allDescriptors.size();
                     for (PersistedArtifactTrace pat : persistedWindow) {
@@ -1074,6 +1097,8 @@ public class ReactiveStorageOrchestrator {
                                     state.traces().stream()
                                             .flatMap(t -> t.encryptionDescriptor().stream())
                                             .findFirst();
+                            verifyPhysicalTransformEvidence(
+                                    plan, descriptors, compressionDescriptor, encryptionDescriptor, contentLength);
                             return context
                                     .withChunkTraces(traces)
                                     .withChunkDescriptors(descriptors)
@@ -1088,6 +1113,53 @@ public class ReactiveStorageOrchestrator {
                 ignored -> Mono.empty(),
                 (state, error) -> cleanupPersistedStorageTraces(context, state.traces()),
                 state -> cleanupPersistedStorageTraces(context, state.traces()));
+    }
+
+    private void verifyPhysicalTransformEvidence(
+            PersistencePlan plan,
+            List<StorageArtifactReferenceDescriptor> descriptors,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor>
+                    encryptionDescriptor,
+            long logicalInputLength) {
+        if (!hasPhysicalTransformDecoders()) {
+            return;
+        }
+        if (compressionDecoderPort != null
+                && stepIsExecuted(plan, StepId.COMPRESS)
+                && compressionDescriptor.isEmpty()) {
+            throw new ManifestTransformPlanValidator.TransformPlanContradictionException(
+                    "ENABLED_TRANSFORM_NOT_APPLIED",
+                    "Enabled COMPRESS step produced no physical framed compression evidence");
+        }
+        if (encryptionDecoderPort != null && stepIsExecuted(plan, StepId.CRYPT)) {
+            if (encryptionDescriptor.isEmpty()) {
+                throw new ManifestTransformPlanValidator.TransformPlanContradictionException(
+                        "ENABLED_TRANSFORM_NOT_APPLIED",
+                        "Enabled CRYPT step produced no physical authenticated ciphertext envelope");
+            }
+            var enc = encryptionDescriptor.get();
+            if (logicalInputLength > 0 && enc.encodedLength() <= enc.decodedLength()) {
+                throw new ManifestTransformPlanValidator.TransformPlanContradictionException(
+                        "ENABLED_TRANSFORM_NOT_APPLIED",
+                        "Enabled CRYPT step returned pass-through length without envelope overhead");
+            }
+        }
+        if (ecReconstructionPort != null
+                && stepIsExecuted(plan, StepId.ERASURE_CODING)
+                && logicalInputLength > 0) {
+            boolean hasDataShard = descriptors.stream()
+                    .anyMatch(d -> d.artifactKind() == StorageArtifactKind.EC_DATA_SHARD
+                            && d.ecShardLayout().isPresent());
+            boolean hasParityShard = descriptors.stream()
+                    .anyMatch(d -> d.artifactKind() == StorageArtifactKind.EC_PARITY_SHARD
+                            && d.ecShardLayout().isPresent());
+            if (!hasDataShard || !hasParityShard) {
+                throw new ManifestTransformPlanValidator.TransformPlanContradictionException(
+                        "ENABLED_TRANSFORM_NOT_APPLIED",
+                        "Enabled ERASURE_CODING step produced no policy-derived data and parity shards");
+            }
+        }
     }
 
     private Mono<Void> cleanupPersistedArtifacts(

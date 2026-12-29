@@ -5,7 +5,7 @@ Ability: Capture fatal Ratis diagnostics from isolated test forks
   test-only logging provider must not alter production logging or suppress the
   nonzero process exit.
 
-  @REQ-RATIS-TEST-DIAGNOSTICS-001 @partial
+  @REQ-RATIS-TEST-DIAGNOSTICS-001 @implemented-and-validated
   Scenario: A fatal Ratis termination in a child JVM reports its cause and exits nonzero
     Given a separate JVM has the cluster-control test runtime classpath
     When the child invokes Ratis termination with a simulated startup failure

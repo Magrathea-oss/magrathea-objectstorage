@@ -24,7 +24,7 @@ if [[ -z "${NVD_API_KEY:-}" ]]; then
   MAVEN_STATUS=2
 else
   set +e
-  mvn -Pdependency-check -DskipTests verify "$@" 2>&1 | tee "$LOG"
+  "${MVN_BIN:-$ROOT/mvnw}" -Pdependency-check -DskipTests verify "$@" 2>&1 | tee "$LOG"
   MAVEN_STATUS=${PIPESTATUS[0]}
   set -e
 fi

@@ -205,6 +205,13 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
         | GET               | /admin/reports/traces                     | trace report or unavailable          |
         | GET               | /admin/security/s3-keys                   | local S3 key status or unavailable   |
         | POST              | /admin/security/s3-keys/rotate            | rotate local S3 key or unavailable   |
+        | GET, POST         | /admin/security/access-keys               | S3 access-key administration or unavailable |
+        | PUT               | /admin/security/access-keys/{accessKey}/grants | S3 access-key grant update or unavailable |
+        | DELETE            | /admin/security/access-keys/{accessKey}   | S3 access-key revocation or unavailable |
+        | GET, POST         | /admin/security/users                     | human user administration or unavailable |
+        | PUT               | /admin/security/users/{username}/password | human user password reset or unavailable |
+        | DELETE            | /admin/security/users/{username}          | human user revocation or unavailable |
+        | POST              | /admin/security/session                   | console session authentication or unavailable |
         | GET               | /admin/expiry-policy                      | consensus expiry policy status or unavailable |
         | POST              | /admin/expiry-policy                      | commit consensus expiry policy or unavailable |
       And no route creates, lists, reads, writes, or deletes buckets or objects
@@ -269,7 +276,7 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       And the reserved Admin port refuses TCP connections
       And startup completes without a boundary initialization failure
 
-    @REQ-ADMIN-044 @functional-requirement @security @admin-api @s3-api @oauth2 @jwt @configuration @port-isolation @admin-server-contract-required @partial
+    @REQ-ADMIN-044 @functional-requirement @security @admin-api @s3-api @oauth2 @jwt @configuration @port-isolation @admin-server-contract-required @implemented-and-validated
     Scenario: The standalone Admin application keeps its OAuth2 boundary without an S3 listener
       Given the standalone Admin application is enabled with Spring Security Reactive JWT authentication
       When the standalone application starts with an ephemeral Admin port and a reserved S3 port
@@ -521,7 +528,7 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
         | 768   |
         | 1440  |
 
-    @REQ-ADMIN-049 @non-functional-requirement @admin-ui @visual-design @design-tokens @theming @contrast @accessibility @frontend-e2e-required @visual-regression-required @partial
+    @REQ-ADMIN-049 @non-functional-requirement @admin-ui @visual-design @design-tokens @theming @contrast @accessibility @frontend-e2e-required @visual-regression-required @implemented-and-validated
     Scenario: Dark surfaces use the Magrathea night palette without gray-on-black copy
       Given the authoritative graphical-web-frontend template defines the reusable Magrathea night palette
       When the administrator views the global bar or explicitly selects dark appearance

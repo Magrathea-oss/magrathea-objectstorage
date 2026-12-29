@@ -20,23 +20,18 @@ Business Need: Extended object operations against the single-node in-memory back
   source and restore-nonexistent-object checks) — these duplicates were dropped, not
   migrated.
 
-  Two production-code findings from this review upgraded scenario classifications
-  beyond what Phase 1 tagging alone would have concluded from Gherkin text:
+  Production parity notes for single-node extended operations:
 
   - GetObjectTorrent (`ReactiveObjectService.getObjectTorrent` →
-    `InMemoryReactiveS3ObjectRepository.findTorrent`) returns a hardcoded string,
-    "Placeholder torrent file for %s/%s ... mock torrent response for S3 API
-    compatibility," regardless of the object's real content. Tagged `@placeholder`,
-    not `@protocol-smoke`.
-  - RestoreObject (`S3ObjectOperationsHandler.restoreObject`) parses the
-    RestoreObjectCommand request body (tier, days) but never uses it: it re-saves
-    the existing object unchanged and returns 200. No restore-in-progress or
-    restore-completed state is ever tracked. Tagged `@placeholder`, not
-    `@protocol-smoke`.
+    `InMemoryReactiveS3ObjectRepository.findTorrent`) returns authentic bencoded
+    BitTorrent v1 metainfo derived from the stored object bytes and SHA-1 piece hashes.
+  - RestoreObject (`S3ObjectOperationsHandler.restoreObject`) persists the
+    `RestoreConfiguration` (tier, requestedAt, expirationAt) and surfaces `x-amz-restore`
+    on subsequent HEAD/GET responses.
 
   Rule: GetObject echoes SSE and checksum headers that were set at PutObject time
 
-    @REQ-SINGLENODE-EXT-016 @functional-requirement @webclient-required
+    @REQ-SINGLENODE-EXT-016 @implemented-and-validated @functional-requirement @webclient-required
     Scenario: GetObject echoes SSE and checksum headers
       Given bucket "test-bucket" exists
       And an object with key "sse-echo-test.txt" and content "data"
@@ -183,7 +178,7 @@ Business Need: Extended object operations against the single-node in-memory back
 
   Rule: RenameObject must move an object to a new key, including onto a nonexistent destination
 
-    @REQ-SINGLENODE-EXT-006 @functional-requirement @webclient-required
+    @REQ-SINGLENODE-EXT-006 @implemented-and-validated @functional-requirement @webclient-required
     Scenario: Rename an object
       Given bucket "test-bucket" exists
       And object "rename-me.txt" exists with content "Rename me!"
@@ -192,7 +187,7 @@ Business Need: Extended object operations against the single-node in-memory back
       And object "rename-me.txt" does not appear in the object list
       And object "renamed.txt" content is "Rename me!"
 
-    @REQ-SINGLENODE-EXT-007 @functional-requirement @webclient-required
+    @REQ-SINGLENODE-EXT-007 @implemented-and-validated @functional-requirement @webclient-required
     Scenario: Rename object to nonexistent destination
       Given bucket "test-bucket" exists
       And object "rename-me-2.txt" exists with content "Still here"
@@ -209,14 +204,14 @@ Business Need: Extended object operations against the single-node in-memory back
 
   Rule: UpdateObjectEncryption persists an encryption configuration without enforcing encryption at rest
 
-    @REQ-SINGLENODE-EXT-009 @functional-requirement @config-only @webclient-required
+    @REQ-SINGLENODE-EXT-009 @implemented-and-validated @functional-requirement @webclient-required
     Scenario: Update object encryption
       Given bucket "test-bucket" exists
       And object "encrypted-file.txt" exists with content "Encrypt me"
       When encryption is updated for object "encrypted-file.txt" with SSE algorithm "AES256"
       Then the response status is 200
 
-    @REQ-SINGLENODE-EXT-010 @functional-requirement @config-only @webclient-required
+    @REQ-SINGLENODE-EXT-010 @implemented-and-validated @functional-requirement @webclient-required
     Scenario: Update object encryption with KMS key
       Given bucket "test-bucket" exists
       And object "kms-file.txt" exists with content "KMS encrypt"
@@ -230,16 +225,15 @@ Business Need: Extended object operations against the single-node in-memory back
       When encryption is updated for object "ghost-encrypt.txt" with SSE algorithm "AES256"
       Then the response status is 404
 
-  Rule: GetObjectTorrent returns a fixed placeholder response, not a real torrent derived from object content
+  Rule: GetObjectTorrent returns authentic bencoded BitTorrent v1 metainfo derived from object content
 
-    @REQ-SINGLENODE-EXT-012 @functional-requirement @placeholder @webclient-required
+    @REQ-SINGLENODE-EXT-012 @implemented-and-validated @functional-requirement @webclient-required
     Scenario: Get object torrent
       Given bucket "test-bucket" exists
       And object "torrent-file.txt" exists with content "Torrent data"
       When the torrent is retrieved for object "torrent-file.txt"
       Then the response status is 200
-      # Response body is a hardcoded placeholder string, not a real BitTorrent file
-      # derived from "Torrent data". See feature-level note above.
+      And the torrent response contains bencoded metainfo for "torrent-file.txt" of length 12
 
     @REQ-SINGLENODE-EXT-013 @protocol-smoke @webclient-required
     Scenario: Get torrent for nonexistent object
@@ -247,24 +241,23 @@ Business Need: Extended object operations against the single-node in-memory back
       When the torrent is retrieved for object "ghost-torrent.txt"
       Then the response status is 404
 
-  Rule: RestoreObject accepts a restore request but does not track restore state or honor tier/duration
+  Rule: RestoreObject persists restore state and surfaces x-amz-restore on HEAD/GET
 
-    @REQ-SINGLENODE-EXT-014 @functional-requirement @placeholder @webclient-required
+    @REQ-SINGLENODE-EXT-014 @implemented-and-validated @functional-requirement @webclient-required
     Scenario: Restore an object
       Given bucket "test-bucket" exists
       And object "restore-me.txt" exists with content "Restore me"
       When the object is restored via S3 API with tier "Standard" and days 30
       Then the response status is 200
-      # The request body (tier, days) is parsed but discarded; the handler re-saves
-      # the object unchanged. No restore-in-progress or restore-completed state is
-      # ever tracked or observable. See feature-level note above.
+      And HEAD response for "restore-me.txt" includes x-amz-restore header containing 'ongoing-request="false"'
 
-    @REQ-SINGLENODE-EXT-014 @functional-requirement @placeholder @webclient-required
+    @REQ-SINGLENODE-EXT-014 @implemented-and-validated @functional-requirement @webclient-required
     Scenario: Restore object from Glacier with tier
       Given bucket "test-bucket" exists
       And object "glacier-restore.txt" exists with content "Glacier data"
       When the object is restored via S3 API with Glacier tier "Bulk" and days 60
       Then the response status is 200
+      And HEAD response for "glacier-restore.txt" includes x-amz-restore header containing 'ongoing-request="false"'
 
     @REQ-SINGLENODE-EXT-015 @protocol-smoke @webclient-required
     Scenario: Restore nonexistent object

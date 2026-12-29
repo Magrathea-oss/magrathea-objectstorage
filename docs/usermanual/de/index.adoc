@@ -2,64 +2,152 @@
 :doctype: article
 :icons: font
 :sectlinks:
+:toc: left
+:toclevels: 3
+:imagesdir: ../images
 :source-highlighter: highlight.js
 
-== Frontend-Übersicht
+== 1. Installation & Schnellstart (Quickstart)
 
-Magrathea ObjectStore enthält ein Vue.js-basiertes Verwaltungs-Frontend, das auf Port 8081 bereitgestellt wird.
+Magrathea ObjectStore ist ein selbstgehosteter Speicherserver, mit dem Sie Dateien im Browser verwalten, dieselben Speicherbereiche als Netzlaufwerke unter macOS, Windows und Linux einbinden und automatische Backups auf einer einzigen Plattform ausführen können.
 
-=== Zugriff auf das Frontend
+=== Voraussetzungen & Netzwerkports
 
-Öffnen Sie Ihren Browser unter:
+Für den Betrieb im lokalen Netzwerk genügt **Docker** (oder **Java 21**):
 
-* `http://localhost:8081/` — Standard
-* `http://<host>:8081/` — von einem anderen Rechner im LAN
+* **Port `8081` — Weboberfläche:** stellt **User Workspace** (tägliche Datei- und Bucket-Verwaltung) sowie **Administration** (Zugangsschlüssel, Speicherquoten und Serverstatus) bereit.
+* **Port `8080` — Datenzugriff (S3 & WebDAV):** wird von der Weboberfläche, WebDAV-Laufwerken und Backup-Werkzeugen genutzt.
+* **Port `445` — SMB-Netzwerkfreigaben (optional):** aktiv beim Start des Docker-Compose-Stacks mit Samba-VFS-Gateway.
 
-Das Frontend wird vom Admin-Server (separater eingebetteter Netty auf Port 8081) bereitgestellt, unabhängig von der S3-API auf Port 8080.
+=== Option A — Schnellstart mit einem Befehl (Docker)
 
-=== Seiten
+[source,sh]
+----
+docker run -d --name magrathea-storage \
+  -p 8080:8080 -p 8081:8081 \
+  -e SPRING_PROFILES_ACTIVE=storage-engine,developer \
+  -e WEBDAV_API_ENABLED=true \
+  -e MAGRATHEA_ROOT_ACCESS_KEY=admin \
+  -e MAGRATHEA_ROOT_SECRET_KEY=change-me-local \
+  -v ./magrathea-data:/app/data/storage-engine \
+  ghcr.io/magrathea-oss/magrathea-objectstorage:latest
+----
 
-[%header]
-|===
-| Seite | URL | Beschreibung
-| Dashboard | `/` | Übersicht mit Glassmorphism-Design
-| Buckets | `/buckets` | S3-Bucket-Verwaltung
-| Storage Policies | `/storage-policies` | Speicherrichtlinien-Konfiguration (Admin-API)
-| Dokumentation | `/docs` | Dieses Benutzerhandbuch
-|===
+=== Option B — Vollständiger Stack mit SMB-Netzlaufwerken
 
-=== Sprachunterstützung
+Für native **SMB-Freigaben (`:445`)** unter Windows Explorer, macOS Finder und Time Machine:
 
-Das Frontend unterstützt 5 Sprachen über vue-i18n:
+[source,sh]
+----
+docker compose up -d
+----
 
-* English (en)
-* Italiano (it)
-* Español (es)
-* Deutsch (de)
-* 中文 (cn)
+=== Erster Start im Browser
 
-Die Sprache kann über den Sprachselektor oben rechts umgeschaltet werden.
+Öffnen Sie `http://localhost:8081` (oder `http://<server-ip>:8081`) und wählen Sie oben rechts **Sprache** (*Deutsch*, *Italiano*, *English*, *Español*, *简体中文*) sowie **Erscheinungsbild** (*System*, *Light* oder *Dark*).
 
-=== Thema
+---
 
-Die UI verwendet ein Glassmorphism-Design mit:
+== 2. Übersicht der Storage Console
 
-* Milchglashintergründen (`backdrop-filter: blur`)
-* Farbverlaufs-Overlays
-* Sanften Übergängen
-* Dunklem Thema mit Akzentfarben
+Beim Öffnen von Port `:8081` gelangen Sie direkt in die einheitliche **Storage Console** (`/workspace`) mit **permanenter linker Seitenleiste** für Speicherpool-Status, Bucket-Schutzrichtlinien, Dateimanager-Baum, Benutzerkonten, Geräte-Einbindung und **Node Diagnostics** (`/admin`):
 
-=== Admin-API
+* **Overview, Buckets & File Manager (`/workspace`):** Laufwerksgesundheit und freie Kapazität prüfen, Buckets mit Quoten in `MiB/GiB/TiB`, SSE-S3-AES-256-Verschlüsselung, Anti-Ransomware-WORM-Object-Lock und Lifecycle-Regeln anlegen, ganze Ordner mit Fortschrittsbalken hochladen, CSV-Tabellen/Markdown/Bilder/PDFs direkt anzeigen, serverseitig umbenennen/verschieben und QR-Freigabelinks teilen.
+* **Users & Access Keys (`/workspace?section=users`):** echte Benutzerkonten (`Benutzername + Passwort` gleichzeitig gültig für Web Console, WebDAV-Netzlaufwerke und SMB-Freigaben) sowie technische `AKIA…`-Schlüssel für Backup- und CLI-Werkzeuge verwalten.
+* **Node Diagnostics & Offline-Handbuch (`/admin` · `/admin/docs`):** Bereitschaftsproben, Laufwerkskataloge, Data-Hygiene-Berichte, lokale Schlüsselrotation und dieses kapitelbasierte Offline-Benutzerhandbuch.
 
-Die Admin-API ist REST mit HATEOAS, verfügbar auf Port 8081:
+Aktive Sitzungen überstehen Seitenaktualisierungen (`F5`) innerhalb des geöffneten Browser-Tabs und werden beim Schließen des Tabs oder per **Sign out** automatisch gelöscht – ohne jemals in `localStorage` oder Cookies geschrieben zu werden.
 
-* `GET /admin/health` — Gesundheitsprüfung
-* `GET /admin/storage-policies` — alle Speicherrichtlinien auflisten
-* `GET /admin/storage-policies/{id}` — eine einzelne Richtlinie abrufen
-* `POST /admin/storage-policies` — eine Richtlinie erstellen
-* `PUT /admin/storage-policies/{id}` — eine Richtlinie aktualisieren
-* `DELETE /admin/storage-policies/{id}` — eine Richtlinie löschen
+.Storage Console Overview im dunklen Design mit linker Seitenleiste, NVMe-Speicherpool, aktiven Protokollen und Bucket-Quotenbalken
+image::01-console-overview.png[Browserfenster unter http://127.0.0.1:8081/workspace mit linker Seitenleiste, Storage-Pool-Balken, Protokollstatus und Bucket-Übersicht]
 
-Alle Antworten enthalten `_links` für HATEOAS-Navigation.
+---
 
-NOTE: TODO: capture screenshot of Admin UI Dashboard, Buckets, and Storage Policies pages from a running build into `../images/`.
+== 3. Speicherbereiche (Buckets), Ordner und Dateien verwalten
+
+=== Bucket mit Quote, Verschlüsselung, WORM & Lifecycle anlegen
+
+Öffnen Sie **Buckets & Protection**, vergeben Sie einen Kleinbuchstaben-Namen (z. B. `team-files`), wählen Sie Speicherklasse sowie Quote in `MiB`, `GiB` oder `TiB` und aktivieren Sie **Versioning**, **SSE-S3 AES-256 Encryption**, optional **WORM Object Lock** (Aufbewahrungstage) sowie **Lifecycle**-Bereinigung per **+ Create Storage Space**.
+
+.Anlegen von Speicherbereichen mit GiB-Quoten, SSE-S3-Verschlüsselung, WORM Object Lock und Lifecycle
+image::02-workspace-buckets.png[Browserfenster unter http://127.0.0.1:8081/workspace?section=buckets mit Create-Storage-Space-Assistent und Bucket-Karten samt Quotenbalken]
+
+=== Dateimanager: Ordner-Upload, Umbenennen, CSV-Tabellenvorschau & Legal Hold
+
+Wählen Sie einen Bucket im Seitenleisten-Baum, um Dateien oder ganze Ordnerstrukturen mit Live-Fortschritt hochzuladen, sofort zu filtern und zu sortieren, zwischen **List**- und **Grid**-Ansicht zu wechseln, Elemente serverseitig umzubenennen/zu verschieben, formatierte CSV-Tabellen, Markdown, Bilder oder PDFs anzuzeigen, **WORM Legal Hold** zu schalten und eigene Tags zu speichern.
+
+.Dateimanager in team-files mit lesbaren Dateitypen, direkt gerenderter CSV-Tabelle, Legal Hold und Schlagwörtern
+image::03-workspace-files-preview.png[Browserfenster unter http://127.0.0.1:8081/workspace/buckets/team-files mit Dateimanager und formatierter CSV-Tabellenvorschau für budget-2026.csv]
+
+---
+
+== 4. Externe Freigabe per QR-Code & Versionswiederherstellung
+
+=== Dateien per temporärem Link und Offline-QR-Code teilen (Share Link)
+
+Klicken Sie bei einer Datei auf **Share Link**, wählen Sie **Download / Preview** (oder **Direct Upload / Drop** mit Größenlimit in `MiB` oder `GiB`), legen Sie die Ablaufzeit fest (`15 minutes`, `1 hour`, `24 hours`, `7 days`) und teilen Sie den Link oder den **offline erzeugten SVG-QR-Code** direkt mit Mobilgeräten.
+
+.Erstellen eines 24 Stunden gültigen Freigabelinks mit offline erzeugtem, scanbarem SVG-QR-Code
+image::04-workspace-share-link.png[Browserfenster mit Share Link & QR Code eingestellt auf 24 Stunden inklusive SVG-QR-Code]
+
+=== Frühere Versionen oder gelöschte Dateien wiederherstellen
+
+* Klicken Sie auf **Versions** und anschließend auf **Rewind to this version**, um eine ältere Dateiversion mit einem Klick wiederherzustellen.
+* Aktivieren Sie **Show deleted objects (Time-Travel)** und klicken Sie auf **Restore object (Remove Delete Marker)**, um versehentlich gelöschte Dateien sofort zurückzuholen.
+
+.Versionsverlauf einer Datei mit 1-Klick-Wiederherstellung (Rewind)
+image::05-workspace-version-rewind.png[Browserfenster mit Version timeline & Rewind und Schaltfläche Rewind to this version]
+
+---
+
+== 5. Computer, Mobilgeräte und Backups verbinden
+
+Über **Connect device** erhalten Sie für jeden Bucket sofort einsetzbare Verbindungsadressen für Ihr Betriebssystem:
+
+* **macOS Finder (`Cmd + K`) & Windows Explorer:** als Netzlaufwerk über **SMB** (`smb://<server-ip>/<bucket>`) oder **WebDAV** (`http://<server-ip>:8080/webdav/<bucket>/`).
+* **Linux:** direkt im Dateimanager oder per `mount -t cifs`.
+* **macOS Time Machine & CLI-Tools (`AWS CLI`, `rclone`):** fertige Befehle in den jeweiligen Reitern.
+
+.Connect-Device-Assistent mit Einbindungsbefehlen für Finder, Windows Explorer und Linux
+image::06-workspace-connect-device.png[Browserfenster mit Connect-devices-Dialog auf dem Reiter SMB3 / Finder / Explorer]
+
+---
+
+== 6. Administrationshandbuch: Benutzer, Schlüssel, Quoten & Wartung
+
+=== Benutzerkonten (Web, WebDAV & SMB) und Dienstschlüssel verwalten
+
+Unter **Users & Access Keys** in der linken Seitenleiste erstellen Sie **menschliche Benutzerkonten** (`Benutzername + Passwort` gleichzeitig gültig für Web Console, WebDAV und SMB) mit **Read Only**, **Read & Write** oder **Owner / Admin** sowie technische `AKIA…`-Schlüssel für automatisierte Backups und CLI-Tools.
+
+.Verwaltung von Benutzerkonten (Web UI, WebDAV und SMB) und technischen S3-Zugangsschlüsseln
+image::07-admin-access-keys.png[Browserfenster unter http://127.0.0.1:8081/workspace?section=users mit Formular zur Benutzeranlage und aktiven Konten]
+
+=== Speicherquote, Verschlüsselung, WORM & Lifecycle eines Buckets konfigurieren
+
+Klicken Sie unter **Buckets & Protection** bei einem Bucket (z. B. `macbook-backup`) auf **Configure**, um die Speicherobergrenze bequem in `MiB`, `GiB` oder `TiB` (inkl. Schnellwahl `10 GiB`, `50 GiB`, `250 GiB`, `1 TiB`), **SSE-S3 AES-256**, **WORM Object Lock** und **Lifecycle**-Bereinigung anzupassen.
+
+.Konfiguration von 50-GiB-Quote, SSE-S3-Verschlüsselung, 30-Tage-WORM-Schutz und Lifecycle für macbook-backup
+image::08-admin-bucket-quota.png[Browserfenster unter http://127.0.0.1:8081/workspace?section=buckets mit geöffnetem Configure-Bucket-Panel für macbook-backup]
+
+=== Laufwerkszustand & Automatische Datenpflege prüfen
+
+Unter **Data hygiene** (`/admin/data-hygiene`), **Observability** und **Storage devices** prüfen Sie schreibgeschützt den Zustand aller Laufwerke sowie die periodische Integritätsprüfung und Speicherbereinigung.
+
+.Data-Hygiene-Übersicht der automatischen Integritäts- und Bereinigungsaufgaben
+image::09-admin-data-hygiene.png[Browserfenster unter http://127.0.0.1:8081/admin/data-hygiene mit Karten für scrub, garbage-collection und recovery]
+
+---
+
+== 7. Korollar: Praktische Alltagsszenarien
+
+=== Szenario A — Gemeinsamer Team- oder Familienordner für Mac, Windows und Browser
+Bucket `team-files` mit Versionierung anlegen *(Kap. 3)*, **Read & Write**-Schlüssel pro Mitglied vergeben *(Kap. 6)* und über **Connect device** im Finder oder Explorer einbinden *(Kap. 5)*.
+
+=== Szenario B — Mac-Backup mit Time Machine und fester Speicherobergrenze
+Bucket `macbook-backup` erstellen *(Kap. 3)*, unter **Bucket capacity** eine Quote setzen und einen eigenen Schlüssel nur für diesen Bucket vergeben *(Kap. 6)*, dann Time Machine verbinden *(Kap. 5)*.
+
+=== Szenario C — Große Dateien an externe Partner senden oder von ihnen empfangen
+Über **Share Link** einen 24-Stunden-Downloadlink senden oder mit **Direct Upload / Drop** und Größenlimit einen sicheren Upload-Link bereitstellen *(Kap. 4)*.
+
+=== Szenario D — Versehentlich überschriebene oder gelöschte Datei sofort retten
+Über **Versions → Rewind to this version** auf den vorherigen Stand zurückspringen oder über **Show deleted objects → Restore object** eine Löschung rückgängig machen *(Kap. 4)*.

@@ -32,3 +32,5 @@ bootstrap-application/src/main/resources/static/product-manifest.json
 # Do not broaden this to source resource META-INF directories.
 /com/
 /META-INF/
+__pycache__/
+*.py[cod]

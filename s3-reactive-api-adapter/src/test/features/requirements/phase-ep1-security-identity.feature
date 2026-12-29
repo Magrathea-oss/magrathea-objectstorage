@@ -251,7 +251,7 @@ Business Need: EP-1 S3 security and identity
         | s3:Put*        | incoming/policy-protected.csv |
         | s3:PutObject   | incoming/policy-protected.*   |
 
-    @REQ-SEC-019 @functional-requirement @non-functional-requirement @security @authorization @bucket-policy @audit @observability @webclient-required @awscli-required @partial
+    @REQ-SEC-019 @functional-requirement @non-functional-requirement @security @authorization @bucket-policy @audit @observability @webclient-required @awscli-required @implemented-and-validated
     Scenario: Unsupported deny constraints fail closed until principal and condition evaluation is implemented
       Given secured S3 mode is enabled with principal "tenant-a-writer"
       And bucket "secure-ingest" exists for account "111122223333"

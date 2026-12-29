@@ -13,6 +13,9 @@ public class SambaGatewayProperties {
     private boolean enabled = false;
     private String bindHost = "127.0.0.1";
     private int port = 0;
+    private boolean binarySocketEnabled = true;
+    private int binarySocketPort = 0;
+    private int maxPrefixMutationObjects = 10_000;
     private int maxInboundMessageBytes = 16 * 1024 * 1024;
     private int maxReadLengthBytes = 4 * 1024 * 1024;
     private int maxListEntries = 1000;
@@ -50,6 +53,30 @@ public class SambaGatewayProperties {
 
     public void setPort(int port) {
         this.port = Math.max(0, port);
+    }
+
+    public boolean isBinarySocketEnabled() {
+        return binarySocketEnabled;
+    }
+
+    public void setBinarySocketEnabled(boolean binarySocketEnabled) {
+        this.binarySocketEnabled = binarySocketEnabled;
+    }
+
+    public int getBinarySocketPort() {
+        return binarySocketPort;
+    }
+
+    public void setBinarySocketPort(int binarySocketPort) {
+        this.binarySocketPort = Math.max(0, binarySocketPort);
+    }
+
+    public int getMaxPrefixMutationObjects() {
+        return maxPrefixMutationObjects;
+    }
+
+    public void setMaxPrefixMutationObjects(int maxPrefixMutationObjects) {
+        this.maxPrefixMutationObjects = Math.max(1, maxPrefixMutationObjects);
     }
 
     public int getMaxInboundMessageBytes() {

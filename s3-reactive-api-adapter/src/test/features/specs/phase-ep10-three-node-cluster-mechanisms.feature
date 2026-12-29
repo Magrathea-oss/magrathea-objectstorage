@@ -114,7 +114,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then upload "upload-cas-053" restores with the exact winning part, terminal state, and revision 3 on the quorum
       And no multipart payload bytes occur in the Ratis command, log, or snapshot
 
-    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @multipart @consensus @bounded @pagination @partial @multipart-upload-page
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @multipart @consensus @bounded @pagination @implemented-and-validated @multipart-upload-page
     Scenario: Maintenance enumerates committed multipart uploads through bounded ordered pages
       Given a fixed A/B/C Ratis quorum commits active multipart uploads "upload-page-057-a", "upload-page-057-b", and "upload-page-057-c"
       When the maintenance reader requests multipart page one with limit 2 and no cursor
@@ -154,7 +154,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     entries replay under frozen version-1 semantics and are never re-evaluated with today's clock
     or policy; a live version-1 command presented after activation is rejected without mutation.
 
-    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @multipart @expiry @consensus @policy @replay-safety @young-upload-safety @restart-safety @component-spec-required @not-implemented
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @multipart @expiry @consensus @policy @replay-safety @young-upload-safety @restart-safety @component-spec-required @implemented-and-validated
     Scenario: A committed idle-age policy protects young and boundary uploads while stale claims fail closed
       Given a fixed A/B/C Ratis quorum with no multipart expiry policy committed
       And an active multipart upload "upload-idle-safety-young" with two committed parts at revision 2 whose latest committed activity is 1 second before the signed-voter observation
@@ -213,7 +213,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     The dispatcher proposes only version-2 claims carrying the consensus-committed idle-age policy,
     because version-1 claims have no idle-age guarantee.
 
-    @REQ-CLUSTER-057 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @multipart @expiry @consensus @fencing @deadline @bounded @partial @bootstrap-component-spec-required
+    @REQ-CLUSTER-057 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @multipart @expiry @consensus @fencing @deadline @bounded @implemented-and-validated @bootstrap-component-spec-required
     Scenario: A consensus-aborted expired multipart upload reclaims one bounded page of logical part-reference retirements and continues in later cycles
       Given validation mode "real three-voter consensus multipart state, real cluster part-store key derivation, real object service over in-memory repositories, real process-local CAS cleanup fence, bounded page admission, and object inspection" is selected for the S3-side multipart expiry page slice of requirement "REQ-CLUSTER-057"
       And a fixed A/B/C Ratis quorum and active multipart uploads whose latest committed activity is one hour before the signed-voter cutoff:
@@ -242,7 +242,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When a fresh active upload "uploadexpiry057pagec" with one internal part object is presented to the reclaim store while still active
       Then it fails closed with "NOT_ABORTED" and deletes nothing
 
-    @REQ-CLUSTER-057 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @multipart @expiry @failure-handling @filesystem @retry @component-spec-required @partial @bootstrap-component-spec-required
+    @REQ-CLUSTER-057 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @multipart @expiry @failure-handling @filesystem @retry @component-spec-required @implemented-and-validated @bootstrap-component-spec-required
     Scenario: A missing part payload and a failed deletion remain distinct and retryable cleanup outcomes
       Given validation mode "real three-voter consensus multipart state, real cluster part-store key derivation, real object service over in-memory repositories, failure-injected deletion, bounded page admission, and object inspection" is selected for the S3-side multipart expiry page slice of requirement "REQ-CLUSTER-057"
       And a fixed A/B/C Ratis quorum is running for multipart expiry page cleanup
@@ -267,7 +267,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     cursor does not advance. A retry of the now-missing path fsyncs its containing directory before
     treating absence as complete. Mismatched or non-regular artifacts fail closed and remain untouched.
 
-    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @integrity @filesystem @failure-handling @object-artifact-retirement @partial
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @integrity @filesystem @failure-handling @object-artifact-retirement @implemented-and-validated
     Scenario: A node deletes only the exact artifact named by a committed object tombstone
       Given a node-local immutable artifact "multipart-part-retirement-1" is durably published with the exact 196625-byte replica fixture
       And an object tombstone binds bucket "ep10-cluster-multipart-expiry", key ".magrathea-internal/multipart/upload-retirement-1/part-1", generation 2, artifact "multipart-part-retirement-1", length 196625, and the fixture SHA-256
@@ -279,7 +279,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When the local artifact store attempts to retire that mismatched artifact
       Then it fails closed and leaves the file byte-for-byte unchanged
 
-    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @restart-safety @filesystem @fsync @failure-handling @retry @object-artifact-retirement @post-unlink-fsync-failure @partial
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @restart-safety @filesystem @fsync @failure-handling @retry @object-artifact-retirement @post-unlink-fsync-failure @implemented-and-validated
     Scenario: A post-unlink directory-sync failure remains explicit until a retry durably confirms absence
       Given a node-local immutable artifact "multipart-part-retirement-1" is durably published with the exact 196625-byte replica fixture
       And an object tombstone binds bucket "ep10-cluster-multipart-expiry", key ".magrathea-internal/multipart/upload-retirement-1/part-1", generation 2, artifact "multipart-part-retirement-1", length 196625, and the fixture SHA-256
@@ -291,7 +291,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then it reports already absent with zero deleted bytes and confirms the containing-directory sync before completion
       And the exact artifact remains absent
 
-    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @restart-safety @failure-handling @filesystem @pagination @partial @bootstrap-component-spec-required
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @restart-safety @failure-handling @filesystem @pagination @implemented-and-validated @bootstrap-component-spec-required
     Scenario: A node-local artifact cleanup cursor resumes after task reconstruction without skipping failed work
       Given validation mode "real three-voter Ratis multipart terminal state, exact object tombstones, node-local durable artifact files, persistent continuation checkpoint, failure-injected retirement, and filesystem inspection" is selected for the node-local artifact-cleanup continuation ability under requirement "REQ-CLUSTER-057"
       And node A's persistent object root contains exact part-1 and part-2 artifacts for consensus-aborted upload "upload-cleanup-cursor-057"
@@ -306,7 +306,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then part 2 is absent with exact-byte inspection, no already-missing result was charged for part 1, and the terminal continuation checkpoint is durably cleared
       And neither task reconstruction nor page continuation changes consensus abort authority, tombstones, or unrelated artifacts
 
-    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @restart-safety @cancellation @filesystem @failure-handling @partial @bootstrap-component-spec-required
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @restart-safety @cancellation @filesystem @failure-handling @implemented-and-validated @bootstrap-component-spec-required
     Scenario: Cancellation after unlink exposes only previously confirmed work and retries missing artifacts safely
       Given validation mode "real three-voter Ratis multipart terminal state, exact object tombstones, node-local durable artifact files, persistent continuation checkpoint, cancellation after unlink before receipt, and filesystem inspection" is selected for the node-local artifact-cleanup continuation ability under requirement "REQ-CLUSTER-057"
       And node A's persistent object root contains exact part-1 and part-2 artifacts for consensus-aborted upload "upload-cleanup-cursor-057"
@@ -317,7 +317,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When node A releases the blocked receipt and a new task resumes from the same node and runtime roots
       Then part 2 is recognized as already missing with zero new deletion charge, the continuation is durably cleared, and consensus authority and tombstones are unchanged
 
-    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @restart-safety @filesystem @fsync @failure-handling @retry @partial @bootstrap-component-spec-required
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @cluster @multipart @expiry @durability @restart-safety @filesystem @fsync @failure-handling @retry @implemented-and-validated @bootstrap-component-spec-required
     Scenario: A confirmed unlink with an unconfirmed directory sync is charged but keeps its retry cursor
       Given validation mode "real three-voter Ratis multipart terminal state, exact object tombstones, node-local durable artifact files, persistent continuation checkpoint, failure-injected retirement, and filesystem inspection" is selected for the node-local artifact-cleanup continuation ability under requirement "REQ-CLUSTER-057"
       And node A's persistent object root contains exact part-1 and part-2 artifacts for consensus-aborted upload "upload-cleanup-cursor-057"
@@ -992,7 +992,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And REQ-CLUSTER-037 implements and validates only one request-scoped one-stripe EC 3+4 exact two-shard swap
       And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of its exact old shard-0/A and shard-1/B pairs, while REQ-CLUSTER-039 separately implements and validates version-2 cleanup for only those pairs and broader rebalance or cleanup remains absent
 
-    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @monitoring @consistency @partial
+    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @monitoring @consistency @implemented-and-validated
     Scenario: A parameterized shard observation creates one geometry-bound consensus job
       Given validation mode "authoritative EC_3_4 healing with real three-voter Ratis, filesystem shards, grpc-java/mTLS survivor reads, and bounded reconstruction" is selected for requirement "REQ-CLUSTER-035"
       And current generation 1 for bucket "req-cluster-035" and key "healing/data-shard-0.bin" is one authoritative schema-3 "EC_3_4" stripe with A="0,3,6", B="1,4", and C="2,5"
@@ -1001,7 +1001,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then Ratis owns exactly one canonical repair job whose versioned identity retains geometry "EC_3_4", stripe 0, shard 0, artifact, generation, and target A
       And the repeated observation is deduplicated without raw path, payload, inferred geometry, or another job
 
-    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @reconstruction @streaming @integrity @partial
+    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @reconstruction @streaming @integrity @implemented-and-validated
     Scenario: A parameterized data shard is reconstructed from exactly k authoritative survivors
       Given one current "EC_3_4" repair job targets unavailable data shard 0 on A
       When A claims and executes that job under its stable identity, process session, and monotonic claim generation
@@ -1010,21 +1010,21 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And bounded GF(256) reconstruction regenerates exact shard 0 bytes and atomically publishes them under the claim token
       And Ratis commits one terminal "SUCCEEDED" outcome without payload bytes or reference mutation
 
-    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @parity @integrity @partial
+    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @parity @integrity @implemented-and-validated
     Scenario: A parameterized parity shard is regenerated without whole-object fallback
       Given one current "EC_3_4" repair job targets unavailable parity shard 6 on A
       When A claims and executes that parity job from exactly 3 authoritative survivors
       Then the regenerated parity bytes match the committed one-MiB length and SHA-256
       And no fourth survivor, inferred ordering, whole-object replica, alternate object API, reference rewrite, or repair success before atomic publication occurs
 
-    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @failure-handling @observability @partial
+    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @failure-handling @observability @implemented-and-validated
     Scenario: Fewer than k valid survivors block parameterized healing visibly
       Given one current "EC_3_4" repair job targets unavailable shard 0 and only 2 other committed shards remain checksum-valid and readable
       When A claims and executes the bounded repair attempt
       Then the job reaches finite state "BLOCKED" without replacement, retry storm, fallback geometry, or false success
       And counters report one scan, one ensure, one claim, exactly 2 accepted survivor reads, zero reconstruction, zero replacement, and one blocked outcome
 
-    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @fencing @restart-safety @compatibility @partial
+    @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @fencing @restart-safety @compatibility @implemented-and-validated
     Scenario: Geometry-aware repair authority survives restart and preserves legacy identity
       Given one ready "EC_3_4" shard job and one historical fixed EC 4+2 repair identity coexist in Ratis-compatible state
       When all voters snapshot and restart before the parameterized worker claims its job
@@ -2173,7 +2173,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And no artifact bytes are recopied, no generation 2 is created, and no duplicate acknowledgement, command authority, or publication authority exists
       And the bounded sequence records exactly two coordinator changes, network-induced A to B-or-C and transferred B-or-C to A, without claiming arbitrary repeated changes
 
-    @REQ-CLUSTER-046 @functional-requirement @non-functional-requirement @ratis @partition @leader-election @fencing @durability @deadline @deterministic @observability @resource-cleanup @compatibility @boundary @partial
+    @REQ-CLUSTER-046 @functional-requirement @non-functional-requirement @ratis @partition @leader-election @fencing @durability @deadline @deterministic @observability @resource-cleanup @compatibility @boundary @implemented-and-validated
     Scenario: Election controls and resources are deterministic and preserve the prior compatibility boundary
       Given every control key fixes one experiment ID, peer ID, proxy target, direct backend, direction, connection, client group, request or operation ID, attempt, recorded initial term, observed higher term, selected current leader, and deadline before activation
       And the three proxy listeners accept only a finite configured connection count, each connection owns two bounded direction pumps, and retained chunks, sockets, channels, clients, tasks, timers, samples, queued work, executors, and executor threads have explicit finite limits and one owner

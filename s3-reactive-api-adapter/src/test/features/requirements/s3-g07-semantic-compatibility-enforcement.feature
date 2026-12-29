@@ -51,15 +51,30 @@ Business Need: S3 runtime enforcement, botocore wire contracts, and honest confi
     And WriteGetObjectResponse streams the response payload and returns its computed MD5 ETag, request route, and request token
 
   @REQ-S3-G07-007 @functional-requirement @non-functional-requirement @durability @restart-safety @webclient-required @ep2-full-process-restart @config-only
-  Scenario: Multi-ID Analytics, Inventory, Metrics, and IntelligentTiering configuration families persist via canonical botocore id query parameters across restart as config-only metadata
+  Scenario: Multi-ID Analytics, Metrics, and IntelligentTiering configuration families persist via canonical botocore id query parameters across restart as config-only metadata
     Given a live storage-engine Object Storage server for G07 semantic compatibility
-    When the client executes PutBucketAnalyticsConfiguration, PutBucketInventoryConfiguration, PutBucketMetricsConfiguration, and PutBucketIntelligentTieringConfiguration for multiple configuration IDs via canonical botocore query parameters and restarts the server
-    Then GetBucketAnalyticsConfiguration, ListBucketAnalyticsConfigurations, GetBucketInventoryConfiguration, ListBucketInventoryConfigurations, GetBucketMetricsConfiguration, ListBucketMetricsConfigurations, GetBucketIntelligentTieringConfiguration, and ListBucketIntelligentTieringConfigurations return every persisted ID independently
-    And DeleteBucketAnalyticsConfiguration, DeleteBucketInventoryConfiguration, DeleteBucketMetricsConfiguration, and DeleteBucketIntelligentTieringConfiguration remove only the targeted ID
+    When the client executes PutBucketAnalyticsConfiguration, PutBucketMetricsConfiguration, and PutBucketIntelligentTieringConfiguration for multiple configuration IDs via canonical botocore query parameters and restarts the server
+    Then GetBucketAnalyticsConfiguration, ListBucketAnalyticsConfigurations, GetBucketMetricsConfiguration, ListBucketMetricsConfigurations, GetBucketIntelligentTieringConfiguration, and ListBucketIntelligentTieringConfigurations return every persisted ID independently
+    And DeleteBucketAnalyticsConfiguration, DeleteBucketMetricsConfiguration, and DeleteBucketIntelligentTieringConfiguration remove only the targeted ID
 
   @REQ-S3-G07-008 @functional-requirement @non-functional-requirement @durability @restart-safety @webclient-required @ep2-full-process-restart @config-only
-  Scenario: External AWS Cloud configurations PutBucketAccelerateConfiguration, GetBucketAccelerateConfiguration, PutBucketNotification, GetBucketNotification, PutBucketNotificationConfiguration, GetBucketNotificationConfiguration, PutBucketAbac, GetBucketAbac, CreateBucketMetadataConfiguration, GetBucketMetadataConfiguration, DeleteBucketMetadataConfiguration, CreateBucketMetadataTableConfiguration, GetBucketMetadataTableConfiguration, DeleteBucketMetadataTableConfiguration, UpdateBucketMetadataInventoryTableConfiguration, and UpdateBucketMetadataJournalTableConfiguration persist via canonical botocore URIs across restart as config-only metadata
+  Scenario: External AWS Cloud Transfer Acceleration configurations PutBucketAccelerateConfiguration and GetBucketAccelerateConfiguration persist via canonical botocore URIs across restart as config-only metadata
     Given a live storage-engine Object Storage server for G07 semantic compatibility
-    When the client persists Accelerate, Notification, ABAC, and canonical S3 Metadata Tables configurations across a full server restart
-    Then GetBucketAccelerateConfiguration, GetBucketNotification, GetBucketNotificationConfiguration, GetBucketAbac, GetBucketMetadataConfiguration, GetBucketMetadataTableConfiguration, inventory table configuration, and journal table configuration return the stored XML documents after restart
-    And DeleteBucketMetadataConfiguration and DeleteBucketMetadataTableConfiguration remove the metadata definitions cleanly
+    When the client persists PutBucketAccelerateConfiguration across a full server restart
+    Then GetBucketAccelerateConfiguration returns the stored XML document after restart
+
+  @REQ-S3-G07-009 @functional-requirement @non-functional-requirement @security @abac @notification @durability @restart-safety @webclient-required @ep2-full-process-restart @implemented-and-validated
+  Scenario: PutBucketNotification, GetBucketNotification, PutBucketNotificationConfiguration, GetBucketNotificationConfiguration, PutBucketAbac, and GetBucketAbac deliver local S3 event notifications and enforce tag-based ABAC across restart
+    Given a live storage-engine Object Storage server for G07 semantic compatibility
+    When the client configures PutBucketNotification and PutBucketNotificationConfiguration targeting a local webhook and event bucket with prefix filter "invoices/", configures PutBucketAbac tag-gated rules, and restarts the server
+    Then GetBucketNotification, GetBucketNotificationConfiguration, and GetBucketAbac return the persisted configurations after restart
+    And uploading and deleting matching objects delivers authentic S3 Event v2.1 JSON notifications to both the webhook and local event bucket while filtering non-matching keys
+    And tag-based ABAC rules allow matching tagged object reads and reject non-matching tags with AccessDenied
+
+  @REQ-S3-G07-010 @functional-requirement @non-functional-requirement @inventory @metadata-tables @durability @restart-safety @webclient-required @ep2-full-process-restart @implemented-and-validated
+  Scenario: PutBucketInventoryConfiguration, GetBucketInventoryConfiguration, ListBucketInventoryConfigurations, DeleteBucketInventoryConfiguration, CreateBucketMetadataConfiguration, GetBucketMetadataConfiguration, DeleteBucketMetadataConfiguration, CreateBucketMetadataTableConfiguration, GetBucketMetadataTableConfiguration, DeleteBucketMetadataTableConfiguration, UpdateBucketMetadataInventoryTableConfiguration, and UpdateBucketMetadataJournalTableConfiguration materialize local inventory reports and metadata tables across restart
+    Given a live storage-engine Object Storage server for G07 semantic compatibility
+    When the client configures PutBucketInventoryConfiguration, CreateBucketMetadataConfiguration, CreateBucketMetadataTableConfiguration, UpdateBucketMetadataInventoryTableConfiguration, and UpdateBucketMetadataJournalTableConfiguration across a full server restart
+    Then GetBucketInventoryConfiguration, ListBucketInventoryConfigurations, GetBucketMetadataConfiguration, GetBucketMetadataTableConfiguration, inventory table configuration, and journal table configuration survive restart
+    And object mutations materialize MD5-verified S3 Inventory CSV and manifest artifacts plus queryable journal and inventory metadata table records in their target local buckets
+    And DeleteBucketInventoryConfiguration, DeleteBucketMetadataConfiguration, and DeleteBucketMetadataTableConfiguration remove the targeted definitions cleanly

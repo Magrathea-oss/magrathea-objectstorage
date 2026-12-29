@@ -2,64 +2,152 @@
 :doctype: article
 :icons: font
 :sectlinks:
+:toc: left
+:toclevels: 3
+:imagesdir: ../images
 :source-highlighter: highlight.js
 
-== Visión General del Frontend
+== 1. Instalación y Inicio Rápido (Quickstart)
 
-Magrathea ObjectStore incluye un frontend de administración basado en Vue.js, servido en el puerto 8081.
+Magrathea ObjectStore es un servidor de almacenamiento autoalojado que permite gestionar archivos desde el navegador web, montar los mismos espacios como carpetas de red en macOS, Windows y Linux, y ejecutar copias de seguridad automáticas sobre un único motor de almacenamiento.
 
-=== Acceso al Frontend
+=== Requisitos y Puertos
 
-Abre tu navegador en:
+Para ejecutar el servidor en su red local basta con **Docker** (o **Java 21**):
 
-* `http://localhost:8081/` — por defecto
-* `http://<host>:8081/` — desde otra máquina en la LAN
+* **Puerto `8081` — Interfaz Web:** incluye **User Workspace** (gestión diaria de archivos y buckets) y **Administration** (accesos, cuotas de espacio y estado del servidor).
+* **Puerto `8080` — Acceso a Datos (S3 y WebDAV):** empleado por la interfaz web, montajes WebDAV y herramientas de copia de seguridad.
+* **Puerto `445` — Carpetas de Red SMB (opcional):** disponible al ejecutar la pila Docker Compose con el módulo Samba VFS.
 
-El frontend es servido por el servidor de administración (Netty embebido independiente en el puerto 8081), independiente de la API S3 en el puerto 8080.
+=== Opción A — Inicio Rápido en un Solo Comando (Docker)
 
-=== Páginas
+[source,sh]
+----
+docker run -d --name magrathea-storage \
+  -p 8080:8080 -p 8081:8081 \
+  -e SPRING_PROFILES_ACTIVE=storage-engine,developer \
+  -e WEBDAV_API_ENABLED=true \
+  -e MAGRATHEA_ROOT_ACCESS_KEY=admin \
+  -e MAGRATHEA_ROOT_SECRET_KEY=change-me-local \
+  -v ./magrathea-data:/app/data/storage-engine \
+  ghcr.io/magrathea-oss/magrathea-objectstorage:latest
+----
 
-[%header]
-|===
-| Página | URL | Descripción
-| Dashboard | `/` | Vista general con diseño glassmorphism
-| Buckets | `/buckets` | Gestión de buckets S3
-| Storage Policies | `/storage-policies` | Configuración de políticas de almacenamiento (API Admin)
-| Documentación | `/docs` | Este manual de usuario
-|===
+=== Opción B — Pila Completa con Carpetas SMB
 
-=== Idiomas Soportados
+Para montar los espacios también por **SMB (`:445`)** en Finder, Explorador de Windows o Time Machine:
 
-El frontend soporta 5 idiomas mediante vue-i18n:
+[source,sh]
+----
+docker compose up -d
+----
 
-* English (en)
-* Italiano (it)
-* Español (es)
-* Deutsch (de)
-* 中文 (cn)
+=== Primer Acceso en el Navegador
 
-El idioma se puede cambiar mediante el selector de idioma en la esquina superior derecha.
+Abra `http://localhost:8081` (o `http://<ip-servidor>:8081`) y elija su **Idioma** (*Español*, *Italiano*, *English*, *Deutsch*, *简体中文*) y **Apariencia** (*System*, *Light* o *Dark*) en la esquina superior derecha.
 
-=== Tema
+---
 
-La interfaz utiliza un diseño glassmorphism con:
+== 2. Visión General de la Consola de Almacenamiento
 
-* Fondos de vidrio esmerilado (`backdrop-filter: blur`)
-* Superposiciones de gradientes
-* Transiciones suaves
-* Tema oscuro con colores de acento
+Al abrir `:8081` accederá directamente a la **Storage Console** unificada (`/workspace`), organizada en torno a una **barra lateral izquierda persistente** que conecta en un clic el estado del pool de discos, la protección de buckets, el árbol del gestor de archivos, las cuentas de usuario, el asistente de montaje y **Node Diagnostics** (`/admin`):
 
-=== API de Administración
+* **Overview, Buckets & File Manager (`/workspace`):** supervisión de capacidad libre y salud de discos, creación de buckets con cuotas en `MiB/GiB/TiB`, cifrado SSE-S3 AES-256, bloqueo antiransomware WORM Object Lock y reglas Lifecycle, subida de carpetas con progreso en vivo, vista previa de tablas CSV/Markdown/imágenes/PDF, renombrado/movimiento en servidor y enlaces con código QR.
+* **Users & Access Keys (`/workspace?section=users`):** creación de cuentas de usuario humanas (`Usuario + Contraseña` válidas simultáneamente para iniciar sesión en la Web Console, unidades WebDAV y carpetas SMB) junto con claves técnicas `AKIA…` para herramientas CLI y copias de seguridad.
+* **Node Diagnostics y Manual Offline (`/admin` · `/admin/docs`):** sondas de salud del nodo, catálogos de discos, higiene de datos, rotación de claves locales y este manual navegable por árbol de capítulos sin conexión.
 
-La API de administración es REST con HATEOAS, disponible en el puerto 8081:
+Las sesiones iniciadas (con usuario/contraseña, **Quick Connect** en homelab o clave S3) se mantienen activas al recargar la página (`F5`) dentro de la pestaña actual y se eliminan automáticamente al cerrar la pestaña o pulsar **Sign out**, sin escribirse nunca en `localStorage` ni cookies.
 
-* `GET /admin/health` — verificación de salud
-* `GET /admin/storage-policies` — listar todas las políticas de almacenamiento
-* `GET /admin/storage-policies/{id}` — obtener una política
-* `POST /admin/storage-policies` — crear una política
-* `PUT /admin/storage-policies/{id}` — actualizar una política
-* `DELETE /admin/storage-policies/{id}` — eliminar una política
+.Vista general de Storage Console en tema oscuro con barra lateral, pool NVMe, protocolos activos y barras de cuota por bucket
+image::01-console-overview.png[Ventana del navegador en http://127.0.0.1:8081/workspace mostrando la barra lateral, capacidad del Storage Pool, protocolos activos y resumen de espacios]
 
-Todas las respuestas incluyen `_links` para navegación HATEOAS.
+---
 
-NOTE: TODO: capture screenshot of Admin UI Dashboard, Buckets, and Storage Policies pages from a running build into `../images/`.
+== 3. Gestión de Espacios (Buckets), Carpetas y Archivos
+
+=== Crear un Bucket con Cuota, Cifrado, WORM y Lifecycle
+
+En **Buckets & Protection**, escriba un nombre en minúsculas (p. ej. `team-files`), elija clase de almacenamiento, fije una cuota en `MiB`, `GiB` o `TiB` y active **Versioning**, **SSE-S3 AES-256 Encryption**, **WORM Object Lock** opcional (días de retención Governance/Compliance) y limpieza automática **Lifecycle**, pulsando **+ Create Storage Space**.
+
+.Creación de espacios de almacenamiento con cuotas en GiB, cifrado SSE-S3, WORM Object Lock y Lifecycle
+image::02-workspace-buckets.png[Ventana del navegador en http://127.0.0.1:8081/workspace?section=buckets mostrando el asistente Create Storage Space y tarjetas de buckets con barras de cuota]
+
+=== Gestor de Archivos: Subida de Carpetas, Renombrado, Vista Previa CSV y Legal Hold
+
+Seleccione cualquier bucket en el árbol lateral para subir archivos o carpetas completas con barra de progreso, buscar y ordenar al instante, alternar entre vista **List** y **Grid**, renombrar o mover elementos en el servidor, previsualizar tablas CSV formateadas, Markdown, imágenes o PDF, activar **WORM Legal Hold** y guardar etiquetas personalizadas.
+
+.Gestor de archivos de team-files con tipos legibles, tabla CSV renderizada en vivo, Legal Hold y etiquetas
+image::03-workspace-files-preview.png[Ventana del navegador en http://127.0.0.1:8081/workspace/buckets/team-files mostrando el gestor de archivos y la tabla budget-2026.csv renderizada en el inspector]
+
+---
+
+== 4. Compartir Enlaces Externos con QR y Recuperar Versiones
+
+=== Enlaces Temporales sin Cuenta y Código QR Offline (Share Link)
+
+Pulse **Share Link** en cualquier archivo para generar un enlace temporal (`15 minutes`, `1 hour`, `24 hours` o `7 days`) de descarga directa (**Download / Preview**) o de recepción de archivos (**Direct Upload / Drop**, con límite en `MiB` o `GiB`), acompañado de un **código QR SVG generado offline** para abrirlo al instante en móviles o tablets.
+
+.Creación de un Share Link temporal de 24 horas con código QR escaneable generado offline
+image::04-workspace-share-link.png[Ventana del navegador mostrando Share Link & QR Code configurado a 24 horas con código QR SVG]
+
+=== Volver a una Versión Anterior o Restaurar Archivos Borrados
+
+* Pulse **Versions** en un archivo modificado por error y haga clic en **Rewind to this version** para restaurar de inmediato una versión anterior.
+* Marque **Show deleted objects (Time-Travel)** para ver los archivos eliminados y recuperarlos con **Restore object (Remove Delete Marker)**.
+
+.Historial de versiones de un documento con restauración en un clic
+image::05-workspace-version-rewind.png[Ventana del navegador mostrando Version timeline & Rewind con botón Rewind to this version]
+
+---
+
+== 5. Conectar Ordenadores, Móviles y Copias de Seguridad
+
+Pulse **Connect device** en cualquier bucket para obtener las direcciones listas para montar el mismo espacio como unidad de red:
+
+* **macOS Finder (`Cmd + K`) y Explorador de Windows:** por **SMB** (`smb://<ip-servidor>/<bucket>`) o **WebDAV** (`http://<ip-servidor>:8080/webdav/<bucket>/`).
+* **Linux:** desde el gestor de archivos o mediante `mount -t cifs`.
+* **macOS Time Machine y herramientas CLI (`AWS CLI`, `rclone`):** comandos preconfigurados en sus respectivas pestañas.
+
+.Asistente Connect Device con instrucciones listas para Finder, Windows Explorer y Linux
+image::06-workspace-connect-device.png[Ventana del navegador mostrando Connect devices en la pestaña SMB3 / Finder / Explorer]
+
+---
+
+== 6. Guía del Administrador: Usuarios, Claves, Cuotas y Mantenimiento
+
+=== Gestionar Cuentas de Usuario Humanas y Claves de Servicio
+
+En **Users & Access Keys** de la barra lateral puede crear **usuarios humanos** (`Usuario + Contraseña` válidos a la vez en Web Console, WebDAV y SMB) con permisos **Read Only**, **Read & Write** u **Owner / Admin**, así como claves técnicas `AKIA…` para herramientas de backup y CLI.
+
+.Gestión de cuentas de usuario humanas (Web UI, WebDAV y SMB) y claves de servicio S3
+image::07-admin-access-keys.png[Ventana del navegador en http://127.0.0.1:8081/workspace?section=users con formulario de creación de usuarios y cuentas activas]
+
+=== Configurar Cuotas de Espacio, Cifrado, WORM y Lifecycle en un Bucket
+
+Pulse **Configure** en cualquier tarjeta de **Buckets & Protection** (p. ej. `macbook-backup`) para ajustar su cuota máxima en `MiB`, `GiB` o `TiB` (con atajos de `10 GiB`, `50 GiB`, `250 GiB`, `1 TiB`), cifrado **SSE-S3 AES-256**, retención **WORM Object Lock** y limpieza **Lifecycle**.
+
+.Configuración de cuota de 50 GiB, cifrado SSE-S3, WORM Object Lock de 30 días y Lifecycle en macbook-backup
+image::08-admin-bucket-quota.png[Ventana del navegador en http://127.0.0.1:8081/workspace?section=buckets mostrando el panel Configure Bucket para macbook-backup]
+
+=== Estado de Discos y Tareas Automáticas de Limpieza
+
+Desde **Data hygiene** (`/admin/data-hygiene`), **Observability** y **Storage devices** puede revisar en modo de solo lectura la salud de los discos y las verificaciones periódicas de integridad y limpieza de espacio.
+
+.Panel Data Hygiene con el estado de verificación de integridad y limpieza automática
+image::09-admin-data-hygiene.png[Ventana del navegador en http://127.0.0.1:8081/admin/data-hygiene con tarjetas scrub, garbage-collection y recovery]
+
+---
+
+== 7. Corolario: Escenarios Prácticos de Uso Diario
+
+=== Escenario A — Carpeta compartida para familia o equipo en Mac, Windows y navegador
+Cree el bucket `team-files` con versionado *(Cap. 3)*, emita claves **Read & Write** para cada miembro *(Cap. 6)* y monte la carpeta en Finder o Explorador de Archivos desde **Connect device** *(Cap. 5)*.
+
+=== Escenario B — Copia de seguridad Time Machine de un Mac con límite de espacio
+Cree el bucket `macbook-backup` *(Cap. 3)*, asigne una cuota máxima en **Bucket capacity** y una clave exclusiva para ese bucket *(Cap. 6)*, y registre el destino con la pestaña **macOS Time Machine** *(Cap. 5)*.
+
+=== Escenario C — Enviar o recibir un archivo pesado de un cliente externo
+Use **Share Link** con caducidad de **24 hours** para enviar un archivo sin crear cuentas, o elija **Direct Upload / Drop** con límite de tamaño para recibirlo *(Cap. 4)*.
+
+=== Escenario D — Deshacer una edición errónea o recuperar un archivo eliminado
+Abra **Versions** y pulse **Rewind to this version**, o active **Show deleted objects (Time-Travel)** y pulse **Restore object** *(Cap. 4)*.

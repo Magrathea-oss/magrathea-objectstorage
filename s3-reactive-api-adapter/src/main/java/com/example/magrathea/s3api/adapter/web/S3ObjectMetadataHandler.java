@@ -215,6 +215,12 @@ public class S3ObjectMetadataHandler {
                 return readObjectTagging(xmlRequest)
                     .flatMap(configuration -> objectService.updateObjectTags(
                             objectKey, configuration.tags())
+                        .then(bucketService != null
+                            ? bucketService.findByName(bucketName)
+                                .flatMap(b -> S3LocalRuntimeSideEffects.recordObjectMutation(
+                                    b, "s3:ObjectTagging:Put", "TAGGING_PUT", key, null,
+                                    obj.size(), obj.etag(), obj.storageClass(), bucketService, objectService))
+                            : Mono.empty())
                         .then(ServerResponse.ok().build()))
                     .onErrorResume(InvalidObjectTaggingRequestException.class, error ->
                         S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidTag",
@@ -252,6 +258,12 @@ public class S3ObjectMetadataHandler {
         }
         return objectService.getObject(objectKey)
             .flatMap(obj -> objectService.updateObjectTags(objectKey, Map.of())
+                .then(bucketService != null
+                    ? bucketService.findByName(bucketName)
+                        .flatMap(b -> S3LocalRuntimeSideEffects.recordObjectMutation(
+                            b, "s3:ObjectTagging:Delete", "TAGGING_DELETE", key, null,
+                            obj.size(), obj.etag(), obj.storageClass(), bucketService, objectService))
+                    : Mono.empty())
                 .then(ServerResponse.noContent().build()))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)

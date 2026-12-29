@@ -17,7 +17,7 @@ Ability: Compose and reverse storage transformations from committed evidence
 
   Rule: One generic composition supports all subsets in reverse order
 
-    @REQ-TRANSFORM-004 @functional-requirement @non-functional-requirement @composition @compression @encryption @erasure-coding @pipeline-unit-required @not-implemented
+    @REQ-TRANSFORM-004 @functional-requirement @non-functional-requirement @composition @compression @encryption @erasure-coding @pipeline-unit-required @implemented-and-validated
     Scenario Outline: The inverse plan is the exact reverse of the committed physical plan
       Given validation mode "pipeline-unit" is selected for requirement "REQ-TRANSFORM-004"
       And an effective policy enables compression "<compress>", authenticated encryption "<crypt>", and erasure coding "<ec>"
@@ -44,7 +44,7 @@ Ability: Compose and reverse storage transformations from committed evidence
     sidecar protects the exact stored bytes. The sidecar alone is not a codec plan and cannot carry
     a key, compression setting, logical length, or EC relationship.
 
-    @REQ-TRANSFORM-005 @functional-requirement @non-functional-requirement @manifest @schema-evolution @integrity @restart-safety @pipeline-unit-required @filesystem-inspection-required @not-implemented
+    @REQ-TRANSFORM-005 @functional-requirement @non-functional-requirement @manifest @schema-evolution @integrity @restart-safety @pipeline-unit-required @filesystem-inspection-required @implemented-and-validated
     Scenario: A transformed manifest is self-sufficient without containing secrets
       Given one object was written with forward chain "COMPRESS,CRYPT,ERASURE_CODING"
       When the immutable manifest is serialized and reloaded in a new application process
@@ -56,7 +56,7 @@ Ability: Compose and reverse storage transformations from committed evidence
       And no encryption key, credential, plaintext, compressed excerpt, or filesystem path is serialized
       And changing or removing the current policy catalog does not alter the reloaded inverse plan
 
-    @REQ-TRANSFORM-005 @functional-requirement @non-functional-requirement @manifest @integrity @failure-handling @pipeline-unit-required @not-implemented
+    @REQ-TRANSFORM-005 @functional-requirement @non-functional-requirement @manifest @integrity @failure-handling @pipeline-unit-required @implemented-and-validated
     Scenario Outline: Contradictory transform metadata fails before an inverse step guesses
       Given a committed transformed manifest has contradiction "<contradiction>"
       When the read planner validates its representation plan
@@ -78,7 +78,7 @@ Ability: Compose and reverse storage transformations from committed evidence
     proof that transformation occurred. Publication succeeds only after the actual output is
     complete and its evidence agrees with the next step and final persisted artifacts.
 
-    @REQ-TRANSFORM-006 @functional-requirement @non-functional-requirement @integrity @fail-closed @pipeline-unit-required @filesystem-inspection-required @not-implemented
+    @REQ-TRANSFORM-006 @functional-requirement @non-functional-requirement @integrity @fail-closed @pipeline-unit-required @filesystem-inspection-required @implemented-and-validated
     Scenario Outline: An enabled pass-through transform is rejected before manifest publication
       Given effective policy step "<step>" is enabled
       And the supplied production adapter returns input bytes unchanged without a format-defined transformed representation
@@ -93,7 +93,7 @@ Ability: Compose and reverse storage transformations from committed evidence
         | COMPRESS |
         | CRYPT    |
 
-    @REQ-TRANSFORM-006 @functional-requirement @non-functional-requirement @compression @encryption @erasure-coding @integrity @pipeline-unit-required @not-implemented
+    @REQ-TRANSFORM-006 @functional-requirement @non-functional-requirement @compression @encryption @erasure-coding @integrity @pipeline-unit-required @implemented-and-validated
     Scenario: Physical evidence links every enabled forward boundary
       Given a complete forward chain "COMPRESS,CRYPT,ERASURE_CODING" processes a deterministic logical stream
       When each transform completes under downstream demand
@@ -105,7 +105,7 @@ Ability: Compose and reverse storage transformations from committed evidence
 
   Rule: Forward and inverse processing remain bounded and demand-driven
 
-    @REQ-TRANSFORM-007 @non-functional-requirement @streaming @backpressure @bounded-memory @compression @encryption @erasure-coding @pipeline-unit-required @not-implemented
+    @REQ-TRANSFORM-007 @non-functional-requirement @streaming @backpressure @bounded-memory @compression @encryption @erasure-coding @pipeline-unit-required @implemented-and-validated
     Scenario: Combined transformation retains only one bounded codec and EC window
       Given a 256 MiB request body uses forward chain "COMPRESS,CRYPT,ERASURE_CODING"
       And transform frame size, maximum compression expansion, EC stripe size, per-request prefetch, and executor queues are finite configuration values
@@ -116,7 +116,7 @@ Ability: Compose and reverse storage transformations from committed evidence
       And downstream cancellation stops upstream demand, cancels in-flight asynchronous operations, releases pooled buffers, and removes unpublished artifacts
       And CPU codecs do not run blocking work on Reactor Netty event-loop threads
 
-    @REQ-TRANSFORM-007 @non-functional-requirement @streaming @backpressure @bounded-memory @compression @encryption @erasure-coding @failure-handling @pipeline-unit-required @not-implemented
+    @REQ-TRANSFORM-007 @non-functional-requirement @streaming @backpressure @bounded-memory @compression @encryption @erasure-coding @failure-handling @pipeline-unit-required @implemented-and-validated
     Scenario: Inverse processing verifies each bounded unit before releasing dependent output
       Given a committed object uses inverse chain "EC_REASSEMBLY,DECRYPT,DECOMPRESS"
       When a demand-controlled GetObject subscriber requests response buffers
@@ -131,7 +131,7 @@ Ability: Compose and reverse storage transformations from committed evidence
     all three pass semantic gates. A later version may add DEDUP as the first forward mechanism;
     old manifests retain the earlier chain and remain readable.
 
-    @REQ-TRANSFORM-008 @functional-requirement @non-functional-requirement @storage-policy @policy-versioning @paranoid-mode @deduplication @compression @encryption @erasure-coding @pipeline-unit-required @not-implemented
+    @REQ-TRANSFORM-008 @functional-requirement @non-functional-requirement @storage-policy @policy-versioning @paranoid-mode @deduplication @compression @encryption @erasure-coding @pipeline-unit-required @implemented-and-validated
     Scenario: Future deduplication extends PARANOID_MODE through a new immutable version
       Given PARANOID_MODE version 1 has committed forward chain "COMPRESS,CRYPT,ERASURE_CODING"
       And version-1 manifests are readable from their own committed inverse metadata

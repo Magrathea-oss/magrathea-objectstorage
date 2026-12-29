@@ -23,6 +23,9 @@
     <dependencies>
         <dependency><groupId>com.example</groupId><artifactId>admin-api-adapter</artifactId></dependency>
         <dependency><groupId>com.example</groupId><artifactId>s3-reactive-api-adapter</artifactId></dependency>
+        <dependency><groupId>com.example</groupId><artifactId>webdav-reactive-api-adapter</artifactId></dependency>
+        <dependency><groupId>com.example</groupId><artifactId>samba-vfs-gateway-grpc-adapter</artifactId></dependency>
+        <dependency><groupId>com.example</groupId><artifactId>timemachine-reactive-api-adapter</artifactId></dependency>
         <dependency><groupId>com.example</groupId><artifactId>object-store-domain</artifactId></dependency>
         <dependency><groupId>com.example</groupId><artifactId>storage-engine-domain</artifactId></dependency>
         <dependency><groupId>com.example</groupId><artifactId>cluster-protocol</artifactId></dependency>

@@ -17,9 +17,12 @@ trap 'cleanup_generated; rm -rf "$SNAPSHOTS"' EXIT
 build_once() {
   local pass=$1
   cleanup_generated
-  mkdir -p "$STATIC/docs/c4/images" "$STATIC/docs/arc42/images"
+  mkdir -p "$STATIC/docs/c4/images" "$STATIC/docs/arc42/images" "$STATIC/docs/usermanual/images"
   cp "$ROOT"/docs/c4/images/*.png "$STATIC/docs/c4/images/"
   cp -R "$ROOT/docs/arc42/images/." "$STATIC/docs/arc42/images/"
+  if [ -d "$ROOT/docs/usermanual/images" ]; then
+    cp -R "$ROOT/docs/usermanual/images/." "$STATIC/docs/usermanual/images/"
+  fi
   node "$ROOT/bootstrap-application/src/main/scripts/asciidoc-to-json.mjs"
   node "$ROOT/bootstrap-application/src/main/scripts/asciidoc-to-arc42-json.mjs"
   node "$ROOT/bootstrap-application/src/main/scripts/markdown-to-json.mjs"

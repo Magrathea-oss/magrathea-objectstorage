@@ -53,6 +53,18 @@ const responses: Readonly<Record<string, FixtureResponse>> = Object.freeze({
     currentKeyId: '11111111111111111111111111111111', decryptKeyCount: 1,
     rotationGeneration: 0, rotationSupported: true, _links: links,
   } },
+  'GET /admin/security/access-keys': { json: {
+    durableMutationSupported: true,
+    count: 1,
+    accessKeys: [{
+      accessKey: 'AKIAFIXTURE234567892',
+      principal: 'backup-agent',
+      revoked: false,
+      mutable: true,
+      rules: [{ effect: 'allow', action: 's3:GetObject', bucket: 'archive-2026', keyPrefix: '' }],
+    }],
+    _links: links,
+  } },
 })
 
 function keyFor(route: Route): string {

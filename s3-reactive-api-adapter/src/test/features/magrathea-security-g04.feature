@@ -1,5 +1,7 @@
+@business-need @requirement @magrathea @g04 @security @s3-api
 Feature: G04 Object Storage unified magrathea-security authorization matrix and standalone developer profile
 
+  @REQ-G04-001 @functional-requirement @non-functional-requirement @implemented-and-validated
   Scenario: S3 SigV4, delegated gateway, federated OIDC, workload, revocation, and Admin enforce unified policies with zero persistence on denial
     Given an Object Storage security setup with SigV4 credentials, bucket policies, explicit deny, and Admin scopes
     When a native SigV4 client signs a valid GET request for an allowed object

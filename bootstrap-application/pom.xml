@@ -34,6 +34,10 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>timemachine-reactive-api-adapter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>admin-api-adapter</artifactId>
         </dependency>
         <!-- Dependencies below ensure all module class files are available
@@ -218,6 +222,20 @@
                             <resources>
                                 <resource>
                                     <directory>${project.basedir}/../docs/c4/images</directory>
+                                    <filtering>false</filtering>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>copy-usermanual-images</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>copy-resources</goal></goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/static/docs/usermanual/images</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../docs/usermanual/images</directory>
                                     <filtering>false</filtering>
                                 </resource>
                             </resources>

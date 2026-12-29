@@ -160,13 +160,22 @@ public class S3ApiConfig {
     }
 
     @Bean
-    public S3BucketConfigHandler s3BucketConfigHandler(ReactiveBucketService bucketService) {
-        return new S3BucketConfigHandler(bucketService);
+    public S3BucketConfigHandler s3BucketConfigHandler(ReactiveBucketService bucketService,
+                                                       ReactiveObjectService objectService) {
+        return new S3BucketConfigHandler(bucketService, objectService);
     }
 
     @Bean
-    public S3CorsHandler s3CorsHandler(ReactiveBucketService bucketService) {
-        return new S3CorsHandler(bucketService);
+    public S3CorsHandler s3CorsHandler(
+            ReactiveBucketService bucketService,
+            @Value("${s3.api.console-cors-origins:}") String consoleCorsOrigins) {
+        java.util.List<String> origins = (consoleCorsOrigins == null || consoleCorsOrigins.isBlank())
+            ? java.util.List.of()
+            : java.util.Arrays.stream(consoleCorsOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+        return new S3CorsHandler(bucketService, origins);
     }
 
     @Bean

@@ -12,7 +12,7 @@ Ability: Characterize physical storage transformations without measuring pass-th
 
   Rule: Semantic and representation gates precede every timed mode
 
-    @REQ-PERF-041 @functional-requirement @non-functional-requirement @performance-characterization @integrity @test-isolation @component-spec-required @not-implemented
+    @REQ-PERF-041 @functional-requirement @non-functional-requirement @performance-characterization @integrity @test-isolation @component-spec-required @implemented-and-validated
     Scenario Outline: Performance preflight rejects a configured but inactive transform
       Given validation mode "component-spec" is selected for requirement "REQ-PERF-041"
       And candidate mode "<mode>" declares forward chain "<forward_chain>"

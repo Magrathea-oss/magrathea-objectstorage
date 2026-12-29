@@ -545,9 +545,14 @@ final class S3WebSupport {
                 || bucketService == null || objectService == null) {
             return Mono.empty();
         }
+        Mono<Void> multipartSideEffects = "REST.POST.UPLOAD".equals(s3Operation)
+            ? S3LocalRuntimeSideEffects.recordObjectMutation(
+                sourceBucket, "s3:ObjectCreated:CompleteMultipartUpload", "COMPLETE_MULTIPART",
+                objectKeyOrNull, null, bytesTransferred, null, "STANDARD", bucketService, objectService)
+            : Mono.empty();
         var logging = sourceBucket.bucketConfig().getLoggingConfiguration().orElse(null);
         if (logging == null || logging.targetBucket() == null || logging.targetBucket().isBlank()) {
-            return Mono.empty();
+            return multipartSideEffects;
         }
         String targetBucketName = logging.targetBucket();
         String targetPrefix = logging.targetPrefix() != null ? logging.targetPrefix() : "";
@@ -574,7 +579,7 @@ final class S3WebSupport {
             + " - " + Math.max(0L, bytesTransferred) + " - - - \"-\" \"" + userAgent + "\" -\n";
         byte[] logBytes = logLine.getBytes(StandardCharsets.UTF_8);
 
-        return bucketService.findByName(targetBucketName)
+        return multipartSideEffects.then(bucketService.findByName(targetBucketName)
             .flatMap(targetBucket -> {
                 ObjectKey destKey = ObjectKey.of(targetBucketName, logObjectKey);
                 Flux<DataBuffer> content = Flux.defer(() ->
@@ -585,7 +590,7 @@ final class S3WebSupport {
                         ConditionalWritePrecondition_NONE)
                     .then();
             })
-            .onErrorResume(ignored -> Mono.empty());
+            .onErrorResume(ignored -> Mono.empty()));
     }
 
     private static final com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition

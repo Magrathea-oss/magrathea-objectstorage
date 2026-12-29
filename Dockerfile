@@ -74,6 +74,7 @@ COPY s3-reactive-api-adapter/pom.xml ./s3-reactive-api-adapter/
 COPY webdav-reactive-api-adapter/pom.xml ./webdav-reactive-api-adapter/
 COPY samba-vfs-gateway-protocol/pom.xml ./samba-vfs-gateway-protocol/
 COPY samba-vfs-gateway-grpc-adapter/pom.xml ./samba-vfs-gateway-grpc-adapter/
+COPY timemachine-reactive-api-adapter/pom.xml ./timemachine-reactive-api-adapter/
 COPY admin-api-adapter/pom.xml ./admin-api-adapter/
 COPY bootstrap-application/pom.xml ./bootstrap-application/
 COPY coverage-report/pom.xml ./coverage-report/
@@ -118,6 +119,7 @@ COPY s3-reactive-api-adapter/src ./s3-reactive-api-adapter/src/
 COPY webdav-reactive-api-adapter/src ./webdav-reactive-api-adapter/src/
 COPY samba-vfs-gateway-protocol/src ./samba-vfs-gateway-protocol/src/
 COPY samba-vfs-gateway-grpc-adapter/src ./samba-vfs-gateway-grpc-adapter/src/
+COPY timemachine-reactive-api-adapter/src ./timemachine-reactive-api-adapter/src/
 COPY bootstrap-application/src ./bootstrap-application/src/
 
 # Gherkin requirements appendix quality gate and deterministic regeneration.
@@ -168,9 +170,13 @@ RUN set -eux; \
     find docs/c4/images -maxdepth 1 -type f -name '*.png' -print -quit | grep -q .; \
     find docs/arc42/images -maxdepth 1 -type f -print -quit | grep -q .; \
     mkdir -p bootstrap-application/src/main/resources/static/docs/c4/images \
-             bootstrap-application/src/main/resources/static/docs/arc42/images; \
+             bootstrap-application/src/main/resources/static/docs/arc42/images \
+             bootstrap-application/src/main/resources/static/docs/usermanual/images; \
     cp docs/c4/images/*.png bootstrap-application/src/main/resources/static/docs/c4/images/; \
     cp -R docs/arc42/images/. bootstrap-application/src/main/resources/static/docs/arc42/images/; \
+    if [ -d docs/usermanual/images ]; then \
+      cp -R docs/usermanual/images/. bootstrap-application/src/main/resources/static/docs/usermanual/images/; \
+    fi; \
     node bootstrap-application/src/main/scripts/asciidoc-to-json.mjs; \
     node bootstrap-application/src/main/scripts/asciidoc-to-arc42-json.mjs; \
     node bootstrap-application/src/main/scripts/markdown-to-json.mjs; \

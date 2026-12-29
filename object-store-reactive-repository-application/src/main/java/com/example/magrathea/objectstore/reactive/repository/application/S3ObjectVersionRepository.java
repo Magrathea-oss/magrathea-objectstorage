@@ -22,6 +22,32 @@ public interface S3ObjectVersionRepository {
     record VersionedWriteResult(S3Object object, String versionId) {}
 
     /**
+     * Result of staging an arbitrary-length reactive upload stream into sequential part files
+     * so {@code object-store-reactive-application} can transparently switch single-stream protocols
+     * (WebDAV, SMB, Time Machine) into S3 Multipart Upload handling once {@code thresholdBytes} is exceeded.
+     */
+    record StagedAutoMultipartStream(
+        long totalBytes,
+        boolean exceededThreshold,
+        String compositeMultipartEtag,
+        List<StitchedMultipartPart> parts,
+        Supplier<Flux<DataBuffer>> concatenatedStreamSupplier,
+        Runnable cleanupAction) {}
+
+    /**
+     * Streams {@code content} into sequential {@code partSizeBytes} staging files on the target
+     * storage filesystem with {@code O(1)} retained heap memory, measuring whether total bytes
+     * strictly exceed {@code thresholdBytes}.
+     */
+    default Mono<StagedAutoMultipartStream> stageStreamForAutoMultipart(
+            com.example.magrathea.objectstore.domain.valueobject.UploadId uploadId,
+            long thresholdBytes,
+            long partSizeBytes,
+            Flux<DataBuffer> content) {
+        return Mono.empty();
+    }
+
+    /**
      * Persists a new object upload, recording a durable version entry when bucket
      * versioning is enabled or when the key already has version history (suspended bucket).
      * When unversioned and without prior history, returns {@code versionId == null}.

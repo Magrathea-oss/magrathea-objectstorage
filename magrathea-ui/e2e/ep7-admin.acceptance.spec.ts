@@ -52,7 +52,7 @@ test('REQ-ADMIN-032..035 dashboard prioritizes attention and legitimate Admin Co
   for (const group of ['Runtime evidence', 'Storage configuration', 'Admin tools']) {
     await expect(page.getByRole('heading', { name: group })).toBeVisible()
   }
-  for (const destination of ['Backend status', 'Data hygiene', 'Observability', 'Storage policies', 'Storage devices', 'Disk-set topology', 'Bucket capacity', 'Validate policy', 'Local S3 keys', 'S3 diagnostics', 'Documentation']) {
+  for (const destination of ['Backend status', 'Data hygiene', 'Observability', 'Storage policies', 'Storage devices', 'Disk-set topology', 'Bucket capacity', 'Validate policy', 'Access keys & grants', 'Local S3 keys', 'Multipart expiry', 'S3 diagnostics', 'Documentation']) {
     await expect(page.getByRole('link', { name: new RegExp(`^${destination}`) })).toBeVisible()
   }
   await expect(page.getByRole('link', { name: /browse (buckets|objects)|upload object|create bucket/i })).toHaveCount(0)
@@ -302,7 +302,7 @@ test('REQ-ADMIN-048 local key status displays operational metadata without secre
   await expect(page.getByText(/Decrypt-capable keys/)).toBeVisible()
   await expect(page.getByText(/requires.*magrathea\.admin\.write/i)).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Admin tools navigation' }).getByRole('link')).toHaveText([
-    'Validate policy', 'Local S3 keys', 'S3 diagnostics',
+    'Validate policy', 'Access keys & grants', 'Local S3 keys', 'Multipart expiry', 'S3 diagnostics',
   ])
   await expect(page.getByRole('navigation', { name: 'Admin tools navigation' }).locator('[aria-current="page"]')).toHaveText('Local S3 keys')
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current="page"]')).toHaveText('Local S3 key management')

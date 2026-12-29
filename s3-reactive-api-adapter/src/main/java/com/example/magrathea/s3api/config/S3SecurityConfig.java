@@ -1,6 +1,7 @@
 package com.example.magrathea.s3api.config;
 
 import com.example.magrathea.s3api.security.FileS3SecurityAuditSink;
+import com.example.magrathea.s3api.security.ObjectStoreApplicationAuthorizer;
 import com.example.magrathea.s3api.security.HttpVaultTransitS3MasterKeyProvider;
 import com.example.magrathea.s3api.security.InMemoryS3SecurityAuditSink;
 import com.example.magrathea.s3api.security.LocalS3KeyManagementService;
@@ -74,6 +75,7 @@ public class S3SecurityConfig {
     public SecurityWebFilterChain s3PermitAllSecurityWebFilterChain(ServerHttpSecurity http) {
         return http
             .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
+            .headers(headers -> headers.cache(ServerHttpSecurity.HeaderSpec.CacheSpec::disable))
             .requestCache(ServerHttpSecurity.RequestCacheSpec::disable)
             .csrf(ServerHttpSecurity.CsrfSpec::disable)
             .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
@@ -104,6 +106,7 @@ public class S3SecurityConfig {
 
         return http
             .securityContextRepository(statelessSecurityContext)
+            .headers(headers -> headers.cache(ServerHttpSecurity.HeaderSpec.CacheSpec::disable))
             .requestCache(ServerHttpSecurity.RequestCacheSpec::disable)
             .csrf(ServerHttpSecurity.CsrfSpec::disable)
             .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
@@ -226,8 +229,10 @@ public class S3SecurityConfig {
             S3SecurityAuthorizer authorizer,
             S3SecurityAuditSink auditSink,
             @Qualifier("s3Routes") RouterFunction<ServerResponse> s3Routes,
-            ReactiveBucketService bucketService) {
-        return new S3ReactiveAuthorizationManager(authorizer, auditSink, s3Routes, bucketService);
+            ReactiveBucketService bucketService,
+            ObjectProvider<com.example.magrathea.reactive.application.service.ReactiveObjectService> objectServiceProvider) {
+        return new S3ReactiveAuthorizationManager(
+            authorizer, auditSink, s3Routes, bucketService, objectServiceProvider.getIfAvailable());
     }
 
     @Bean
@@ -259,5 +264,239 @@ public class S3SecurityConfig {
             auditSinkProvider.getIfAvailable(InMemoryS3SecurityAuditSink::new),
             keyManagementService,
             bucketServiceProvider.getIfAvailable());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(ObjectStoreApplicationAuthorizer.class)
+    public ObjectStoreApplicationAuthorizer objectStoreApplicationAuthorizer(
+            ObjectProvider<S3SecurityAuthorizer> s3AuthorizerProvider,
+            S3SecurityProperties properties,
+            org.springframework.core.env.Environment environment) {
+        boolean developerActive = environment.acceptsProfiles(
+            org.springframework.core.env.Profiles.of("developer"));
+        S3SecurityAuthorizer s3Auth = s3AuthorizerProvider.getIfAvailable(
+            () -> new S3SecurityAuthorizer(properties));
+        return new ObjectStoreApplicationAuthorizer(
+            s3Auth,
+            works.magrathea.security.ports.TokenRevocationPort.noneRevoked(),
+            works.magrathea.security.ports.SecurityAuditPort.noOp(),
+            developerActive,
+            java.time.Clock.systemUTC());
+    }
+
+    @Bean(name = "objectStoreAuthorizationDecisionPort")
+    public works.magrathea.security.ports.AuthorizationDecisionPort<java.util.Map<String, String>, String>
+            objectStoreAuthorizationDecisionPort(
+                    ObjectStoreApplicationAuthorizer applicationAuthorizer,
+                    ObjectProvider<S3SecurityAuthorizer> s3AuthorizerProvider,
+                    S3SecurityProperties properties,
+                    @Value("${s3.security.enabled:false}") boolean securityEnabled) {
+        return (identity, resource, action) -> {
+            if (!securityEnabled
+                    && s3AuthorizerProvider.getIfAvailable() == null
+                    && properties.getAllowRules().isEmpty()
+                    && properties.getDenyRules().isEmpty()) {
+                return Mono.just(works.magrathea.security.identity.AuthorizationDecision.allow(
+                    works.magrathea.contracts.ServiceAuthority.OBJECT_STORAGE.canonicalServiceName(),
+                    "SECURITY_DISABLED_ALLOW",
+                    java.time.Instant.now()));
+            }
+            java.util.Map<String, String> res = resource == null ? java.util.Map.of() : resource;
+            var target = new ObjectStoreApplicationAuthorizer.Target(
+                res.getOrDefault("bucket", ""),
+                res.getOrDefault("key", ""),
+                res.get("expectedOwner"),
+                res.getOrDefault("ingressChannel", "peer-adapter"));
+            return applicationAuthorizer.evaluate(identity, target, action);
+        };
+    }
+
+    @Bean(name = "objectStoreLocalCredentialStorePort")
+    @ConditionalOnMissingBean(works.magrathea.security.ports.LocalCredentialStorePort.class)
+    public works.magrathea.security.ports.LocalCredentialStorePort objectStoreLocalCredentialStorePort(
+            ObjectProvider<S3CredentialStore> credentialStoreProvider,
+            S3SecurityProperties properties,
+            LocalS3KeyManagementService keyManagementService) {
+        return new works.magrathea.security.ports.LocalCredentialStorePort() {
+            private S3CredentialStore store() {
+                S3CredentialStore existing = credentialStoreProvider.getIfAvailable();
+                return existing != null ? existing : new S3CredentialStore(properties, keyManagementService);
+            }
+
+            @Override
+            public Mono<works.magrathea.security.ports.LocalCredentialRecord> findByUsername(String username) {
+                if (username == null || username.isBlank()) {
+                    return Mono.empty();
+                }
+                return Mono.fromSupplier(() -> {
+                    S3CredentialStore s = store();
+                    java.util.Optional<S3CredentialStore.Credential> found = s.findByAccessKey(username);
+                    if (found.isEmpty()) {
+                        java.util.List<S3CredentialStore.Credential> byPrincipal = s.loadCredentials().stream()
+                            .filter(c -> !c.revoked() && username.equals(c.principal()))
+                            .toList();
+                        if (byPrincipal.size() == 1) {
+                            found = java.util.Optional.of(byPrincipal.getFirst());
+                        }
+                    }
+                    return found.map(S3SecurityConfig::toLocalCredentialRecord).orElse(null);
+                });
+            }
+
+            @Override
+            public Mono<works.magrathea.security.ports.LocalCredentialRecord> findByPrincipalId(
+                    works.magrathea.security.identity.PrincipalId principalId) {
+                if (principalId == null) {
+                    return Mono.empty();
+                }
+                return findByUsername(principalId.value());
+            }
+        };
+    }
+
+    @Bean(name = "objectStorePasswordVerificationPort")
+    @ConditionalOnMissingBean(works.magrathea.security.ports.PasswordVerificationPort.class)
+    public works.magrathea.security.ports.PasswordVerificationPort objectStorePasswordVerificationPort() {
+        return new works.magrathea.security.ports.PasswordVerificationPort() {
+            private final java.util.concurrent.atomic.AtomicInteger inFlight =
+                new java.util.concurrent.atomic.AtomicInteger();
+            private final java.util.concurrent.atomic.AtomicLong completed =
+                new java.util.concurrent.atomic.AtomicLong();
+            private final java.util.concurrent.atomic.AtomicLong rejected =
+                new java.util.concurrent.atomic.AtomicLong();
+
+            @Override
+            public Mono<Boolean> matches(CharSequence rawPassword, String encodedHash) {
+                if (rawPassword == null || encodedHash == null || !encodedHash.startsWith("{s3-nt-sha256}")) {
+                    return Mono.just(false);
+                }
+                return Mono.fromCallable(() -> {
+                    inFlight.incrementAndGet();
+                    try {
+                        String payload = encodedHash.substring("{s3-nt-sha256}".length());
+                        int sep = payload.indexOf(':');
+                        if (sep <= 0) {
+                            return false;
+                        }
+                        byte[] expectedSha256 = java.util.HexFormat.of().parseHex(payload.substring(sep + 1));
+                        byte[] actualSha256 = sha256Utf8(rawPassword.toString());
+                        return java.security.MessageDigest.isEqual(expectedSha256, actualSha256);
+                    } finally {
+                        inFlight.decrementAndGet();
+                        completed.incrementAndGet();
+                    }
+                }).subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic());
+            }
+
+            @Override
+            public works.magrathea.security.ports.BoundedExecutionStats executionStats() {
+                return new works.magrathea.security.ports.BoundedExecutionStats(
+                    inFlight.get(), 0, completed.get(), rejected.get(), 64, 256, false);
+            }
+        };
+    }
+
+    private static works.magrathea.security.ports.LocalCredentialRecord toLocalCredentialRecord(
+            S3CredentialStore.Credential credential) {
+        String ntHex = java.util.HexFormat.of().formatHex(
+            md4(credential.secretKey().getBytes(java.nio.charset.StandardCharsets.UTF_16LE)));
+        String shaHex = java.util.HexFormat.of().formatHex(sha256Utf8(credential.secretKey()));
+        return new works.magrathea.security.ports.LocalCredentialRecord(
+            new works.magrathea.security.identity.PrincipalId(credential.principal()),
+            credential.accessKey(),
+            "{s3-nt-sha256}" + ntHex + ":" + shaHex,
+            works.magrathea.security.identity.CallerType.HUMAN,
+            java.util.Optional.of(credential.accessKey()),
+            !credential.revoked(),
+            credential.revoked(),
+            java.util.Optional.empty(),
+            java.time.Instant.EPOCH);
+    }
+
+    private static byte[] sha256Utf8(String value) {
+        try {
+            return java.security.MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    /** RFC 1320 MD4 digest used exclusively to pre-hash UTF-16LE secrets into NTOWFv2 NT hashes. */
+    private static byte[] md4(byte[] input) {
+        int bitLenLo = input.length << 3;
+        int bitLenHi = input.length >>> 29;
+        int padLen = ((56 - ((input.length + 1) & 63)) & 63) + 1;
+        byte[] msg = new byte[input.length + padLen + 8];
+        System.arraycopy(input, 0, msg, 0, input.length);
+        msg[input.length] = (byte) 0x80;
+        int lenOff = input.length + padLen;
+        msg[lenOff] = (byte) bitLenLo;
+        msg[lenOff + 1] = (byte) (bitLenLo >>> 8);
+        msg[lenOff + 2] = (byte) (bitLenLo >>> 16);
+        msg[lenOff + 3] = (byte) (bitLenLo >>> 24);
+        msg[lenOff + 4] = (byte) bitLenHi;
+        msg[lenOff + 5] = (byte) (bitLenHi >>> 8);
+        msg[lenOff + 6] = (byte) (bitLenHi >>> 16);
+        msg[lenOff + 7] = (byte) (bitLenHi >>> 24);
+
+        int a = 0x67452301;
+        int b = 0xefcdab89;
+        int c = 0x98badcfe;
+        int d = 0x10325476;
+        int[] x = new int[16];
+        int[] r1s = {3, 7, 11, 19};
+        int[] r2k = {0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15};
+        int[] r2s = {3, 5, 9, 13};
+        int[] r3k = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
+        int[] r3s = {3, 9, 11, 15};
+
+        for (int off = 0; off < msg.length; off += 64) {
+            for (int i = 0; i < 16; i++) {
+                int p = off + (i << 2);
+                x[i] = (msg[p] & 0xff)
+                    | ((msg[p + 1] & 0xff) << 8)
+                    | ((msg[p + 2] & 0xff) << 16)
+                    | ((msg[p + 3] & 0xff) << 24);
+            }
+            int aa = a;
+            int bb = b;
+            int cc = c;
+            int dd = d;
+            for (int i = 0; i < 16; i++) {
+                int f = (b & c) | (~b & d);
+                int t = Integer.rotateLeft(a + f + x[i], r1s[i & 3]);
+                a = d;
+                d = c;
+                c = b;
+                b = t;
+            }
+            for (int i = 0; i < 16; i++) {
+                int g = (b & c) | (b & d) | (c & d);
+                int t = Integer.rotateLeft(a + g + x[r2k[i]] + 0x5A827999, r2s[i & 3]);
+                a = d;
+                d = c;
+                c = b;
+                b = t;
+            }
+            for (int i = 0; i < 16; i++) {
+                int h = b ^ c ^ d;
+                int t = Integer.rotateLeft(a + h + x[r3k[i]] + 0x6ED9EBA1, r3s[i & 3]);
+                a = d;
+                d = c;
+                c = b;
+                b = t;
+            }
+            a += aa;
+            b += bb;
+            c += cc;
+            d += dd;
+        }
+        return new byte[]{
+            (byte) a, (byte) (a >>> 8), (byte) (a >>> 16), (byte) (a >>> 24),
+            (byte) b, (byte) (b >>> 8), (byte) (b >>> 16), (byte) (b >>> 24),
+            (byte) c, (byte) (c >>> 8), (byte) (c >>> 16), (byte) (c >>> 24),
+            (byte) d, (byte) (d >>> 8), (byte) (d >>> 16), (byte) (d >>> 24)
+        };
     }
 }

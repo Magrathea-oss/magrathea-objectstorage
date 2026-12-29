@@ -1,11 +1,12 @@
+@spec @concurrency @storage-engine
 Ability: Filesystem concurrency — torn reference prevention (REQ-FS-006)
   Business need: concurrent PUTs to the same object key must not produce a torn
   reference that mixes fields from different writes. The storage-engine backend
-  guards each per-key commit with a striped ReentrantLock and atomic temp-file
+  guards each per-key commit with a striped lease and atomic temp-file
   rename so that concurrent writes are serialised per key and the on-disk
   reference is always consistent.
 
-  @spec @webclient @concurrency @storage-engine @functional-requirement
+  @REQ-FS-006 @spec @webclient @webclient-required @concurrency @storage-engine @functional-requirement @implemented-and-validated
   Scenario: Concurrent PUTs to same key produce consistent final reference
     Given the storage-engine profile is active
     And a bucket named "concurrency-bucket" exists
@@ -14,7 +15,7 @@ Ability: Filesystem concurrency — torn reference prevention (REQ-FS-006)
     And a subsequent GET for "doc/report.pdf" returns content matching exactly one of the uploaded bodies
     And the ETag header matches the expected ETag for that body
 
-  @spec @webclient @concurrency @storage-engine @functional-requirement
+  @REQ-FS-006 @spec @webclient @webclient-required @concurrency @storage-engine @functional-requirement @implemented-and-validated
   Scenario: Concurrent PUTs preserve full object metadata
     Given the storage-engine profile is active
     And a bucket named "concurrency-meta-bucket" exists
@@ -27,7 +28,7 @@ Ability: Filesystem concurrency — torn reference prevention (REQ-FS-006)
       | x-amz-meta-owner | is one of the submitted metadata values   |
     And the user metadata is not a mix of values from different uploads
 
-  @spec @webclient @concurrency @storage-engine @non-functional-requirement @durability
+  @REQ-FS-006 @spec @webclient @webclient-required @concurrency @storage-engine @non-functional-requirement @durability @implemented-and-validated
   Scenario: Concurrent PUTs survive restart without torn references
     Given the storage-engine profile is active
     And a bucket named "concurrency-restart-bucket" exists

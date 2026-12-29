@@ -16,8 +16,8 @@ public final class ReactiveListenerShutdownProbe {
     }
 
     public static void main(String[] args) throws Exception {
-        if (Runtime.version().feature() != 21) {
-            throw new IllegalStateException("The listener shutdown probe requires Java 21");
+        if (Runtime.version().feature() < 21) {
+            throw new IllegalStateException("The listener shutdown probe requires Java 21+");
         }
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
         for (int iteration = 1; iteration <= 8; iteration++) {

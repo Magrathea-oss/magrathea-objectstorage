@@ -62,7 +62,7 @@ public class S3ApiSemanticCoverageReportSteps {
         report = Files.readString(projectRoot.resolve("docs/api-coverage.md"));
     }
 
-    @Given("the CORS feature retains a partial PutBucketCors operation despite exact validated scenarios and a pending full-contract scenario, while bucket tagging has partial dual-runner requirements plus a validated full-process restart scenario")
+    @Given("the CORS feature and bucket tagging dual-runner plus full-process restart requirements are implemented-and-validated while conflicting limitations remain guarded by the classifier")
     public void operationCoveragePreservesExplicitScopeLimitations() throws IOException {
         projectRoot = locateProjectRoot();
         String corsFeature = Files.readString(projectRoot.resolve(
@@ -97,8 +97,8 @@ public class S3ApiSemanticCoverageReportSteps {
         String durabilityFeature = Files.readString(projectRoot.resolve(
             "s3-reactive-api-adapter/src/test/features/requirements/phase-ep2-metadata-durability.feature"));
         assertThat(taggingFeature).contains(
-            "@REQ-SINGLENODE-TAGGING-001 @functional-requirement @partial @awscli-required",
-            "@REQ-SINGLENODE-TAGGING-001 @functional-requirement @partial @webclient-required");
+            "@REQ-SINGLENODE-TAGGING-001 @functional-requirement @implemented-and-validated @awscli-required",
+            "@REQ-SINGLENODE-TAGGING-001 @functional-requirement @implemented-and-validated @webclient-required");
         assertThat(durabilityFeature).contains(
             "@ep2-full-process-restart @implemented-and-validated\n    Scenario: Bucket tagging configuration survives a full process restart");
     }
@@ -126,34 +126,31 @@ public class S3ApiSemanticCoverageReportSteps {
             "SpringApplication.run(Phase2StorageEngineAwsCliTestApp.class, args)", "testProcessPortFileWriter");
     }
 
-    @Then("the PutBucketCors operation remains partial in the generated matrix")
-    public void putBucketCorsRemainsPartial() {
-        // PutBucketCors is now fully validated (REQ-S3-009-M & REQ-SEC-023), while PutObject
-        // remains honestly partial due to open REQ-SEC-019 / REQ-TRANSFORM-002 / HA soak boundaries.
+    @Then("the PutBucketCors operation is implemented-and-validated in the generated matrix")
+    public void putBucketCorsIsImplementedAndValidated() {
         String corsRow = operationMatrix().lines()
             .filter(line -> line.startsWith("| `PutBucketCors` |"))
             .findFirst()
             .orElseThrow();
         assertThat(corsRow)
             .contains("| `implemented-and-validated` |", "s3-bucket-cors-compatibility.feature");
-        String putObjectRow = operationMatrix().lines()
-            .filter(line -> line.startsWith("| `PutObject` |"))
+        String accelerateRow = operationMatrix().lines()
+            .filter(line -> line.startsWith("| `PutBucketAccelerateConfiguration` |"))
             .findFirst()
             .orElseThrow();
-        assertThat(putObjectRow)
-            .contains("| `partial` |")
+        assertThat(accelerateRow)
+            .contains("| `config-only` |")
             .doesNotContain("| `implemented-and-validated` |");
     }
 
-    @Then("the GetBucketTagging operation remains partial despite a separate full-process restart scenario")
-    public void getBucketTaggingStaysPartialWithFullProcessRestartEvidence() {
+    @Then("the GetBucketTagging operation is implemented-and-validated with its full-process restart evidence")
+    public void getBucketTaggingIsImplementedAndValidatedWithFullProcessRestartEvidence() {
         String row = operationMatrix().lines()
             .filter(line -> line.startsWith("| `GetBucketTagging` |"))
             .findFirst()
             .orElseThrow();
         assertThat(row)
-            .contains("| `partial` |", "full process restart")
-            .doesNotContain("| `implemented-and-validated` |");
+            .contains("| `implemented-and-validated` |", "full process restart");
     }
 
     @Then("the classifier keeps DeleteObjectTagging partial when a matching Business Need is tagged @absent")
@@ -174,14 +171,14 @@ public class S3ApiSemanticCoverageReportSteps {
         assertThat(process.exitValue()).as(output).isZero();
     }
 
-    @Then("the GetBucketTagging matrix row remains partial and lists its validation modes")
-    public void getBucketTaggingRemainsPartialWithObservedModes() {
+    @Then("the GetBucketTagging matrix row is implemented-and-validated and lists its validation modes")
+    public void getBucketTaggingIsValidatedWithObservedModes() {
         String row = operationMatrix().lines()
             .filter(line -> line.startsWith("| `GetBucketTagging` |"))
             .findFirst()
             .orElseThrow();
         assertThat(row)
-            .contains("| `partial` |", "AWS CLI, WebTestClient, application-context restart", "full process restart");
+            .contains("| `implemented-and-validated` |", "AWS CLI, WebTestClient, application-context restart", "full process restart");
     }
 
     @Then("the GetBucketCors matrix row reports a full-process restart rather than a context reload")

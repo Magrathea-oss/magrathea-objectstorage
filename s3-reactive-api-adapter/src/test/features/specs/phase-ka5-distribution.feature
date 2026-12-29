@@ -53,7 +53,7 @@ Ability: Native-image distribution packaging
       And the final runtime image activates the storage-engine backend for single-node container deployments
       And the final runtime image starts the application with "java -jar /app.jar"
 
-    @REQ-PKG-004 @ci @github-actions @implemented-not-e2e-validated
+    @REQ-PKG-004 @ci @github-actions @implemented-and-validated
     Scenario: CI workflow wires source hygiene, Cucumber gates, and Docker packaging checks
       Given distribution source path ".github/workflows/ci.yml" defines the CI workflow
       When maintainers run the validation mode "static CI workflow inspection"

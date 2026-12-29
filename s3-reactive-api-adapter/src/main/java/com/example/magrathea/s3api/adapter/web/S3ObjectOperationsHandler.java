@@ -211,6 +211,10 @@ public class S3ObjectOperationsHandler {
                                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
                                             bucket, "REST.PUT.OBJECT", request, objectKey.key(),
                                             200, finalObj.size(), bucketService, objectService)
+                                        .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                                            bucket, "s3:ObjectCreated:Put", "PUT", objectKey.key(),
+                                            versionId, finalObj.size(), finalObj.etag(),
+                                            finalObj.storageClass(), bucketService, objectService))
                                         .then(S3ResponseBuilder.ok(
                                             finalObj,
                                             versionId,
@@ -381,12 +385,24 @@ public class S3ObjectOperationsHandler {
         var effectiveStorageClass = sourceEntry.storageClass() == null || sourceEntry.storageClass().isBlank()
             ? "STANDARD" : sourceEntry.storageClass();
         var resolvedTags = replacementTags.orElseGet(sourceEntry::objectTags);
-        var copyMeasurements = destCustomerKeyOpt.isPresent()
+        var kms = request.attribute(S3CustomerEncryptionSupport.KMS_SERVICE_ATTRIBUTE)
+            .filter(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::isInstance)
+            .map(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::cast)
+            .orElse(null);
+        boolean sourceIsSseS3 = kms != null && "1".equals(
+            sourceEntry.userMetadata().get(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY));
+        boolean destKeepSseS3 = sourceIsSseS3 && destCustomerKeyOpt.isEmpty();
+        if (sourceIsSseS3 && destCustomerKeyOpt.isPresent()) {
+            effectiveMetadata.remove(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY);
+            effectiveMetadata.remove("x-magrathea-internal-sse-algo");
+            effectiveMetadata.remove("x-magrathea-internal-sse-kms-key-id");
+        }
+        var copyMeasurements = (destCustomerKeyOpt.isPresent() || destKeepSseS3)
             ? S3ServerSideEncryptionWebFilter.PlaintextMeasurements.streaming()
             : null;
         long storageStreamSize = destCustomerKeyOpt.isPresent()
             ? S3CustomerEncryptionSupport.encryptedStreamLength(request, size)
-            : size;
+            : (destKeepSseS3 ? kms.encryptedStreamLength(size) : size);
         var copiedObject = ActiveS3Object.create(
                 targetKey,
                 effectiveStorageClass,
@@ -397,6 +413,7 @@ public class S3ObjectOperationsHandler {
             .withEtag(sourceEntry.etag() != null ? sourceEntry.etag() : "\"\"")
             .withObjectTags(resolvedTags);
 
+        var bufferFactory = request.exchange().getResponse().bufferFactory();
         return objectService.getIntegrityVerifiedVersionWithContent(sourceEntry.key(), sourceEntry.versionId())
             .flatMap(vc -> {
                 Flux<DataBuffer> stream = vc.content();
@@ -404,11 +421,19 @@ public class S3ObjectOperationsHandler {
                     stream = S3CustomerEncryptionSupport.decryptStream(
                         request, sourceEntry.key().bucket(), sourceEntry.key().key(),
                         sourceAccess.verifiedKey(), stream);
+                } else if (sourceIsSseS3) {
+                    stream = kms.decryptObjectStream(
+                        sourceEntry.key().bucket(), sourceEntry.key().key(), stream, bufferFactory);
                 }
                 if (destCustomerKeyOpt.isPresent()) {
                     stream = S3CustomerEncryptionSupport.encryptStream(
                             request, targetKey.bucket(), targetKey.key(),
                             destCustomerKeyOpt.get(), stream, copyMeasurements)
+                        .doOnComplete(copyMeasurements::finish);
+                } else if (destKeepSseS3) {
+                    stream = kms.encryptObjectStream(
+                            targetKey.bucket(), targetKey.key(), stream, bufferFactory,
+                            copyMeasurements::update, null)
                         .doOnComplete(copyMeasurements::finish);
                 }
                 return objectService.saveVersionedObjectWithContent(
@@ -427,6 +452,10 @@ public class S3ObjectOperationsHandler {
                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
                             targetBucket, "REST.COPY.OBJECT", request, targetKey.key(),
                             200, size, bucketService, objectService)
+                        .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                            targetBucket, "s3:ObjectCreated:Copy", "COPY", targetKey.key(),
+                            result.versionId(), size, etag, savedObj.storageClass(),
+                            bucketService, objectService))
                         .then(Mono.defer(() -> {
                             var builder = ServerResponse.ok()
                                 .contentType(MediaType.APPLICATION_XML)
@@ -472,12 +501,24 @@ public class S3ObjectOperationsHandler {
 
         var effectiveStorageClass = storageClass == null || storageClass.isBlank() ? "STANDARD" : storageClass;
         var resolvedTags = replacementTags.orElseGet(sourceObject::objectTags);
-        var copyMeasurements = destCustomerKeyOpt.isPresent()
+        var kms = request.attribute(S3CustomerEncryptionSupport.KMS_SERVICE_ATTRIBUTE)
+            .filter(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::isInstance)
+            .map(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::cast)
+            .orElse(null);
+        boolean sourceIsSseS3 = kms != null && "1".equals(
+            sourceObject.userMetadata().get(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY));
+        boolean destKeepSseS3 = sourceIsSseS3 && destCustomerKeyOpt.isEmpty();
+        if (sourceIsSseS3 && destCustomerKeyOpt.isPresent()) {
+            effectiveMetadata.remove(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY);
+            effectiveMetadata.remove("x-magrathea-internal-sse-algo");
+            effectiveMetadata.remove("x-magrathea-internal-sse-kms-key-id");
+        }
+        var copyMeasurements = (destCustomerKeyOpt.isPresent() || destKeepSseS3)
             ? S3ServerSideEncryptionWebFilter.PlaintextMeasurements.streaming()
             : null;
         long storageStreamSize = destCustomerKeyOpt.isPresent()
             ? S3CustomerEncryptionSupport.encryptedStreamLength(request, size)
-            : size;
+            : (destKeepSseS3 ? kms.encryptedStreamLength(size) : size);
         var copiedObject = ActiveS3Object.create(
                 targetKey,
                 effectiveStorageClass,
@@ -488,16 +529,25 @@ public class S3ObjectOperationsHandler {
             .withEtag(sourceObject.etag() != null ? sourceObject.etag() : "\"\"")
             .withObjectTags(resolvedTags);
 
+        var bufferFactory = request.exchange().getResponse().bufferFactory();
         Flux<DataBuffer> copyStream = objectService.getContent(sourceObject.key());
         if (sourceAccess.verifiedKey() != null) {
             copyStream = S3CustomerEncryptionSupport.decryptStream(
                 request, sourceObject.key().bucket(), sourceObject.key().key(),
                 sourceAccess.verifiedKey(), copyStream);
+        } else if (sourceIsSseS3) {
+            copyStream = kms.decryptObjectStream(
+                sourceObject.key().bucket(), sourceObject.key().key(), copyStream, bufferFactory);
         }
         if (destCustomerKeyOpt.isPresent()) {
             copyStream = S3CustomerEncryptionSupport.encryptStream(
                     request, targetKey.bucket(), targetKey.key(),
                     destCustomerKeyOpt.get(), copyStream, copyMeasurements)
+                .doOnComplete(copyMeasurements::finish);
+        } else if (destKeepSseS3) {
+            copyStream = kms.encryptObjectStream(
+                    targetKey.bucket(), targetKey.key(), copyStream, bufferFactory,
+                    copyMeasurements::update, null)
                 .doOnComplete(copyMeasurements::finish);
         }
 
@@ -519,6 +569,10 @@ public class S3ObjectOperationsHandler {
                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
                             targetBucket, "REST.COPY.OBJECT", request, targetKey.key(),
                             200, size, bucketService, objectService)
+                        .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                            targetBucket, "s3:ObjectCreated:Copy", "COPY", targetKey.key(),
+                            result.versionId(), size, etag, savedObj.storageClass(),
+                            bucketService, objectService))
                         .then(Mono.defer(() -> {
                             var builder = ServerResponse.ok()
                                 .contentType(MediaType.APPLICATION_XML)
@@ -586,7 +640,7 @@ public class S3ObjectOperationsHandler {
                                         return Mono.<Void>empty();
                                     }
                                     return objectService.deleteObjectVersioned(key, requestedVersionId)
-                                        .doOnSuccess(outcome -> {
+                                        .flatMap(outcome -> {
                                             if (!cmd.isQuiet()) {
                                                 deletedEntries.add(new DeleteResultQuery.DeletedEntry(
                                                     obj.key(),
@@ -594,6 +648,13 @@ public class S3ObjectOperationsHandler {
                                                     outcome.deleteMarker() ? Boolean.TRUE : null,
                                                     outcome.deleteMarkerVersionId()));
                                             }
+                                            String evName = outcome.deleteMarker()
+                                                ? "s3:ObjectRemoved:DeleteMarkerCreated"
+                                                : "s3:ObjectRemoved:Delete";
+                                            return S3LocalRuntimeSideEffects.recordObjectMutation(
+                                                resolvedBucket, evName, "DELETE", obj.key(),
+                                                outcome.deleteMarker() ? outcome.deleteMarkerVersionId() : outcome.versionId(),
+                                                0L, null, null, bucketService, objectService);
                                         })
                                         .onErrorResume(NoSuchVersionException.class, e -> {
                                             errors.add(new DeleteResultQuery.ErrorEntry(
@@ -1059,6 +1120,16 @@ public class S3ObjectOperationsHandler {
                         metadata != null ? metadata : Map.of(),
                         objectService.getContent(sourceObject.key()))
                     .flatMap(saved -> objectService.deleteObject(sourceKey)
+                        .then(resolveBucketOptional(sourceKey.bucket())
+                            .flatMap(bOpt -> bOpt.map(b ->
+                                S3LocalRuntimeSideEffects.recordObjectMutation(
+                                    b, "s3:ObjectRemoved:Delete", "DELETE", sourceKey.key(),
+                                    null, 0L, null, null, bucketService, objectService)
+                                .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                                    b, "s3:ObjectCreated:Put", "RENAME", targetObjectKey.key(),
+                                    null, size, saved.aggregate() != null ? saved.aggregate().etag() : null,
+                                    storageClass, bucketService, objectService)))
+                                .orElse(Mono.empty())))
                         .then(S3ResponseBuilder.okWithEtag(
                             saved.aggregate() != null && saved.aggregate().etag() != null
                                 ? "\"" + saved.aggregate().etag().replace("\"", "") + "\""
@@ -1139,6 +1210,10 @@ public class S3ObjectOperationsHandler {
                                     .then(S3WebSupport.recordServerAccessLog(
                                         bucket, "REST.POST.RESTORE", request, objectKey.key(),
                                         200, 0L, bucketService, objectService))
+                                    .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                                        bucket, "s3:ObjectRestore:Completed", "RESTORE", objectKey.key(),
+                                        null, obj.size(), obj.etag(), obj.storageClass(),
+                                        bucketService, objectService))
                                     .then(Mono.defer(() -> {
                                         var builder = ServerResponse.ok();
                                         if (S3WebSupport.isRequesterCharged(request, bucket)) {
@@ -1177,6 +1252,19 @@ public class S3ObjectOperationsHandler {
                             .flatMap(outcome -> S3WebSupport.recordServerAccessLog(
                                     bucket, "REST.DELETE.OBJECT", request, objectKey.key(),
                                     204, 0L, bucketService, objectService)
+                                .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                                    bucket,
+                                    outcome.deleteMarker()
+                                        ? "s3:ObjectRemoved:DeleteMarkerCreated"
+                                        : "s3:ObjectRemoved:Delete",
+                                    "DELETE",
+                                    objectKey.key(),
+                                    outcome.deleteMarker() ? outcome.deleteMarkerVersionId() : outcome.versionId(),
+                                    0L,
+                                    null,
+                                    null,
+                                    bucketService,
+                                    objectService))
                                 .then(Mono.defer(() -> {
                                     var builder = ServerResponse.noContent();
                                     if (outcome.deleteMarker()) {

@@ -56,10 +56,27 @@ public final class S3CorsHandler implements WebFilter {
         }
     };
 
+    private static final List<String> CONSOLE_ALLOWED_METHODS =
+        List.of("GET", "HEAD", "PUT", "POST", "DELETE");
+    private static final List<String> CONSOLE_EXPOSE_HEADERS = List.of(
+        "ETag", "x-amz-version-id", "x-amz-delete-marker", "x-amz-request-id",
+        "Content-Length", "Content-Type", "Content-Range", "Last-Modified");
+
     private final ReactiveBucketService bucketService;
+    private final List<String> consoleAllowedOrigins;
 
     public S3CorsHandler(ReactiveBucketService bucketService) {
+        this(bucketService, List.of());
+    }
+
+    public S3CorsHandler(ReactiveBucketService bucketService, List<String> consoleAllowedOrigins) {
         this.bucketService = bucketService;
+        this.consoleAllowedOrigins = consoleAllowedOrigins == null
+            ? List.of()
+            : consoleAllowedOrigins.stream()
+                .filter(item -> item != null && !item.isBlank())
+                .map(String::trim)
+                .toList();
     }
 
     /** Router predicate that recognizes CORS preflights for bucket or object paths. */
@@ -83,11 +100,18 @@ public final class S3CorsHandler implements WebFilter {
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         var request = exchange.getRequest();
         if (isPreflightRequest(request.getMethod(), request.getHeaders())) {
-            return preflightResponse(
-                bucketNameFromPath(request.getPath().pathWithinApplication()),
-                request.getHeaders().getFirst(ORIGIN),
-                request.getHeaders().getFirst(REQUEST_METHOD),
-                splitHeaderValues(request.getHeaders().getFirst(REQUEST_HEADERS)))
+            String origin = request.getHeaders().getFirst(ORIGIN);
+            String requestedMethod = request.getHeaders().getFirst(REQUEST_METHOD);
+            List<String> requestedHeaders = splitHeaderValues(request.getHeaders().getFirst(REQUEST_HEADERS));
+            String bucketName = bucketNameFromPath(request.getPath().pathWithinApplication());
+            if (isConsoleOriginAllowed(origin)) {
+                CorsConfiguration.CorsRule consoleRule = consoleCorsRule(origin);
+                return ServerResponse.ok()
+                    .headers(headers -> headers.addAll(corsHeaders(consoleRule, origin, true, requestedHeaders)))
+                    .build()
+                    .flatMap(response -> response.writeTo(exchange, RESPONSE_CONTEXT));
+            }
+            return preflightResponse(bucketName, origin, requestedMethod, requestedHeaders)
                 .flatMap(response -> response.writeTo(exchange, RESPONSE_CONTEXT));
         }
 
@@ -97,22 +121,47 @@ public final class S3CorsHandler implements WebFilter {
         }
         String bucketName = bucketNameFromPath(request.getPath().pathWithinApplication());
         if (bucketName == null) {
+            if (isConsoleOriginAllowed(origin)) {
+                CorsConfiguration.CorsRule consoleRule = consoleCorsRule(origin);
+                exchange.getResponse().beforeCommit(() -> {
+                    exchange.getResponse().getHeaders().addAll(corsHeaders(consoleRule, origin, false, List.of()));
+                    addVaryFields(exchange.getResponse().getHeaders(), List.of(ORIGIN));
+                    return Mono.empty();
+                });
+            }
             return chain.filter(exchange);
         }
 
         String method = request.getMethod().name();
+        boolean consoleAllowed = isConsoleOriginAllowed(origin);
         return bucketService.findByName(bucketName)
-            .doOnNext(bucket -> {
-                Optional<CorsConfiguration.CorsRule> rule =
-                    matchingRule(bucket, origin, method, List.of());
-                exchange.getResponse().beforeCommit(() -> {
-                    rule.ifPresent(matched -> exchange.getResponse().getHeaders()
-                        .addAll(corsHeaders(matched, origin, false, List.of())));
-                    addVaryFields(exchange.getResponse().getHeaders(), List.of(ORIGIN));
-                    return Mono.empty();
-                });
-            })
+            .map(bucket -> matchingRule(bucket, origin, method, List.of())
+                .or(() -> consoleAllowed ? Optional.of(consoleCorsRule(origin)) : Optional.empty()))
+            .defaultIfEmpty(consoleAllowed ? Optional.of(consoleCorsRule(origin)) : Optional.empty())
+            .doOnNext(rule -> exchange.getResponse().beforeCommit(() -> {
+                rule.ifPresent(matched -> exchange.getResponse().getHeaders()
+                    .addAll(corsHeaders(matched, origin, false, List.of())));
+                addVaryFields(exchange.getResponse().getHeaders(), List.of(ORIGIN));
+                return Mono.empty();
+            }))
             .then(Mono.defer(() -> chain.filter(exchange)));
+    }
+
+    private boolean isConsoleOriginAllowed(String origin) {
+        if (origin == null || origin.isBlank() || consoleAllowedOrigins.isEmpty()) {
+            return false;
+        }
+        return consoleAllowedOrigins.stream().anyMatch(allowed -> originMatches(origin, allowed));
+    }
+
+    private static CorsConfiguration.CorsRule consoleCorsRule(String origin) {
+        return new CorsConfiguration.CorsRule(
+            List.of(origin),
+            CONSOLE_ALLOWED_METHODS,
+            List.of("*"),
+            3600,
+            CONSOLE_EXPOSE_HEADERS,
+            "console-cors");
     }
 
     private Mono<ServerResponse> preflightResponse(String bucketName,

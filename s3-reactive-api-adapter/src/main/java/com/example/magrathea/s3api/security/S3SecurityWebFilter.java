@@ -83,7 +83,8 @@ public final class S3SecurityWebFilter implements WebFilter, Ordered {
         return declaredPayloadHash != null
             && !declaredPayloadHash.isBlank()
             && !"UNSIGNED-PAYLOAD".equals(declaredPayloadHash)
-            && !"STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash);
+            && !"STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash)
+            && !S3AwsSignedChunkedBodyDecoder.isSupportedStreamingMode(declaredPayloadHash);
     }
 
     private static ServerWebExchange securedExchange(ServerWebExchange exchange, String principal) {

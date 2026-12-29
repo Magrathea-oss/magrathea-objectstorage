@@ -1,6 +1,7 @@
-@magrathea @g10 @webdav @security @s3-api @storage-engine
+@business-need @requirement @magrathea @g10 @webdav @security @s3-api @storage-engine
 Feature: Magrathea Object Storage G10 WebDAV, Protected Basic, and Bounded Reactive SPNEGO
 
+  @REQ-G10-001 @functional-requirement @non-functional-requirement @implemented-and-validated
   Scenario: Real curl WebDAV client and SigV4 S3 client share data, metadata, policies, locking, and bounded SPNEGO
     Given a live storage-engine Object Storage server with SigV4 security, WebDAV, Protected Basic, and bounded reactive SPNEGO enabled
     When a real curl WebDAV client attempts plaintext Basic authentication without TLS

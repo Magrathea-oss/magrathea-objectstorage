@@ -63,7 +63,7 @@ Ability: Reproducible EP-6 resource-bound validation
     in evidence, and MUST NOT claim S3 versioning, Object Lock enforcement, normal physical
     convergence, production sizing, or fair comparison with a server that reclaims overwritten data.
 
-    @partial @REQ-PERF-039 @non-functional-requirement @performance-characterization @test-isolation @garbage-collection @bounded-memory @component-spec-required
+    @implemented-and-validated @REQ-PERF-039 @non-functional-requirement @performance-characterization @test-isolation @garbage-collection @bounded-memory @component-spec-required
     Scenario: Production contains no request-fed retirement worker or compatibility switch
       Given the production storage-engine repository, calendar, and configuration sources
       When the maintainer inspects foreground and maintenance execution ownership

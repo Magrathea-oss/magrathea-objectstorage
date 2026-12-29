@@ -18,7 +18,7 @@ Business Need: Reversible storage-policy transformations preserve S3 object byte
   (transform-compress-ec-v1 / TRANSFORM_COMPRESS_EC) are implemented and
   remote-validated GREEN on both S3 runners (WebTestClient and AWS CLI) against the single-node
   storage-engine backend on authorized host paperboy@192.168.5.157 (evidence
-  EV-REQ-TRANSFORM-001-S5-001.md and EV-REQ-TRANSFORM-001-S6-001.md), so REQ-TRANSFORM-001 is @partial: 7 of 8 examples (NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT, CRYPT+EC, COMPRESS+EC) are validated and the remaining 1 subset (PARANOID_MODE) is @not-implemented.
+  EV-REQ-TRANSFORM-001-S5-001.md and EV-REQ-TRANSFORM-001-S6-001.md), and PARANOID_MODE plus transform-none-v1 are validated across WebTestClient and AWS CLI, so REQ-TRANSFORM-001 and REQ-TRANSFORM-002 are @implemented-and-validated (all 8 examples validated).
   The `TRANSFORM_*`
   storage-class values below are validation-catalog selectors rather than promised public names;
   `PARANOID_MODE` is the reserved product profile name. No combination in this feature may be
@@ -40,7 +40,7 @@ Business Need: Reversible storage-policy transformations preserve S3 object byte
     committed inverse order: EC reassembly or reconstruction, then authenticated decryption, then
     decompression. A missing step is skipped without changing the order of the remaining steps.
 
-    # Status: @partial. The COMPRESS subset (transform-compress-v1 / TRANSFORM_COMPRESS), the CRYPT
+    # Status: @implemented-and-validated. The COMPRESS subset (transform-compress-v1 / TRANSFORM_COMPRESS), the CRYPT
     # subset (transform-crypt-v1 / TRANSFORM_CRYPT), the ERASURE_CODING subset (transform-ec-4-2-v1
     # / EC_4_2), the COMPRESS+CRYPT subset (transform-compress-crypt-v1 / TRANSFORM_COMPRESS_CRYPT),
     # the CRYPT+EC subset (transform-crypt-ec-v1 / TRANSFORM_CRYPT_EC), and the COMPRESS+EC subset
@@ -54,10 +54,10 @@ Business Need: Reversible storage-policy transformations preserve S3 object byte
     # COMPRESS+CRYPT: encrypted-compressed artifact, exact 4194304-byte round trip;
     # CRYPT+EC: EC shards of authenticated ciphertext, exact 4194304-byte round trip;
     # COMPRESS+EC: EC shards of the compressed framed GZIP representation, exact 4194304-byte round trip).
-    # 7 of 8 examples are validated: NONE (PLAIN), COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT,
-    # CRYPT+EC, and COMPRESS+EC; the remaining 1 is @not-implemented:
-    # PARANOID_MODE (not @implemented-and-validated because 1 of 8 is unimplemented).
-    @REQ-TRANSFORM-001 @functional-requirement @non-functional-requirement @integrity @restart-safety @compression @encryption @erasure-coding @webclient-required @awscli-required @filesystem-inspection-required @partial
+    # All 8 of 8 examples are validated: NONE (PLAIN), COMPRESS, CRYPT, ERASURE_CODING,
+    # COMPRESS+CRYPT, CRYPT+EC, COMPRESS+EC, and PARANOID_MODE (COMPRESS,CRYPT,ERASURE_CODING)
+    # across both WebTestClient and AWS CLI runners.
+    @REQ-TRANSFORM-001 @functional-requirement @non-functional-requirement @integrity @restart-safety @compression @encryption @erasure-coding @webclient-required @awscli-required @filesystem-inspection-required @implemented-and-validated
     Scenario Outline: Signed PutObject and GetObject preserve bytes for one transform combination
       Given validation mode "<validation_mode>" is selected for requirement "REQ-TRANSFORM-001"
       And versioned validation policy "<policy_profile>" enables forward chain "<forward_chain>" and inverse chain "<inverse_chain>"
@@ -103,7 +103,7 @@ Business Need: Reversible storage-policy transformations preserve S3 object byte
     manifest. PARANOID_MODE is the reserved all-enabled profile name. Adding deduplication later
     creates a new profile version and does not reinterpret objects written before dedup was present.
 
-    @REQ-TRANSFORM-002 @functional-requirement @non-functional-requirement @restart-safety @compatibility @manifest @policy-versioning @webclient-required @awscli-required @not-implemented
+    @REQ-TRANSFORM-002 @functional-requirement @non-functional-requirement @restart-safety @compatibility @manifest @policy-versioning @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: Restart reads an old PARANOID_MODE object from its committed transform plan
       Given validation mode "<validation_mode>" is selected for requirement "REQ-TRANSFORM-002"
       And PARANOID_MODE policy version 1 enables "COMPRESS,CRYPT,ERASURE_CODING"

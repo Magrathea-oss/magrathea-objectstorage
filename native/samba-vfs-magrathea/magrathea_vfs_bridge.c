@@ -1,8 +1,18 @@
+#define _POSIX_C_SOURCE 200809L
 #include "magrathea_vfs_bridge.h"
 
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 /* ── Self-contained FIPS 180-4 SHA-256 + RFC 2104 HMAC-SHA256 ── */
 
@@ -184,7 +194,7 @@ static void hex_encode(const uint8_t *in, size_t len, char *out) {
     out[len * 2] = '\0';
 }
 
-/* ── Client Struct & Operations ── */
+/* ── Client Struct & Built-in POSIX TCP MVFS1 Wire Transport ── */
 
 struct magrathea_vfs_client {
     char host[128];
@@ -195,9 +205,264 @@ struct magrathea_vfs_client {
     uint32_t timeout_ms;
     size_t max_chunk_bytes;
     bool cancelled;
+    int sock_fd;
     magrathea_vfs_transport_fn transport_fn;
     void *transport_ctx;
 };
+
+static void close_client_socket(magrathea_vfs_client_t *client) {
+    if (client && client->sock_fd >= 0) {
+        close(client->sock_fd);
+        client->sock_fd = -1;
+    }
+}
+
+static int ensure_connected(magrathea_vfs_client_t *client) {
+    if (client->sock_fd >= 0) {
+        return client->sock_fd;
+    }
+    if (client->port == 0) {
+        return -1;
+    }
+    struct addrinfo hints;
+    struct addrinfo *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    char port_str[16];
+    snprintf(port_str, sizeof(port_str), "%u", (unsigned)client->port);
+    if (getaddrinfo(client->host, port_str, &hints, &res) != 0 || !res) {
+        return -1;
+    }
+    int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (fd < 0) {
+        freeaddrinfo(res);
+        return -1;
+    }
+    struct timeval tv;
+    tv.tv_sec = (time_t)(client->timeout_ms / 1000U);
+    tv.tv_usec = (suseconds_t)((client->timeout_ms % 1000U) * 1000U);
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+
+    if (connect(fd, res->ai_addr, res->ai_addrlen) != 0) {
+        close(fd);
+        freeaddrinfo(res);
+        return -1;
+    }
+    freeaddrinfo(res);
+    client->sock_fd = fd;
+    return fd;
+}
+
+static bool write_all(int fd, const uint8_t *buf, size_t len) {
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(fd, buf + sent, len - sent, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        if (n == 0) {
+            return false;
+        }
+        sent += (size_t)n;
+    }
+    return true;
+}
+
+static bool read_all(int fd, uint8_t *buf, size_t len) {
+    size_t got = 0;
+    while (got < len) {
+        ssize_t n = recv(fd, buf + got, len - got, 0);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        if (n == 0) {
+            return false;
+        }
+        got += (size_t)n;
+    }
+    return true;
+}
+
+static bool write_u8(int fd, uint8_t v) {
+    return write_all(fd, &v, 1);
+}
+
+static bool write_u16_be(int fd, uint16_t v) {
+    uint8_t b[2] = { (uint8_t)(v >> 8), (uint8_t)(v & 0xffU) };
+    return write_all(fd, b, 2);
+}
+
+static bool write_u32_be(int fd, uint32_t v) {
+    uint8_t b[4] = {
+        (uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)(v & 0xffU)
+    };
+    return write_all(fd, b, 4);
+}
+
+static bool write_i64_be(int fd, int64_t val) {
+    uint64_t v = (uint64_t)val;
+    uint8_t b[8] = {
+        (uint8_t)(v >> 56), (uint8_t)(v >> 48), (uint8_t)(v >> 40), (uint8_t)(v >> 32),
+        (uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8),  (uint8_t)(v & 0xffU)
+    };
+    return write_all(fd, b, 8);
+}
+
+static bool write_str(int fd, const char *s) {
+    size_t len = s ? strlen(s) : 0;
+    if (len > 65535U) {
+        return false;
+    }
+    if (!write_u16_be(fd, (uint16_t)len)) {
+        return false;
+    }
+    return len == 0 || write_all(fd, (const uint8_t *)s, len);
+}
+
+static bool read_u32_be(int fd, uint32_t *out) {
+    uint8_t b[4];
+    if (!read_all(fd, b, 4)) {
+        return false;
+    }
+    *out = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16)
+         | ((uint32_t)b[2] << 8)  | (uint32_t)b[3];
+    return true;
+}
+
+static bool read_i64_be(int fd, int64_t *out) {
+    uint8_t b[8];
+    if (!read_all(fd, b, 8)) {
+        return false;
+    }
+    uint64_t v = ((uint64_t)b[0] << 56) | ((uint64_t)b[1] << 48)
+               | ((uint64_t)b[2] << 40) | ((uint64_t)b[3] << 32)
+               | ((uint64_t)b[4] << 24) | ((uint64_t)b[5] << 16)
+               | ((uint64_t)b[6] << 8)  | (uint64_t)b[7];
+    *out = (int64_t)v;
+    return true;
+}
+
+typedef struct {
+    int32_t status;
+    bool exists;
+    bool is_dir;
+    int64_t size_bytes;
+    int64_t mtime_epoch_sec;
+    char str_out[256];
+    uint8_t *payload;
+    size_t payload_len;
+} wire_response_t;
+
+static magrathea_vfs_status_t tcp_rpc_call(
+    magrathea_vfs_client_t *client,
+    const char *op,
+    const magrathea_vfs_delegation_t *del,
+    const char *key,
+    const char *str2,
+    const char *str3,
+    int64_t arg1,
+    int64_t arg2,
+    uint8_t flags,
+    const uint8_t *payload,
+    size_t payload_len,
+    wire_response_t *resp_out) {
+    memset(resp_out, 0, sizeof(*resp_out));
+
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        int fd = ensure_connected(client);
+        if (fd < 0) {
+            return MAGRATHEA_VFS_ERR_IO;
+        }
+        bool ok = write_all(fd, (const uint8_t *)"MVFS1", 5)
+            && write_str(fd, op)
+            && write_str(fd, del->gateway_principal_id)
+            && write_str(fd, del->gateway_credential)
+            && write_str(fd, del->delegated_subject_id)
+            && write_str(fd, del->delegation_proof_hmac_hex)
+            && write_i64_be(fd, del->issued_at_epoch_sec)
+            && write_i64_be(fd, del->expires_at_epoch_sec)
+            && write_str(fd, del->nonce)
+            && write_str(fd, client->bucket)
+            && write_str(fd, key ? key : "")
+            && write_str(fd, str2 ? str2 : "")
+            && write_str(fd, str3 ? str3 : "")
+            && write_i64_be(fd, arg1)
+            && write_i64_be(fd, arg2)
+            && write_u8(fd, flags)
+            && write_u32_be(fd, (uint32_t)payload_len)
+            && (payload_len == 0 || write_all(fd, payload, payload_len));
+        if (!ok) {
+            close_client_socket(client);
+            continue;
+        }
+
+        uint8_t magic[5];
+        uint32_t raw_status = 0;
+        uint8_t ex_dir[2];
+        uint8_t str_len_b[2];
+        uint32_t body_len = 0;
+        if (!read_all(fd, magic, 5) || memcmp(magic, "MVFS1", 5) != 0
+            || !read_u32_be(fd, &raw_status)
+            || !read_all(fd, ex_dir, 2)
+            || !read_i64_be(fd, &resp_out->size_bytes)
+            || !read_i64_be(fd, &resp_out->mtime_epoch_sec)
+            || !read_all(fd, str_len_b, 2)) {
+            close_client_socket(client);
+            continue;
+        }
+        resp_out->status = (int32_t)raw_status;
+        resp_out->exists = ex_dir[0] != 0;
+        resp_out->is_dir = ex_dir[1] != 0;
+        uint16_t slen = (uint16_t)(((uint16_t)str_len_b[0] << 8) | str_len_b[1]);
+        if (slen > 0) {
+            uint8_t *sbuf = (uint8_t *)malloc(slen + 1U);
+            if (!sbuf || !read_all(fd, sbuf, slen)) {
+                free(sbuf);
+                close_client_socket(client);
+                return MAGRATHEA_VFS_ERR_IO;
+            }
+            sbuf[slen] = '\0';
+            snprintf(resp_out->str_out, sizeof(resp_out->str_out), "%s", (const char *)sbuf);
+            free(sbuf);
+        }
+        if (!read_u32_be(fd, &body_len) || body_len > 16U * 1024U * 1024U) {
+            close_client_socket(client);
+            return MAGRATHEA_VFS_ERR_IO;
+        }
+        if (body_len > 0) {
+            resp_out->payload = (uint8_t *)malloc(body_len);
+            if (!resp_out->payload || !read_all(fd, resp_out->payload, body_len)) {
+                free(resp_out->payload);
+                resp_out->payload = NULL;
+                close_client_socket(client);
+                return MAGRATHEA_VFS_ERR_IO;
+            }
+            resp_out->payload_len = body_len;
+        }
+        return (magrathea_vfs_status_t)resp_out->status;
+    }
+    return MAGRATHEA_VFS_ERR_IO;
+}
+
+static void free_wire_response(wire_response_t *r) {
+    if (r && r->payload) {
+        free(r->payload);
+        r->payload = NULL;
+        r->payload_len = 0;
+    }
+}
+
+/* ── Normalization & Delegation Proofs ── */
 
 magrathea_vfs_status_t magrathea_vfs_normalize_key(
     const char *share_path,
@@ -366,10 +631,11 @@ magrathea_vfs_client_t *magrathea_vfs_client_create(const magrathea_vfs_config_t
              "%s", config->gateway_principal_id);
     snprintf(client->gateway_credential, sizeof(client->gateway_credential),
              "%s", config->gateway_credential);
-    client->timeout_ms = config->timeout_ms > 0 ? config->timeout_ms : 5000U;
+    client->timeout_ms = config->timeout_ms > 0 ? config->timeout_ms : 10000U;
     client->max_chunk_bytes = (config->max_chunk_bytes > 0 && config->max_chunk_bytes <= MAGRATHEA_VFS_MAX_CHUNK_BYTES)
         ? config->max_chunk_bytes
         : MAGRATHEA_VFS_MAX_CHUNK_BYTES;
+    client->sock_fd = -1;
     return client;
 }
 
@@ -377,6 +643,7 @@ void magrathea_vfs_client_destroy(magrathea_vfs_client_t *client) {
     if (!client) {
         return;
     }
+    close_client_socket(client);
     memset(client->gateway_credential, 0, sizeof(client->gateway_credential));
     free(client);
 }
@@ -384,6 +651,7 @@ void magrathea_vfs_client_destroy(magrathea_vfs_client_t *client) {
 void magrathea_vfs_client_cancel(magrathea_vfs_client_t *client) {
     if (client) {
         client->cancelled = true;
+        close_client_socket(client);
     }
 }
 
@@ -411,7 +679,7 @@ static magrathea_vfs_status_t check_ready(
     if (client->cancelled) {
         return MAGRATHEA_VFS_ERR_CANCELLED;
     }
-    if (!client->transport_fn) {
+    if (!client->transport_fn && client->port == 0) {
         return MAGRATHEA_VFS_ERR_IO;
     }
     if (delegation->delegation_proof_hmac_hex[0] == '\0'
@@ -420,6 +688,8 @@ static magrathea_vfs_status_t check_ready(
     }
     return MAGRATHEA_VFS_OK;
 }
+
+/* ── Core S3-Counterpart Operations ── */
 
 magrathea_vfs_status_t magrathea_vfs_stat(
     magrathea_vfs_client_t *client,
@@ -435,9 +705,81 @@ magrathea_vfs_status_t magrathea_vfs_stat(
     if (st != MAGRATHEA_VFS_OK) {
         return st;
     }
-    return client->transport_fn(
-        client->transport_ctx, "Stat", delegation, client->bucket, key, NULL,
-        0, NULL, 0, NULL, NULL, stat_out, NULL, 0);
+    if (client->transport_fn) {
+        return client->transport_fn(
+            client->transport_ctx, "Stat", delegation, client->bucket, key, NULL,
+            0, NULL, 0, NULL, NULL, stat_out, NULL, 0);
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "Stat", delegation, key, NULL, NULL, 0, 0, 0, NULL, 0, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        memset(stat_out, 0, sizeof(*stat_out));
+        stat_out->exists = resp.exists;
+        stat_out->is_directory = resp.is_dir;
+        stat_out->size_bytes = resp.size_bytes;
+        stat_out->mtime_epoch_sec = resp.mtime_epoch_sec;
+        snprintf(stat_out->etag, sizeof(stat_out->etag), "%.127s", resp.str_out);
+    }
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_mkdir(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK) {
+        return st;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK) {
+        return st;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "MakeDir", delegation, key, NULL, NULL, 0, 0, 0, NULL, 0, &resp);
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_listdir(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *dir_path,
+    int32_t max_entries,
+    const char *continuation_token,
+    char *entries_buf_out,
+    size_t *entries_len_io,
+    char *next_token_out,
+    size_t next_token_size) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !entries_buf_out || !entries_len_io || *entries_len_io < 2) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(dir_path ? dir_path : "/", key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK) {
+        return st;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "ListDir", delegation, key, continuation_token, NULL,
+                      max_entries > 0 ? max_entries : 1000, 0, 0, NULL, 0, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        size_t copy_len = resp.payload_len < (*entries_len_io - 1U)
+            ? resp.payload_len
+            : (*entries_len_io - 1U);
+        if (copy_len > 0 && resp.payload) {
+            memcpy(entries_buf_out, resp.payload, copy_len);
+        }
+        entries_buf_out[copy_len] = '\0';
+        *entries_len_io = copy_len;
+        if (next_token_out && next_token_size > 0) {
+            snprintf(next_token_out, next_token_size, "%s", resp.str_out);
+        }
+    }
+    free_wire_response(&resp);
+    return st;
 }
 
 magrathea_vfs_status_t magrathea_vfs_pread(
@@ -459,9 +801,23 @@ magrathea_vfs_status_t magrathea_vfs_pread(
     if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
         return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
     }
-    return client->transport_fn(
-        client->transport_ctx, "ReadRange", delegation, client->bucket, key, NULL,
-        offset, NULL, 0, buf, len_io, NULL, NULL, 0);
+    if (client->transport_fn) {
+        return client->transport_fn(
+            client->transport_ctx, "ReadRange", delegation, client->bucket, key, NULL,
+            offset, NULL, 0, buf, len_io, NULL, NULL, 0);
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "ReadRange", delegation, key, NULL, NULL,
+                      offset, (int64_t)(*len_io), 0, NULL, 0, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        size_t take = resp.payload_len <= *len_io ? resp.payload_len : *len_io;
+        if (take > 0 && resp.payload) {
+            memcpy(buf, resp.payload, take);
+        }
+        *len_io = take;
+    }
+    free_wire_response(&resp);
+    return st;
 }
 
 magrathea_vfs_status_t magrathea_vfs_pwrite(
@@ -483,13 +839,45 @@ magrathea_vfs_status_t magrathea_vfs_pwrite(
     if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
         return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
     }
-    char token_buf[128] = {0};
-    if (lock_token) {
-        snprintf(token_buf, sizeof(token_buf), "%s", lock_token);
+    if (client->transport_fn) {
+        char token_buf[128] = {0};
+        if (lock_token) {
+            snprintf(token_buf, sizeof(token_buf), "%s", lock_token);
+        }
+        return client->transport_fn(
+            client->transport_ctx, "WriteObject", delegation, client->bucket, key, NULL,
+            0, buf, len, NULL, NULL, NULL, token_buf, sizeof(token_buf));
     }
-    return client->transport_fn(
-        client->transport_ctx, "WriteObject", delegation, client->bucket, key, NULL,
-        0, buf, len, NULL, NULL, NULL, token_buf, sizeof(token_buf));
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "WriteObject", delegation, key, "STANDARD", lock_token,
+                      0, 0, 0, buf, len, &resp);
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_pwrite_exclusive(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const uint8_t *buf,
+    size_t len) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || (len > 0 && !buf)) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    if (len > client->max_chunk_bytes) {
+        return MAGRATHEA_VFS_ERR_LIMIT_EXCEEDED;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "WriteExclusive", delegation, key, "STANDARD", NULL,
+                      0, 0, 0x02U, buf, len, &resp);
+    free_wire_response(&resp);
+    return st;
 }
 
 magrathea_vfs_status_t magrathea_vfs_rename(
@@ -512,13 +900,21 @@ magrathea_vfs_status_t magrathea_vfs_rename(
     if (st != MAGRATHEA_VFS_OK || dst_key[0] == '\0') {
         return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
     }
-    char token_buf[128] = {0};
-    if (lock_token) {
-        snprintf(token_buf, sizeof(token_buf), "%s", lock_token);
+    if (client->transport_fn) {
+        char token_buf[128] = {0};
+        if (lock_token) {
+            snprintf(token_buf, sizeof(token_buf), "%s", lock_token);
+        }
+        return client->transport_fn(
+            client->transport_ctx, "RenameObject", delegation, client->bucket, src_key, dst_key,
+            0, NULL, 0, NULL, NULL, NULL, token_buf, sizeof(token_buf));
     }
-    return client->transport_fn(
-        client->transport_ctx, "RenameObject", delegation, client->bucket, src_key, dst_key,
-        0, NULL, 0, NULL, NULL, NULL, token_buf, sizeof(token_buf));
+    wire_response_t resp;
+    /* POSIX / Time Machine renameat overwrites target atomically (flags bit 0 = 1) */
+    st = tcp_rpc_call(client, "RenameObject", delegation, src_key, dst_key, lock_token,
+                      0, 0, 0x01U, NULL, 0, &resp);
+    free_wire_response(&resp);
+    return st;
 }
 
 magrathea_vfs_status_t magrathea_vfs_unlink(
@@ -535,13 +931,20 @@ magrathea_vfs_status_t magrathea_vfs_unlink(
     if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
         return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
     }
-    char token_buf[128] = {0};
-    if (lock_token) {
-        snprintf(token_buf, sizeof(token_buf), "%s", lock_token);
+    if (client->transport_fn) {
+        char token_buf[128] = {0};
+        if (lock_token) {
+            snprintf(token_buf, sizeof(token_buf), "%s", lock_token);
+        }
+        return client->transport_fn(
+            client->transport_ctx, "DeleteObject", delegation, client->bucket, key, NULL,
+            0, NULL, 0, NULL, NULL, NULL, token_buf, sizeof(token_buf));
     }
-    return client->transport_fn(
-        client->transport_ctx, "DeleteObject", delegation, client->bucket, key, NULL,
-        0, NULL, 0, NULL, NULL, NULL, token_buf, sizeof(token_buf));
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "DeleteObject", delegation, key, NULL, lock_token,
+                      0, 0, 0, NULL, 0, &resp);
+    free_wire_response(&resp);
+    return st;
 }
 
 magrathea_vfs_status_t magrathea_vfs_acquire_lock(
@@ -559,9 +962,19 @@ magrathea_vfs_status_t magrathea_vfs_acquire_lock(
     if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
         return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
     }
-    return client->transport_fn(
-        client->transport_ctx, "AcquireLock", delegation, client->bucket, key, NULL,
-        0, NULL, 0, NULL, NULL, NULL, lock_token_out, lock_token_size);
+    if (client->transport_fn) {
+        return client->transport_fn(
+            client->transport_ctx, "AcquireLock", delegation, client->bucket, key, NULL,
+            0, NULL, 0, NULL, NULL, NULL, lock_token_out, lock_token_size);
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "AcquireLock", delegation, key, NULL, NULL,
+                      120, 0, 0, NULL, 0, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        snprintf(lock_token_out, lock_token_size, "%s", resp.str_out);
+    }
+    free_wire_response(&resp);
+    return st;
 }
 
 magrathea_vfs_status_t magrathea_vfs_release_lock(
@@ -578,9 +991,226 @@ magrathea_vfs_status_t magrathea_vfs_release_lock(
     if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
         return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
     }
-    char token_buf[128];
-    snprintf(token_buf, sizeof(token_buf), "%s", lock_token);
-    return client->transport_fn(
-        client->transport_ctx, "ReleaseLock", delegation, client->bucket, key, NULL,
-        0, NULL, 0, NULL, NULL, NULL, token_buf, sizeof(token_buf));
+    if (client->transport_fn) {
+        char token_buf[128];
+        snprintf(token_buf, sizeof(token_buf), "%s", lock_token);
+        return client->transport_fn(
+            client->transport_ctx, "ReleaseLock", delegation, client->bucket, key, NULL,
+            0, NULL, 0, NULL, NULL, NULL, token_buf, sizeof(token_buf));
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "ReleaseLock", delegation, key, NULL, lock_token,
+                      0, 0, 0, NULL, 0, &resp);
+    free_wire_response(&resp);
+    return st;
+}
+
+/* ── Extended Attributes (S3 userMetadata) ── */
+
+magrathea_vfs_status_t magrathea_vfs_setxattr(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *attr_name,
+    const uint8_t *value,
+    size_t value_len,
+    const char *lock_token) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !attr_name || !*attr_name || (value_len > 0 && !value)) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "SetXattr", delegation, key, attr_name, lock_token,
+                      0, 0, 0, value, value_len, &resp);
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_getxattr(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *attr_name,
+    uint8_t *value_out,
+    size_t *value_len_io) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !attr_name || !*attr_name || !value_out || !value_len_io) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "GetXattr", delegation, key, attr_name, NULL,
+                      0, 0, 0, NULL, 0, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        if (resp.payload_len > *value_len_io) {
+            free_wire_response(&resp);
+            return MAGRATHEA_VFS_ERR_LIMIT_EXCEEDED;
+        }
+        if (resp.payload_len > 0 && resp.payload) {
+            memcpy(value_out, resp.payload, resp.payload_len);
+        }
+        *value_len_io = resp.payload_len;
+    }
+    free_wire_response(&resp);
+    return st;
+}
+
+/* ── S3 Multipart Upload Operations ── */
+
+magrathea_vfs_status_t magrathea_vfs_multipart_init(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *storage_class,
+    const char *lock_token,
+    char *upload_id_out,
+    size_t upload_id_size) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !upload_id_out || upload_id_size < 16) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "MultipartInit", delegation, key,
+                      storage_class ? storage_class : "PLAIN", lock_token,
+                      0, 0, 0, NULL, 0, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        snprintf(upload_id_out, upload_id_size, "%s", resp.str_out);
+    }
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_multipart_upload_part(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *upload_id,
+    int32_t part_number,
+    const uint8_t *part_buf,
+    size_t part_len,
+    char *part_etag_out,
+    size_t part_etag_size) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !upload_id || !*upload_id || part_number < 1
+        || (part_len > 0 && !part_buf) || !part_etag_out || part_etag_size < 8) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    if (part_len > client->max_chunk_bytes) {
+        return MAGRATHEA_VFS_ERR_LIMIT_EXCEEDED;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "MultipartUploadPart", delegation, key, upload_id, NULL,
+                      (int64_t)part_number, 0, 0, part_buf, part_len, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        snprintf(part_etag_out, part_etag_size, "%s", resp.str_out);
+    }
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_multipart_copy_part_range(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *upload_id,
+    int32_t part_number,
+    const char *source_share_path,
+    int64_t start_offset_inclusive,
+    int64_t end_offset_inclusive,
+    char *part_etag_out,
+    size_t part_etag_size) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !upload_id || !*upload_id || part_number < 1
+        || start_offset_inclusive < 0 || end_offset_inclusive < start_offset_inclusive
+        || !part_etag_out || part_etag_size < 8) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    char src_key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    st = magrathea_vfs_normalize_key(source_share_path ? source_share_path : share_path, src_key, sizeof(src_key));
+    if (st != MAGRATHEA_VFS_OK || src_key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    uint64_t packed_arg2 = (((uint64_t)(uint32_t)part_number) << 32)
+                         | ((uint64_t)end_offset_inclusive & 0xFFFFFFFFULL);
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "MultipartCopyPartRange", delegation, key, upload_id, src_key,
+                      start_offset_inclusive, (int64_t)packed_arg2, 0, NULL, 0, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        snprintf(part_etag_out, part_etag_size, "%s", resp.str_out);
+    }
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_multipart_complete(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *upload_id,
+    const char *parts_csv,
+    const char *lock_token,
+    char *final_etag_out,
+    size_t final_etag_size) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !upload_id || !*upload_id || !parts_csv) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "MultipartComplete", delegation, key, upload_id, lock_token,
+                      0, 0, 0, (const uint8_t *)parts_csv, strlen(parts_csv), &resp);
+    if (st == MAGRATHEA_VFS_OK && final_etag_out && final_etag_size > 0) {
+        snprintf(final_etag_out, final_etag_size, "%s", resp.str_out);
+    }
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_multipart_abort(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *upload_id) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !upload_id || !*upload_id) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "MultipartAbort", delegation, key, upload_id, NULL,
+                      0, 0, 0, NULL, 0, &resp);
+    free_wire_response(&resp);
+    return st;
 }

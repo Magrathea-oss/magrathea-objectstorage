@@ -19,11 +19,24 @@ public record BucketInventoryQuery(
     @JacksonXmlProperty(localName = "Schedule")
     InventorySchedule schedule,
     @JacksonXmlProperty(localName = "Enabled")
-    String enabled
+    String enabled,
+    @JacksonXmlProperty(localName = "IsEnabled")
+    String isEnabled
 ) {
     public record InventoryDestination(
         @JacksonXmlProperty(localName = "Format")
-        String format
+        String format,
+        @JacksonXmlProperty(localName = "S3BucketDestination")
+        S3BucketDestination s3BucketDestination
+    ) {}
+
+    public record S3BucketDestination(
+        @JacksonXmlProperty(localName = "Format")
+        String format,
+        @JacksonXmlProperty(localName = "Bucket")
+        String bucket,
+        @JacksonXmlProperty(localName = "Prefix")
+        String prefix
     ) {}
 
     public record InventorySchedule(
@@ -33,14 +46,18 @@ public record BucketInventoryQuery(
 
     public static BucketInventoryQuery from(Optional<BucketInventoryConfiguration> config) {
         var c = config.orElseThrow(() -> new IllegalArgumentException("No inventory configuration"));
-        var dest = c.format() != null
-            ? new InventoryDestination(c.format())
+        S3BucketDestination s3Dest = (c.destinationBucket() != null && !c.destinationBucket().isBlank())
+            ? new S3BucketDestination(c.format(), c.destinationBucket(), c.destinationPrefix())
+            : null;
+        var dest = (c.format() != null || s3Dest != null)
+            ? new InventoryDestination(c.format(), s3Dest)
             : null;
         var schedule = c.frequency() != null
             ? new InventorySchedule(c.frequency())
             : null;
+        String enabledVal = String.valueOf(c.enabled());
         return new BucketInventoryQuery(
-            c.inventoryId(), dest, schedule, String.valueOf(c.enabled())
+            c.inventoryId(), dest, schedule, enabledVal, enabledVal
         );
     }
 

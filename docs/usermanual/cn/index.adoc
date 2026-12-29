@@ -2,64 +2,152 @@
 :doctype: article
 :icons: font
 :sectlinks:
+:toc: left
+:toclevels: 3
+:imagesdir: ../images
 :source-highlighter: highlight.js
 
-== 前端概述
+== 1. 安装与快速入门 (Quickstart)
 
-Magrathea ObjectStore 包含一个基于 Vue.js 的管理前端，运行在 8081 端口。
+Magrathea ObjectStore 是一款自托管存储服务器：您既可以在浏览器中直观地管理文件，也可以将同一存储空间直接挂载为 macOS、Windows 和 Linux 的网络驱动器，并执行自动备份。
 
-=== 访问前端
+=== 环境要求与端口说明
 
-在浏览器中打开：
+在局域网（家庭实验室、工作室或办公室）运行仅需 **Docker**（或 **Java 21**）：
 
-* `http://localhost:8081/` — 默认
-* `http://<host>:8081/` — 从局域网的其他机器
+* **端口 `8081` — Web 控制台：** 提供 **User Workspace**（日常文件与存储桶管理）和 **Administration**（访问密钥、容量配额与系统状态）。
+* **端口 `8080` — 数据访问（S3 与 WebDAV）：** 供浏览器工作区、WebDAV 挂载及备份工具自动调用。
+* **端口 `445` — SMB 网络共享（可选）：** 使用 Docker Compose 启动包含 Samba VFS 网关的完整栈时启用。
 
-前端由管理服务器（独立的嵌入式 Netty，端口 8081）提供，独立于端口 8080 上的 S3 API。
+=== 方式 A — 单命令快速启动 (Docker)
 
-=== 页面
+[source,sh]
+----
+docker run -d --name magrathea-storage \
+  -p 8080:8080 -p 8081:8081 \
+  -e SPRING_PROFILES_ACTIVE=storage-engine,developer \
+  -e WEBDAV_API_ENABLED=true \
+  -e MAGRATHEA_ROOT_ACCESS_KEY=admin \
+  -e MAGRATHEA_ROOT_SECRET_KEY=change-me-local \
+  -v ./magrathea-data:/app/data/storage-engine \
+  ghcr.io/magrathea-oss/magrathea-objectstorage:latest
+----
 
-[%header]
-|===
-| 页面 | URL | 描述
-| 仪表盘 | `/` | 玻璃拟态设计概览
-| 存储桶 | `/buckets` | S3 存储桶管理
-| 存储策略 | `/storage-policies` | 存储策略配置（管理 API）
-| 文档 | `/docs` | 本用户手册
-|===
+=== 方式 B — 启用 SMB 网络文件夹的完整堆栈
 
-=== 语言支持
+若需在 Windows 资源管理器、macOS 访达或 Time Machine 中通过原生 **SMB (`:445`)** 挂载存储桶：
 
-前端通过 vue-i18n 支持 5 种语言：
+[source,sh]
+----
+docker compose up -d
+----
 
-* English (en)
-* Italiano (it)
-* Español (es)
-* Deutsch (de)
-* 中文 (cn)
+=== 首次登录浏览器
 
-可以通过右上角的语言选择器切换语言。
+打开 `http://localhost:8081`（或局域网内的 `http://<服务器IP>:8081`），在右上角选择**语言**（*简体中文*、*Italiano*、*English*、*Español*、*Deutsch*）与**外观主题**（*System*、*Light* 或高对比度 *Dark* 深色主题）。
 
-=== 主题
+---
 
-界面采用玻璃拟态设计：
+== 2. Storage Console 控制台总览
 
-* 磨砂玻璃背景 (`backdrop-filter: blur`)
-* 渐变覆盖层
-* 平滑过渡
-* 深色主题与强调色
+访问端口 `:8081` 将直接进入统一的 **Storage Console** (`/workspace`)，通过**常驻左侧边栏**一键直达存储池总览、存储桶保护配置、文件管理器目录树、用户账号、设备挂载助手以及 **Node Diagnostics** (`/admin`)：
 
-=== 管理 API
+* **Overview、Buckets & File Manager (`/workspace`)：** 实时查看磁盘健康与剩余容量，创建带 `MiB/GiB/TiB` 容量配额、SSE-S3 AES-256 加密、防勒索 WORM Object Lock 与 Lifecycle 自动清理规则的存储桶，拖拽上传整个文件夹并查看进度，在线预览格式化 CSV 表格/Markdown/图片/PDF，服务端重命名或移动文件，以及生成带二维码的分享链接。
+* **Users & Access Keys (`/workspace?section=users`)：** 创建真实用户账号（同一套 `用户名 + 密码` 同时适用于 Web 控制台登录、WebDAV 网络驱动器与 SMB 共享文件夹），并可为 CLI/备份工具发放 `AKIA…` 服务密钥。
+* **Node Diagnostics 与离线手册 (`/admin` · `/admin/docs`)：** 查看底层就绪探针、磁盘目录、数据巡检报告、本地加密密钥轮换及本章节树离线用户手册。
 
-管理 API 采用 REST 风格并支持 HATEOAS，在端口 8081 上可用：
+登录会话在当前浏览器标签页内刷新（`F5`）时保持在线，关闭标签页或点击 **Sign out** 即自动清除，绝不写入 `localStorage` 或 Cookie。
 
-* `GET /admin/health` — 健康检查
-* `GET /admin/storage-policies` — 列出所有存储策略
-* `GET /admin/storage-policies/{id}` — 获取单个策略
-* `POST /admin/storage-policies` — 创建策略
-* `PUT /admin/storage-policies/{id}` — 更新策略
-* `DELETE /admin/storage-policies/{id}` — 删除策略
+.深色主题下的 Storage Console 总览：左侧常驻导航、NVMe 存储池容量条、多协议状态与存储桶配额条
+image::01-console-overview.png[浏览器访问 http://127.0.0.1:8081/workspace 展示左侧导航栏、Storage Pool 容量条、协议徽标与存储空间汇总表]
 
-所有响应均包含用于 HATEOAS 导航的 `_links`。
+---
 
-NOTE: TODO: capture screenshot of Admin UI Dashboard, Buckets, and Storage Policies pages from a running build into `../images/`.
+== 3. 管理存储空间（Bucket）、目录与文件
+
+=== 创建带配额、加密、WORM 与生命周期保护的存储桶
+
+在左侧边栏打开 **Buckets & Protection**，输入小写名称（如 `team-files`），选择存储策略并以 `MiB`、`GiB` 或 `TiB` 设定空间配额，按需开启 **Versioning**、**SSE-S3 AES-256 Encryption**、**WORM Object Lock**（保留天数）与 **Lifecycle** 自动清理，点击 **+ Create Storage Space**。
+
+.创建配置了 GiB 容量配额、SSE-S3 加密、WORM Object Lock 与 Lifecycle 规则的存储空间
+image::02-workspace-buckets.png[浏览器访问 http://127.0.0.1:8081/workspace?section=buckets 展示 Create Storage Space 向导及带配额进度条的存储桶卡片]
+
+=== 文件管理器：文件夹上传、重命名、CSV 表格预览与 Legal Hold
+
+在左侧目录树点击任意存储桶即可拖拽上传多文件或整套子文件夹（自动识别 MIME 类型并显示进度），支持即时搜索与排序、**List / Grid** 视图切换、多选批量下载/删除、服务端重命名与移动、在线渲染 CSV 数据表/Markdown/图片/PDF、切换单文件 **WORM Legal Hold** 以及保存自定义标签。
+
+.team-files 文件管理器：人性化文件类型与时间、在线渲染 CSV 表格、WORM Legal Hold 与标签
+image::03-workspace-files-preview.png[浏览器访问 http://127.0.0.1:8081/workspace/buckets/team-files 展示文件列表及在检查器中直接渲染的 budget-2026.csv 表格]
+
+---
+
+== 4. 外部二维码分享与历史版本恢复
+
+=== 生成免账号临时分享链接与离线二维码 (Share Link)
+
+点击文件右侧的 **Share Link**，选择允许的操作（**Download / Preview** 免登录下载，或 **Direct Upload / Drop** 并以 `MiB/GiB` 设置上传大小上限），设定有效期（`15 minutes`、`1 hour`、`24 hours` 或 `7 days`），即可复制链接或直接用手机扫描**本地离线生成的 SVG 二维码**。
+
+.生成有效期 24 小时的临时签名分享链接与离线可扫描二维码
+image::04-workspace-share-link.png[浏览器展示设置为 24 小时的 Share Link & QR Code 面板及离线 SVG 二维码]
+
+=== 一键回退旧版本或找回已删文件
+
+* **回退旧版本：** 点击文件行的 **Versions** 打开版本时间线，可下载任意历史副本或点击 **Rewind to this version** 立即将该历史版本恢复为当前版本。
+* **找回已删文件：** 勾选工具栏的 **Show deleted objects (Time-Travel)**，找到带有 `Delete Marker` 标记的文件并点击 **Restore object (Remove Delete Marker)** 即可立刻恢复。
+
+.文件历史版本时间线与一键回退（Rewind）按钮
+image::05-workspace-version-rewind.png[浏览器展示 Version timeline & Rewind 表格及 Rewind to this version 按钮]
+
+---
+
+== 5. 连接电脑、手机与自动备份
+
+在任意存储桶上点击 **Connect device**，即可获取无需同步复制、直接挂载为系统网络文件夹的连接指令：
+
+* **macOS 访达 (`Cmd + K`) 与 Windows 资源管理器：** 支持 **SMB** (`smb://<服务器IP>/<存储桶>`) 或 **WebDAV** (`http://<服务器IP>:8080/webdav/<存储桶>/`)。
+* **Linux：** 通过桌面文件管理器或 `mount -t cifs` 挂载。
+* **macOS Time Machine 与命令行工具 (`AWS CLI`、`rclone`)：** 在对应标签页中直接复制预填命令。
+
+.Connect Device 助手提供适用于 macOS、Windows 与 Linux 的挂载地址
+image::06-workspace-connect-device.png[浏览器展示 Connect devices 面板中的 SMB3 / Finder / Explorer 标签页]
+
+---
+
+== 6. 管理员指南：用户账号、访问密钥、配额与维护
+
+=== 管理人类用户账号（Web、WebDAV 与 SMB 通用）与服务密钥
+
+在左侧边栏的 **Users & Access Keys** 中，既可创建**人类用户账号**（同一 `用户名 + 密码` 同时支持 Web Console 登录、WebDAV 挂载与 SMB 共享访问），按存储桶授予 **Read Only**、**Read & Write** 或 **Owner / Admin** 权限，也可在服务密钥页签为备份与命令行工具签发 `AKIA…` 密钥。
+
+.管理人类用户账号（Web UI、WebDAV 与 SMB）及 S3 服务访问密钥
+image::07-admin-access-keys.png[浏览器访问 http://127.0.0.1:8081/workspace?section=users 展示创建用户账号表单与活动用户列表]
+
+=== 配置存储桶容量配额、SSE-S3 加密、WORM 与自动生命周期
+
+在 **Buckets & Protection** 中点击任意存储桶（如 `macbook-backup`）的 **Configure**，即可按 `MiB`、`GiB` 或 `TiB`（含 `10 GiB`、`50 GiB`、`250 GiB`、`1 TiB` 快捷按钮）设置空间上限，并调整 **SSE-S3 AES-256** 默认加密、**WORM Object Lock** 保留天数与 **Lifecycle** 历史版本清理策略。
+
+.为 macbook-backup 配置 50 GiB 容量配额、SSE-S3 加密、30 天 WORM 锁定与 Lifecycle 自动清理
+image::08-admin-bucket-quota.png[浏览器访问 http://127.0.0.1:8081/workspace?section=buckets 展示 macbook-backup 的 Configure Bucket 配置面板]
+
+=== 检查磁盘状态与自动维护任务
+
+在 **Data hygiene** (`/admin/data-hygiene`)、**Observability** 与 **Storage devices** 页面中，可只读查看磁盘健康度以及后台自动执行的完整性校验与空间回收状态。
+
+.Data Hygiene 页面汇总自动完整性检查与空间清理状态
+image::09-admin-data-hygiene.png[浏览器访问 http://127.0.0.1:8081/admin/data-hygiene 展示 scrub、garbage-collection 与 recovery 状态卡片]
+
+---
+
+== 7. 附篇：日常实用场景速查
+
+=== 场景 A — 搭建跨 Mac、Windows 与浏览器的家庭/团队共享文件夹
+创建开启版本控制的 `team-files` 存储桶 *(第 3 章)*，为成员发放仅限该存储桶的 **Read & Write** 密钥 *(第 6 章)*，并通过 **Connect device** 在访达或资源管理器中挂载 *(第 5 章)*。
+
+=== 场景 B — 为 Mac 配置带空间上限的 Time Machine 自动备份
+创建 `macbook-backup` 存储桶 *(第 3 章)*，在 **Bucket capacity** 设置配额并创建仅限该存储桶的专用密钥 *(第 6 章)*，最后按 **macOS Time Machine** 标签页完成绑定 *(第 5 章)*。
+
+=== 场景 C — 向外部客户发送大文件或收集对方上传的文件
+通过 **Share Link** 生成 24 小时免登录下载链接，或选择 **Direct Upload / Drop** 并设定大小上限生成收集链接 *(第 4 章)*。
+
+=== 场景 D — 快速撤销误改内容或恢复误删文件
+点击 **Versions → Rewind to this version** 一键回到旧版本，或勾选 **Show deleted objects** 点击 **Restore object** 恢复已删文件 *(第 4 章)*。

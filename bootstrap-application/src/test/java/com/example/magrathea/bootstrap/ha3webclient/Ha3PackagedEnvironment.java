@@ -42,7 +42,9 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
     private final String secretKey;
     private final String imageTag;
     private final int s3Port;
-    private final Map<String, Integer> adminPorts;
+    private Map<String, Integer> adminPorts;
+    private String resolvedContainerCli;
+    private boolean directPodmanHostMode;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient adminClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3)).build();
@@ -71,9 +73,33 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
     Path caCertificate() { return root.resolve("deploy/ha3/runtime/pki/ca/ca.crt"); }
     String accessKey() { return accessKey; }
     String secretKey() { return secretKey; }
+    boolean isDirectPodmanHostMode() { return directPodmanHostMode; }
+
+    synchronized String containerCli() {
+        if (resolvedContainerCli != null) {
+            return resolvedContainerCli;
+        }
+        if (runIgnoringFailure(List.of("docker", "version")).exitCode() == 0) {
+            resolvedContainerCli = "docker";
+        } else if (runIgnoringFailure(List.of("podman", "--version")).exitCode() == 0) {
+            resolvedContainerCli = "podman";
+        } else {
+            resolvedContainerCli = "docker";
+        }
+        return resolvedContainerCli;
+    }
+
+    private boolean hasComposeProvider(String cli) {
+        return runIgnoringFailure(List.of(cli, "compose", "version")).exitCode() == 0;
+    }
+
+    String containerNameForService(String service) {
+        return composeProjectName + "-" + service + "-1";
+    }
 
     void startClean() throws Exception {
-        requireCommand("docker", "version");
+        String cli = containerCli();
+        requireCommand(cli, "--version");
         if (!Files.isRegularFile(caCertificate())) {
             runChecked(List.of("bash", "deploy/ha3/generate-runtime-secrets.sh"));
         }
@@ -98,13 +124,26 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
             throw new IllegalArgumentException("invalid disposable HA3 soak run id");
         }
         composeFile = root.relativize(selected).toString();
+        if (composeFile.endsWith("docker-compose.host-validation.yml")
+                && System.getenv("MAGRATHEA_ADMIN_PORT_A") == null) {
+            adminPorts = Map.of(
+                    "magrathea-a", 19101,
+                    "magrathea-b", 19102,
+                    "magrathea-c", 19103);
+        }
         composeProjectName = "magrathea-ha3-soak-" + runId;
         volumeNamePrefix = profile.volumeNamePrefix() + "-" + runId;
         if (volumeNamePrefix.length() > 63) {
             throw new IllegalArgumentException("disposable Compose volume prefix is too long");
         }
-        requireCommand("docker", "version");
-        runChecked(compose("config", "--quiet"));
+        String cli = containerCli();
+        requireCommand(cli, "--version");
+        directPodmanHostMode = "podman".equals(cli)
+                && !hasComposeProvider(cli)
+                && composeFile.endsWith("docker-compose.host-validation.yml");
+        if (!directPodmanHostMode) {
+            runChecked(compose("config", "--quiet"));
+        }
         if (!profile.limitsAbsent()) {
             throw new IllegalStateException("the selected host-validation Compose file has no declared "
                     + "resource overrides for the requested bounded profile");
@@ -117,13 +156,17 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
         if (!Files.isRegularFile(caCertificate())) {
             runChecked(List.of("bash", "deploy/ha3/generate-runtime-secrets.sh"));
         }
-        runIgnoringFailure(compose("down", "--volumes", "--remove-orphans"));
+        tearDownDeployment();
         try {
-            runChecked(compose("up", "--detach"));
+            if (directPodmanHostMode) {
+                startDirectPodmanHostValidation();
+            } else {
+                runChecked(compose("up", "--detach"));
+            }
             started = true;
             waitAllConverged();
         } catch (Exception failure) {
-            runIgnoringFailure(compose("down", "--volumes", "--remove-orphans"));
+            tearDownDeployment();
             started = false;
             throw failure;
         }
@@ -146,14 +189,22 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
     }
 
     void stop(String service) throws Exception {
+        if (directPodmanHostMode) {
+            runChecked(List.of(containerCli(), "stop", "-t", "45", containerNameForService(service)));
+            return;
+        }
         runChecked(compose("stop", "--timeout", "45", service));
     }
 
     void start(String service) throws Exception {
+        if (directPodmanHostMode) {
+            runChecked(List.of(containerCli(), "start", containerNameForService(service)));
+            return;
+        }
         CommandResult result = runChecked(compose("ps", "-aq", service));
         String container = result.output().trim();
         if (container.isEmpty()) throw new IllegalStateException("missing container for " + service);
-        runChecked(List.of("docker", "start", container));
+        runChecked(List.of(containerCli(), "start", container));
     }
 
     void restartAll() throws Exception {
@@ -229,8 +280,11 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
 
     String serviceForRequest(String marker) throws Exception {
         Thread.sleep(500);
-        String logs = runChecked(compose("logs", "--no-color", "--no-log-prefix",
-                "s3-load-balancer")).output();
+        String logs = directPodmanHostMode
+                ? runChecked(List.of(containerCli(), "logs",
+                        containerNameForService("s3-load-balancer"))).output()
+                : runChecked(compose("logs", "--no-color", "--no-log-prefix",
+                        "s3-load-balancer")).output();
         String selected = null;
         for (String line : logs.split("\\R")) {
             if (line.contains(marker)) selected = line;
@@ -280,10 +334,24 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
             Path evidence = root.resolve("target/ep10/production-ha/evidence/webtestclient")
                     .resolve(scenarioSlug);
             Files.createDirectories(evidence);
-            Files.writeString(evidence.resolve("compose-ps.txt"),
-                    runIgnoringFailure(compose("ps", "-a")).output());
-            Files.writeString(evidence.resolve("compose.log"),
-                    runIgnoringFailure(compose("logs", "--no-color")).output());
+            if (directPodmanHostMode) {
+                Files.writeString(evidence.resolve("compose-ps.txt"),
+                        runIgnoringFailure(List.of(containerCli(), "ps", "-a",
+                                "--filter", "name=" + composeProjectName)).output());
+                StringBuilder combinedLogs = new StringBuilder();
+                for (String svc : List.of("magrathea-a", "magrathea-b", "magrathea-c", "s3-load-balancer")) {
+                    combinedLogs.append("=== ").append(svc).append(" ===\n")
+                            .append(runIgnoringFailure(List.of(containerCli(), "logs",
+                                    containerNameForService(svc))).output())
+                            .append("\n");
+                }
+                Files.writeString(evidence.resolve("compose.log"), combinedLogs.toString());
+            } else {
+                Files.writeString(evidence.resolve("compose-ps.txt"),
+                        runIgnoringFailure(compose("ps", "-a")).output());
+                Files.writeString(evidence.resolve("compose.log"),
+                        runIgnoringFailure(compose("logs", "--no-color")).output());
+            }
             for (String service : adminPorts.keySet()) {
                 JsonNode cluster = clusterStatus(service);
                 if (cluster != null) Files.writeString(evidence.resolve(service + "-cluster.json"),
@@ -296,8 +364,187 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
 
     @Override public void close() {
         if (!started) return;
-        runIgnoringFailure(compose("down", "--volumes", "--remove-orphans"));
+        tearDownDeployment();
         started = false;
+    }
+
+    private void tearDownDeployment() {
+        if (directPodmanHostMode) {
+            String cli = containerCli();
+            for (String svc : List.of("s3-load-balancer", "magrathea-a", "magrathea-b",
+                    "magrathea-c", "ha3-secrets-init")) {
+                runIgnoringFailure(List.of(cli, "rm", "-f", containerNameForService(svc)));
+            }
+            for (String volSuffix : List.of("secrets", "node-a", "node-b", "node-c")) {
+                runIgnoringFailure(List.of(cli, "volume", "rm", "-f",
+                        volumeNamePrefix + "-" + volSuffix));
+            }
+            return;
+        }
+        runIgnoringFailure(compose("down", "--volumes", "--remove-orphans"));
+    }
+
+    private void startDirectPodmanHostValidation() throws Exception {
+        String cli = containerCli();
+        String secretsVol = volumeNamePrefix + "-secrets";
+        String nodeAVol = volumeNamePrefix + "-node-a";
+        String nodeBVol = volumeNamePrefix + "-node-b";
+        String nodeCVol = volumeNamePrefix + "-node-c";
+        for (String vol : List.of(secretsVol, nodeAVol, nodeBVol, nodeCVol)) {
+            runChecked(List.of(cli, "volume", "create", vol));
+        }
+        String initScript = "test -s /input/pki/ca/ca.crt && "
+                + "test -s /input/security/s3-master.key && "
+                + "rm -rf /output/pki /output/security && "
+                + "mkdir -p /output/pki/ca /output/pki/nodes /output/pki/load-balancer /output/security && "
+                + "cp /input/pki/ca/ca.crt /output/pki/ca/ca.crt && "
+                + "cp -R /input/pki/nodes/. /output/pki/nodes/ && "
+                + "cp -R /input/pki/load-balancer/. /output/pki/load-balancer/ && "
+                + "cp /input/security/s3-master.key /output/security/s3-master.key && "
+                + "chown -R 10001:10001 /output && "
+                + "find /output -type d -exec chmod 700 {} + && "
+                + "find /output -type f -name '*.key' -exec chmod 600 {} + && "
+                + "find /output -type f -name '*.crt' -exec chmod 644 {} + && "
+                + "chmod 755 /output /output/pki /output/pki/load-balancer /output/pki/ca && "
+                + "chmod 644 /output/pki/load-balancer/tls.key && "
+                + "for r in /node-a /node-b /node-c; do mkdir -p \"$r\" && chown 10001:10001 \"$r\" && chmod 700 \"$r\"; done";
+        runChecked(List.of(
+                cli, "run", "--rm", "--network", "none", "--user", "0:0",
+                "-v", root.resolve("deploy/ha3/runtime") + ":/input:ro",
+                "-v", secretsVol + ":/output",
+                "-v", nodeAVol + ":/node-a",
+                "-v", nodeBVol + ":/node-b",
+                "-v", nodeCVol + ":/node-c",
+                "alpine:3.21", "/bin/sh", "-ec", initScript));
+
+        String image = environment("MAGRATHEA_IMAGE", "magrathea/objectstorage") + ":" + imageTag;
+        startDirectPodmanNode(cli, image, "magrathea-a", "A", 19001, 19101, nodeAVol, secretsVol);
+        startDirectPodmanNode(cli, image, "magrathea-b", "B", 19002, 19102, nodeBVol, secretsVol);
+        startDirectPodmanNode(cli, image, "magrathea-c", "C", 19003, 19103, nodeCVol, secretsVol);
+
+        for (int adminPort : List.of(19101, 19102, 19103)) {
+            waitAdminHealth(adminPort);
+        }
+
+        // Write a rootless-safe nginx config copy that puts temp/pid under /tmp instead of /var/cache/nginx
+        String baseNginx = Files.readString(root.resolve("deploy/ha3/nginx-host-validation.conf"),
+                StandardCharsets.UTF_8);
+        String rootlessNginx = "pid /tmp/nginx.pid;\n" + baseNginx.replace(
+                "http {",
+                "http {\n    client_body_temp_path /tmp/client_temp;\n"
+                        + "    proxy_temp_path /tmp/proxy_temp;\n"
+                        + "    fastcgi_temp_path /tmp/fastcgi_temp;\n"
+                        + "    uwsgi_temp_path /tmp/uwsgi_temp;\n"
+                        + "    scgi_temp_path /tmp/scgi_temp;");
+        Path runtimeNginxConf = root.resolve("target/ep10/production-ha/nginx-host-validation-" + composeProjectName + ".conf");
+        Files.createDirectories(runtimeNginxConf.getParent());
+        Files.writeString(runtimeNginxConf, rootlessNginx, StandardCharsets.UTF_8);
+
+        runChecked(List.of(
+                cli, "run", "-d",
+                "--name", containerNameForService("s3-load-balancer"),
+                "--network", "host",
+                "--pids-limit", "0",
+                "--security-opt", "no-new-privileges:true",
+                "--tmpfs", "/tmp:rw,nosuid,size=64m,mode=1777",
+                "-v", runtimeNginxConf + ":/etc/nginx/nginx.conf:ro",
+                "-v", secretsVol + ":/run/magrathea:ro",
+                "nginx:1.27-alpine"));
+    }
+
+    private void startDirectPodmanNode(
+            String cli, String image, String service, String nodeLetter,
+            int serverPort, int adminPort, String dataVol, String secretsVol) throws Exception {
+        List<String> cmd = new ArrayList<>(List.of(
+                cli, "run", "-d",
+                "--name", containerNameForService(service),
+                "--network", "host",
+                "--read-only",
+                "--tmpfs", "/tmp:rw,exec,nosuid,size=256m,mode=1777",
+                "--pids-limit", "0",
+                "--security-opt", "no-new-privileges:true",
+                "--cap-drop", "ALL",
+                "--stop-timeout", "45",
+                "-v", dataVol + ":/app/data/node",
+                "-v", secretsVol + ":/run/magrathea:ro",
+                "-e", "SPRING_PROFILES_ACTIVE=storage-engine,cluster",
+                "-e", "MAGRATHEA_OBJECT_STORE_BACKEND=storage-engine",
+                "-e", "S3_API_ENABLED=true",
+                "-e", "ADMIN_API_ENABLED=true",
+                "-e", "SERVER_SHUTDOWN=graceful",
+                "-e", "SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=30s",
+                "-e", "SERVER_PORT=" + serverPort,
+                "-e", "ADMIN_SERVER_PORT=" + adminPort,
+                "-e", "MAGRATHEA_CLUSTER_NODE_ID=" + nodeLetter,
+                "-e", "STORAGE_ENGINE_FILESYSTEM_ROOT=/app/data/node/storage-engine",
+                "-e", "STORAGE_ENGINE_POLICIES_DIR=/app/config/storage-policies",
+                "-e", "STORAGE_ENGINE_DEVICES_DIR=/app/config/storage-devices",
+                "-e", "STORAGE_ENGINE_DISKSETS_DIR=/app/config/disk-sets",
+                "-e", "MAGRATHEA_CLUSTER_TOPOLOGY_EPOCH=fixed-ha3-v1",
+                "-e", "MAGRATHEA_CLUSTER_POLICY_EPOCH=replica-n3-w2-v1",
+                "-e", "MAGRATHEA_CLUSTER_ROOTS_IDENTITY=/app/data/node/identity",
+                "-e", "MAGRATHEA_CLUSTER_ROOTS_RATIS=/app/data/node/ratis",
+                "-e", "MAGRATHEA_CLUSTER_ROOTS_OBJECTS=/app/data/node/objects",
+                "-e", "MAGRATHEA_CLUSTER_ROOTS_TEMPORARY=/app/data/node/temporary",
+                "-e", "MAGRATHEA_CLUSTER_ROOTS_RUNTIME=/app/data/node/runtime",
+                "-e", "MAGRATHEA_CLUSTER_TLS_CONTROL_TRUST_CERTIFICATE=/run/magrathea/pki/ca/ca.crt",
+                "-e", "MAGRATHEA_CLUSTER_TLS_DATA_TRUST_CERTIFICATE=/run/magrathea/pki/ca/ca.crt",
+                "-e", "MAGRATHEA_CLUSTER_TLS_CONTROL_CERTIFICATE=/run/magrathea/pki/nodes/" + nodeLetter + "/control.crt",
+                "-e", "MAGRATHEA_CLUSTER_TLS_CONTROL_PRIVATE_KEY=/run/magrathea/pki/nodes/" + nodeLetter + "/control.key",
+                "-e", "MAGRATHEA_CLUSTER_TLS_DATA_CERTIFICATE=/run/magrathea/pki/nodes/" + nodeLetter + "/data.crt",
+                "-e", "MAGRATHEA_CLUSTER_TLS_DATA_PRIVATE_KEY=/run/magrathea/pki/nodes/" + nodeLetter + "/data.key",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_0_NAME=A",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_0_ID=11111111-1111-4111-8111-111111111111",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_0_CONTROL_ADDRESS=127.0.0.1:18001",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_0_DATA_ADDRESS=127.0.0.1:18441",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_0_FAILURE_DOMAIN=failure-domain-a",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_1_NAME=B",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_1_ID=22222222-2222-4222-8222-222222222222",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_1_CONTROL_ADDRESS=127.0.0.1:18002",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_1_DATA_ADDRESS=127.0.0.1:18442",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_1_FAILURE_DOMAIN=failure-domain-b",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_2_NAME=C",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_2_ID=33333333-3333-4333-8333-333333333333",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_2_CONTROL_ADDRESS=127.0.0.1:18003",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_2_DATA_ADDRESS=127.0.0.1:18443",
+                "-e", "MAGRATHEA_CLUSTER_PEERS_2_FAILURE_DOMAIN=failure-domain-c",
+                "-e", "STORAGE_HEALTH_CRON=*/5 * * * * *",
+                "-e", "STORAGE_HEALTH_JITTER=0s",
+                "-e", "MAGRATHEA_CLUSTER_ANTI_ENTROPY_PAGE_SIZE=64",
+                "-e", "S3_SECURITY_ENABLED=true",
+                "-e", "S3_SECURITY_REGION=us-east-1",
+                "-e", "S3_SECURITY_CREDENTIALS_0_ACCESS_KEY=" + accessKey,
+                "-e", "S3_SECURITY_CREDENTIALS_0_SECRET_KEY=" + secretKey,
+                "-e", "S3_SECURITY_CREDENTIALS_0_PRINCIPAL=ha3-operator",
+                "-e", "S3_SECURITY_ALLOW_RULES_0_PRINCIPAL=ha3-operator",
+                "-e", "S3_SECURITY_ALLOW_RULES_0_ACTION=*",
+                "-e", "S3_SECURITY_ALLOW_RULES_0_BUCKET=*",
+                "-e", "S3_SECURITY_ALLOW_RULES_0_KEY_PREFIX=",
+                "-e", "S3_SECURITY_KEY_FILE=/run/magrathea/security/s3-master.key",
+                "-e", "S3_SECURITY_AUDIT_FILE=/app/data/node/runtime/s3-security-audit.jsonl",
+                "-e", "ADMIN_SECURITY_ENABLED=false",
+                image));
+        runChecked(cmd);
+    }
+
+    private void waitAdminHealth(int adminPort) throws Exception {
+        long deadline = System.nanoTime() + Duration.ofMinutes(2).toNanos();
+        while (System.nanoTime() < deadline) {
+            try {
+                HttpRequest req = HttpRequest.newBuilder(
+                                URI.create("http://127.0.0.1:" + adminPort + "/admin/health"))
+                        .timeout(Duration.ofSeconds(3)).GET().build();
+                HttpResponse<String> resp = adminClient.send(req,
+                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() == 200) {
+                    return;
+                }
+            } catch (IOException ignored) {
+                // still booting
+            }
+            Thread.sleep(1000);
+        }
+        throw new IllegalStateException("Node admin health did not become HTTP 200 on port " + adminPort);
     }
 
     private void waitConverged(String service, String expectedNode) throws Exception {
@@ -339,7 +586,7 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
     }
 
     private List<String> compose(String... arguments) {
-        List<String> command = new ArrayList<>(List.of("docker", "compose", "-p",
+        List<String> command = new ArrayList<>(List.of(containerCli(), "compose", "-p",
                 composeProjectName, "-f", composeFile));
         command.addAll(Arrays.asList(arguments));
         return command;

@@ -25,14 +25,6 @@
             <artifactId>object-store-reactive-application</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.example</groupId>
-            <artifactId>s3-reactive-api-adapter</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.example</groupId>
-            <artifactId>webdav-reactive-api-adapter</artifactId>
-        </dependency>
-        <dependency>
             <groupId>works.magrathea.security</groupId>
             <artifactId>magrathea-security-identity</artifactId>
         </dependency>

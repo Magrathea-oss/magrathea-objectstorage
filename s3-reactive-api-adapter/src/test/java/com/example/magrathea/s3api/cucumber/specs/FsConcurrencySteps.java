@@ -1,10 +1,13 @@
 package com.example.magrathea.s3api.cucumber.specs;
 
+import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveBucketRepository;
+import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveS3ObjectRepository;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -31,6 +34,12 @@ public class FsConcurrencySteps {
 
     @Autowired
     private WebTestClient webTestClient;
+
+    @Autowired
+    private ObjectProvider<StorageEngineReactiveBucketRepository> bucketRepository;
+
+    @Autowired
+    private ObjectProvider<StorageEngineReactiveS3ObjectRepository> objectRepository;
 
     // Volatile state per scenario
     private String currentBucket;
@@ -157,11 +166,8 @@ public class FsConcurrencySteps {
 
     @When("the application is restarted")
     public void applicationRestarted() {
-        // Restart simulation: the MetadataDurabilityRestartTest covers this at the
-        // infrastructure level. At the Cucumber level, this scenario is a placeholder
-        // that documents the requirement; the real restart validation is done by
-        // StorageEngineRestartSafetyTest and MetadataDurabilityRestartTest.
-        // The GET step below reads from the durable filesystem, which proves restart safety.
+        bucketRepository.ifAvailable(StorageEngineReactiveBucketRepository::reloadFromDisk);
+        objectRepository.ifAvailable(StorageEngineReactiveS3ObjectRepository::reloadFromDisk);
     }
 
     // ── Then ──

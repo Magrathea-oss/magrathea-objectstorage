@@ -30,7 +30,7 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
 
   Rule: Bucket and object ACL round-trip without error
 
-    @REQ-SINGLENODE-ACL-001 @functional-requirement @placeholder @awscli-required
+    @REQ-SINGLENODE-ACL-001 @functional-requirement @implemented-and-validated @awscli-required
     Scenario: Bucket ACL can be set and retrieved via AWS CLI
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-acl-bucket" exists
@@ -39,7 +39,7 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
       When bucket ACL is requested via AWS CLI for "awscli-acl-bucket"
       Then the AWS CLI exit code is 0
 
-    @REQ-SINGLENODE-ACL-001 @functional-requirement @webclient-required
+    @REQ-SINGLENODE-ACL-001 @functional-requirement @implemented-and-validated @webclient-required
     Scenario: Bucket ACL can be updated and read
       Given bucket "test-bucket" exists
       When bucket ACL "public-read" is applied to "test-bucket"
@@ -48,7 +48,7 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
       Then the response status is 200
       And the metadata response contains "READ"
 
-    @REQ-SINGLENODE-ACL-002 @functional-requirement @placeholder @awscli-required
+    @REQ-SINGLENODE-ACL-002 @functional-requirement @implemented-and-validated @awscli-required
     Scenario: Object ACL can be set and retrieved via AWS CLI
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-obj-acl-bucket" exists
@@ -58,7 +58,7 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
       When object ACL is requested via AWS CLI for "awscli-acl-object.txt"
       Then the AWS CLI exit code is 0
 
-    @REQ-SINGLENODE-ACL-002 @functional-requirement @webclient-required
+    @REQ-SINGLENODE-ACL-002 @functional-requirement @implemented-and-validated @webclient-required
     Scenario: Object ACL can be updated and read
       Given bucket "test-bucket" exists
       And object "hello.txt" exists
@@ -92,7 +92,7 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
 
   Rule: Bucket tagging round-trips one exact value and deletion clears the tag set
 
-    @REQ-SINGLENODE-TAGGING-001 @functional-requirement @partial @awscli-required
+    @REQ-SINGLENODE-TAGGING-001 @functional-requirement @implemented-and-validated @awscli-required
     Scenario: PutBucketTagging, GetBucketTagging, and DeleteBucketTagging preserve the declared one-tag outcome through AWS CLI
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-tag-bucket" exists
@@ -110,7 +110,7 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
       Then the AWS CLI exit code is non-zero
       And the S3 error code is "NoSuchTagSet"
 
-    @REQ-SINGLENODE-TAGGING-001 @functional-requirement @partial @webclient-required
+    @REQ-SINGLENODE-TAGGING-001 @functional-requirement @implemented-and-validated @webclient-required
     Scenario: PutBucketTagging, GetBucketTagging, and DeleteBucketTagging preserve the declared one-tag outcome through WebTestClient
       Given bucket "test-bucket" exists
       When bucket tags are requested for "test-bucket"

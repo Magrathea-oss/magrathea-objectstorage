@@ -47,8 +47,14 @@ public record NotificationConfigurationCommand(
         String queue,
         @JacksonXmlElementWrapper(localName = "Event", useWrapping = false)
         @JacksonXmlProperty(localName = "Event")
-        List<String> events
-    ) {}
+        List<String> events,
+        @JacksonXmlProperty(localName = "Filter")
+        NotificationFilter filter
+    ) {
+        public List<String> extractedFilterRules() {
+            return extractRules(filter);
+        }
+    }
 
     public record TopicConfiguration(
         @JacksonXmlProperty(localName = "Id")
@@ -57,8 +63,14 @@ public record NotificationConfigurationCommand(
         String topic,
         @JacksonXmlElementWrapper(localName = "Event", useWrapping = false)
         @JacksonXmlProperty(localName = "Event")
-        List<String> events
-    ) {}
+        List<String> events,
+        @JacksonXmlProperty(localName = "Filter")
+        NotificationFilter filter
+    ) {
+        public List<String> extractedFilterRules() {
+            return extractRules(filter);
+        }
+    }
 
     public record CloudFunctionConfiguration(
         @JacksonXmlProperty(localName = "Id")
@@ -67,6 +79,40 @@ public record NotificationConfigurationCommand(
         String cloudFunction,
         @JacksonXmlElementWrapper(localName = "Event", useWrapping = false)
         @JacksonXmlProperty(localName = "Event")
-        List<String> events
+        List<String> events,
+        @JacksonXmlProperty(localName = "Filter")
+        NotificationFilter filter
+    ) {
+        public List<String> extractedFilterRules() {
+            return extractRules(filter);
+        }
+    }
+
+    public record NotificationFilter(
+        @JacksonXmlProperty(localName = "S3Key")
+        S3KeyFilter s3Key
     ) {}
+
+    public record S3KeyFilter(
+        @JacksonXmlElementWrapper(localName = "FilterRule", useWrapping = false)
+        @JacksonXmlProperty(localName = "FilterRule")
+        List<KeyFilterRule> filterRules
+    ) {}
+
+    public record KeyFilterRule(
+        @JacksonXmlProperty(localName = "Name")
+        String name,
+        @JacksonXmlProperty(localName = "Value")
+        String value
+    ) {}
+
+    private static List<String> extractRules(NotificationFilter filter) {
+        if (filter == null || filter.s3Key() == null || filter.s3Key().filterRules() == null) {
+            return List.of();
+        }
+        return filter.s3Key().filterRules().stream()
+            .filter(r -> r != null && r.name() != null && r.value() != null)
+            .map(r -> r.name().trim() + ":" + r.value())
+            .toList();
+    }
 }

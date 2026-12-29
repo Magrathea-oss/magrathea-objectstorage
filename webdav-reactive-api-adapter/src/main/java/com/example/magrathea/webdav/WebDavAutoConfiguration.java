@@ -2,14 +2,13 @@ package com.example.magrathea.webdav;
 
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
-import com.example.magrathea.s3api.security.ObjectStoreApplicationAuthorizer;
-import com.example.magrathea.s3api.security.S3CredentialStore;
-import com.example.magrathea.s3api.security.S3SecurityAuthorizer;
-import com.example.magrathea.s3api.security.S3SecurityProperties;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -17,7 +16,6 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
-import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
@@ -30,46 +28,21 @@ import org.springframework.web.reactive.function.server.RequestPredicates;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import reactor.core.publisher.Mono;
+import works.magrathea.contracts.ServiceAuthority;
+import works.magrathea.security.identity.AuthorizationDecision;
+import works.magrathea.security.ports.AuthorizationDecisionPort;
+import works.magrathea.security.ports.LocalCredentialStorePort;
+import works.magrathea.security.ports.PasswordVerificationPort;
 
 /**
- * Spring Boot auto-configuration wiring the reactive WebDAV adapter and shared advisory
- * lock registry onto the single {@link ObjectStoreApplicationAuthorizer} and reactive
- * S3 application services (G10, ADR 0123).
+ * Spring Boot auto-configuration wiring the pure peer WebDAV inbound adapter onto
+ * untouched {@code object-store-reactive-application} services and {@code magrathea-security}
+ * ports, with zero compile or runtime dependency on {@code s3-reactive-api-adapter}.
  */
 @AutoConfiguration
 @EnableConfigurationProperties(WebDavProperties.class)
 public class WebDavAutoConfiguration {
-
-    @Bean
-    @ConditionalOnMissingBean(WebDavLockRegistry.class)
-    public WebDavLockRegistry webDavLockRegistry(WebDavProperties properties) {
-        return new WebDavLockRegistry(
-                properties.getMaxLocks(),
-                Duration.ofSeconds(properties.getDefaultLockTtlSeconds()),
-                Duration.ofSeconds(properties.getMaxLockTtlSeconds()),
-                Clock.systemUTC());
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(ObjectStoreApplicationAuthorizer.class)
-    public ObjectStoreApplicationAuthorizer objectStoreApplicationAuthorizer(
-            ObjectProvider<S3SecurityAuthorizer> s3AuthorizerProvider,
-            ObjectProvider<S3SecurityProperties> s3PropertiesProvider,
-            WebDavProperties webDavProperties,
-            Environment environment) {
-        S3SecurityAuthorizer s3Authorizer = s3AuthorizerProvider.getIfAvailable(() -> {
-            S3SecurityProperties props = s3PropertiesProvider.getIfAvailable(S3SecurityProperties::new);
-            return new S3SecurityAuthorizer(props);
-        });
-        boolean developerEnabled = webDavProperties.isDeveloperProfileEnabled()
-                || environment.acceptsProfiles(Profiles.of("developer"));
-        return new ObjectStoreApplicationAuthorizer(
-                s3Authorizer,
-                works.magrathea.security.ports.TokenRevocationPort.noneRevoked(),
-                works.magrathea.security.ports.SecurityAuditPort.noOp(),
-                developerEnabled,
-                Clock.systemUTC());
-    }
 
     @Bean
     @ConditionalOnMissingBean(SpnegoTokenVerifier.class)
@@ -104,16 +77,16 @@ public class WebDavAutoConfiguration {
     @ConditionalOnProperty(prefix = "webdav.api", name = "enabled", havingValue = "true")
     public WebDavAuthenticationSupport webDavAuthenticationSupport(
             WebDavProperties properties,
-            ObjectProvider<S3CredentialStore> credentialStoreProvider,
-            ObjectProvider<S3SecurityProperties> s3PropertiesProvider,
+            ObjectProvider<LocalCredentialStorePort> credentialStores,
+            ObjectProvider<PasswordVerificationPort> passwordVerifiers,
+            Environment environment,
             BoundedSpnegoAuthenticator spnegoAuthenticator) {
-        S3CredentialStore credentialStore = credentialStoreProvider.getIfAvailable(() -> {
-            S3SecurityProperties s3Props = s3PropertiesProvider.getIfAvailable(S3SecurityProperties::new);
-            return new S3CredentialStore(s3Props);
-        });
+        boolean securityEnabled = environment.getProperty("s3.security.enabled", Boolean.class, false);
         return new WebDavAuthenticationSupport(
                 properties,
-                credentialStore,
+                credentialStores.getIfAvailable(),
+                passwordVerifiers.getIfAvailable(),
+                securityEnabled,
                 spnegoAuthenticator,
                 Clock.systemUTC());
     }
@@ -133,7 +106,9 @@ public class WebDavAutoConfiguration {
                 HttpMethod.OPTIONS,
                 HttpMethod.TRACE,
                 HttpMethod.valueOf("PROPFIND"),
+                HttpMethod.valueOf("PROPPATCH"),
                 HttpMethod.valueOf("MKCOL"),
+                HttpMethod.valueOf("COPY"),
                 HttpMethod.valueOf("MOVE"),
                 HttpMethod.valueOf("LOCK"),
                 HttpMethod.valueOf("UNLOCK")));
@@ -146,21 +121,28 @@ public class WebDavAutoConfiguration {
     public WebDavReactiveHandler webDavReactiveHandler(
             ReactiveBucketService bucketService,
             ReactiveObjectService objectService,
-            ObjectStoreApplicationAuthorizer authorizer,
+            @Qualifier("objectStoreAuthorizationDecisionPort")
+            ObjectProvider<AuthorizationDecisionPort<Map<String, String>, String>> authorizerPorts,
             WebDavAuthenticationSupport authSupport,
             WebDavPathMapper pathMapper,
-            WebDavLockRegistry lockRegistry) {
+            WebDavProperties properties) {
+        AuthorizationDecisionPort<Map<String, String>, String> authorizer =
+                authorizerPorts.getIfAvailable(() -> (identity, resource, action) -> Mono.just(
+                        AuthorizationDecision.allow(
+                                ServiceAuthority.OBJECT_STORAGE.canonicalServiceName(),
+                                "DEFAULT_ALLOW",
+                                Instant.now())));
         return new WebDavReactiveHandler(
                 bucketService,
                 objectService,
                 authorizer,
                 authSupport,
                 pathMapper,
-                lockRegistry);
+                properties);
     }
 
     @Bean(name = "webDavSecurityWebFilterChain")
-    @Order(10)
+    @Order(5)
     @ConditionalOnProperty(prefix = "webdav.api", name = "enabled", havingValue = "true")
     public SecurityWebFilterChain webDavSecurityWebFilterChain(
             ServerHttpSecurity http,
@@ -178,16 +160,16 @@ public class WebDavAutoConfiguration {
                 .build();
     }
 
-    @Bean(name = "webDavRoutes")
+    @Bean
     @Order(-10)
     @ConditionalOnProperty(prefix = "webdav.api", name = "enabled", havingValue = "true")
-    public RouterFunction<ServerResponse> webDavRoutes(
+    public RouterFunction<ServerResponse> webDavRouterFunction(
             WebDavProperties properties,
             WebDavReactiveHandler handler) {
         String base = properties.getBasePath();
-        RequestPredicate matchesBase = RequestPredicates.path(base)
+        RequestPredicate predicate = RequestPredicates.path(base)
                 .or(RequestPredicates.path(base + "/"))
                 .or(RequestPredicates.path(base + "/**"));
-        return RouterFunctions.route(matchesBase, handler::handle);
+        return RouterFunctions.route(predicate, handler::handle);
     }
 }

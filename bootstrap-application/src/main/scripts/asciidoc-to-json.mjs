@@ -50,7 +50,7 @@ for (const lang of LANGUAGES) {
 
   // Convert using the unified library
   const jsonTree = convert(adocContent, 'asciidoc', {
-    imageBasePath: '/docs/',
+    imageBasePath: '/docs/usermanual/images/',
     attributes: {
       'showtitle': true,
       'icons': 'font',

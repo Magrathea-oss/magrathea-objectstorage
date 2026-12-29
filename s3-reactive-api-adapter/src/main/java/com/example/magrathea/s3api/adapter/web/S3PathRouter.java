@@ -67,7 +67,24 @@ public class S3PathRouter {
     }
 
     public RouterFunction<ServerResponse> s3Routes() {
-        RouterFunction<ServerResponse> coreRoutes = RouterFunctions
+        RouterFunction<ServerResponse> coreRoutes = buildCoreRoutes();
+        if (websiteHandler == null) {
+            return coreRoutes;
+        }
+        RouterFunction<ServerResponse> websiteRoutes = RouterFunctions.route()
+            .route(S3WebsiteHandler.isVirtualHostedWebsiteRequest(), websiteHandler::handleVirtualHosted)
+            .GET("/_website/{bucket}", websiteHandler::handlePathHosted)
+            .HEAD("/_website/{bucket}", websiteHandler::handlePathHosted)
+            .GET("/_website/{bucket}/", websiteHandler::handlePathHosted)
+            .HEAD("/_website/{bucket}/", websiteHandler::handlePathHosted)
+            .GET("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
+            .HEAD("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
+            .build();
+        return websiteRoutes.and(coreRoutes);
+    }
+
+    private RouterFunction<ServerResponse> buildCoreRoutes() {
+        RouterFunctions.Builder builder = RouterFunctions
             .route()
             .route(S3CorsHandler::isPreflight, corsHandler::preflight)
             .GET("/", queryParam("directory-buckets", v -> true),
@@ -81,137 +98,15 @@ public class S3PathRouter {
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsXml))
             .GET("/", accept(APPLICATION_JSON),
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsJson))
-            .POST("/WriteGetObjectResponse", objectOperations::writeGetObjectResponse)
+            .POST("/WriteGetObjectResponse", objectOperations::writeGetObjectResponse);
 
-            .GET("/{bucket}", queryParam("acl",v -> true), bucketMetadata::getBucketAcl)
-            .GET("/{bucket}", queryParam("tagging", v -> true),
-                iam("s3:GetBucketTagging", BUCKET, bucketMetadata::getBucketTagging))
-            .GET("/{bucket}", queryParam("location", v -> true),
-                iam("s3:GetBucketLocation", BUCKET, bucketOperations::getBucketLocation))
-            .GET("/{bucket}", queryParam("versioning", v -> true),
-                iam("s3:GetBucketVersioning", BUCKET, bucketOperations::getBucketVersioning))
-            .GET("/{bucket}", queryParam("versions", v -> true),
-                iam("s3:ListBucketVersions", BUCKET, bucketOperations::listObjectVersions))
-            .GET("/{bucket}", queryParam("list-type","2"),
-                iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsV2Xml))
-            .GET("/{bucket}", queryParam("cors", v -> true),
-                iam("s3:GetBucketCORS", BUCKET, bucketConfig::getBucketCors))
-            .GET("/{bucket}", queryParam("lifecycle", v -> true), bucketConfig::getBucketLifecycle)
-            .GET("/{bucket}", queryParam("policyStatus", v -> true),
-                iam("s3:GetBucketPolicyStatus", BUCKET, bucketConfig::getBucketPolicyStatus))
-            .GET("/{bucket}", queryParam("policy", v -> true),
-                iam("s3:GetBucketPolicy", BUCKET, bucketConfig::getBucketPolicy))
-            .GET("/{bucket}", queryParam("encryption", v -> true), bucketConfig::getBucketEncryption)
-            .GET("/{bucket}", queryParam("logging", v -> true), bucketConfig::getBucketLogging)
-            .GET("/{bucket}", queryParam("website", v -> true), bucketConfig::getBucketWebsite)
-            .GET("/{bucket}", queryParam("notification", v -> true), bucketConfig::getBucketNotification)
-            .GET("/{bucket}", queryParam("replication", v -> true), bucketConfig::getBucketReplication)
-            .GET("/{bucket}", queryParam("requestPayment", v -> true), bucketConfig::getBucketRequestPayment)
-            .GET("/{bucket}", queryParam("ownershipControls", v -> true), bucketConfig::getBucketOwnershipControls)
-            .GET("/{bucket}", queryParam("publicAccessBlock", v -> true), bucketConfig::getPublicAccessBlock)
-            .GET("/{bucket}", queryParam("accelerate", v -> true), bucketConfig::getBucketAccelerate)
-            .GET("/{bucket}", queryParam("session", v -> true),
-                iam("s3:CreateSession", BUCKET, sessionHandler::createSession))
-            .GET("/{bucket}", queryParam("analytics", v -> true)
-                .and(queryParam("id", v -> true).or(queryParam("analyticsId", v -> true)))
-                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketAnalytics)
-            .GET("/{bucket}", queryParam("analytics", v -> true), bucketConfig::listBucketAnalyticsConfigurations)
-            .GET("/{bucket}", queryParam("inventory", v -> true)
-                .and(queryParam("id", v -> true).or(queryParam("inventoryId", v -> true)))
-                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketInventory)
-            .GET("/{bucket}", queryParam("inventory", v -> true), bucketConfig::listBucketInventoryConfigurations)
-            .GET("/{bucket}", queryParam("metrics", v -> true)
-                .and(queryParam("id", v -> true))
-                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketMetrics)
-            .GET("/{bucket}", queryParam("metrics", v -> true), bucketConfig::listBucketMetricsConfigurations)
-            .GET("/{bucket}", queryParam("intelligent-tiering", v -> true)
-                .and(queryParam("id", v -> true))
-                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketIntelligentTiering)
-            .GET("/{bucket}", queryParam("intelligent-tiering", v -> true), bucketConfig::listBucketIntelligentTieringConfigurations)
-            .GET("/{bucket}", queryParam("uploads", v -> true),
-                iam("s3:ListBucketMultipartUploads", BUCKET, multipartHandler::listMultipartUploads))
-            .GET("/{bucket}", queryParam("object-lock", v -> true), bucketConfig::getObjectLockConfiguration)
-            .PUT("/{bucket}", queryParam("object-lock", v -> true), bucketConfig::putObjectLockConfiguration)
-            .GET("/{bucket}", queryParam("abac", v -> true), bucketConfig::getBucketAbac)
-            .PUT("/{bucket}", queryParam("abac", v -> true), bucketConfig::putBucketAbac)
-            .GET("/{bucket}", queryParam("metadataConfiguration", v -> true).or(queryParam("metadata-config", v -> true)),
-                bucketConfig::getBucketMetadataConfiguration)
-            .POST("/{bucket}", queryParam("metadataConfiguration", v -> true), bucketConfig::putBucketMetadataConfiguration)
-            .PUT("/{bucket}", queryParam("metadataConfiguration", v -> true).or(queryParam("metadata-config", v -> true)),
-                bucketConfig::putBucketMetadataConfiguration)
-            .DELETE("/{bucket}", queryParam("metadataConfiguration", v -> true).or(queryParam("metadata-config", v -> true)),
-                bucketConfig::deleteBucketMetadataConfiguration)
-            .GET("/{bucket}", queryParam("metadataTable", v -> true).or(queryParam("metadata-table-config", v -> true)),
-                bucketConfig::getBucketMetadataTableConfiguration)
-            .POST("/{bucket}", queryParam("metadataTable", v -> true), bucketConfig::putBucketMetadataTableConfiguration)
-            .PUT("/{bucket}", queryParam("metadataTable", v -> true).or(queryParam("metadata-table-config", v -> true)),
-                bucketConfig::putBucketMetadataTableConfiguration)
-            .DELETE("/{bucket}", queryParam("metadataTable", v -> true).or(queryParam("metadata-table-config", v -> true)),
-                bucketConfig::deleteBucketMetadataTableConfiguration)
-            .GET("/{bucket}", queryParam("metadataInventoryTable", v -> true).or(queryParam("inventory-table-config", v -> true)),
-                bucketConfig::getBucketInventoryTableConfiguration)
-            .PUT("/{bucket}", queryParam("metadataInventoryTable", v -> true).or(queryParam("inventory-table-config", v -> true)),
-                bucketConfig::putBucketInventoryTableConfiguration)
-            .GET("/{bucket}", queryParam("metadataJournalTable", v -> true).or(queryParam("journal-table-config", v -> true)),
-                bucketConfig::getBucketJournalTableConfiguration)
-            .PUT("/{bucket}", queryParam("metadataJournalTable", v -> true).or(queryParam("journal-table-config", v -> true)),
-                bucketConfig::putBucketJournalTableConfiguration)
-            .GET("/{bucket}", accept(APPLICATION_XML),
-                iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsXml))
-            .PUT("/{bucket}", queryParam("acl", v -> true), bucketMetadata::putBucketAcl)
-            .PUT("/{bucket}", queryParam("tagging", v -> true),
-                iam("s3:PutBucketTagging", BUCKET, bucketMetadata::putBucketTagging))
-            .PUT("/{bucket}", queryParam("versioning", v -> true),
-                iam("s3:PutBucketVersioning", BUCKET, bucketOperations::putBucketVersioning))
-            .PUT("/{bucket}", queryParam("cors", v -> true),
-                iam("s3:PutBucketCORS", BUCKET, bucketConfig::putBucketCors))
-            .PUT("/{bucket}", queryParam("lifecycle", v -> true), bucketConfig::putBucketLifecycle)
-            .PUT("/{bucket}", queryParam("policy", v -> true),
-                iam("s3:PutBucketPolicy", BUCKET, bucketConfig::putBucketPolicy))
-            .PUT("/{bucket}", queryParam("encryption", v -> true), bucketConfig::putBucketEncryption)
-            .PUT("/{bucket}", queryParam("logging", v -> true), bucketConfig::putBucketLogging)
-            .PUT("/{bucket}", queryParam("website", v -> true), bucketConfig::putBucketWebsite)
-            .PUT("/{bucket}", queryParam("notification", v -> true), bucketConfig::putBucketNotification)
-            .PUT("/{bucket}", queryParam("replication", v -> true), bucketConfig::putBucketReplication)
-            .PUT("/{bucket}", queryParam("requestPayment", v -> true), bucketConfig::putBucketRequestPayment)
-            .PUT("/{bucket}", queryParam("ownershipControls", v -> true), bucketConfig::putBucketOwnershipControls)
-            .PUT("/{bucket}", queryParam("publicAccessBlock", v -> true), bucketConfig::putPublicAccessBlock)
-            .PUT("/{bucket}", queryParam("accelerate", v -> true), bucketConfig::putBucketAccelerate)
-            .PUT("/{bucket}", queryParam("analytics", v -> true), bucketConfig::putBucketAnalytics)
-            .PUT("/{bucket}", queryParam("inventory", v -> true), bucketConfig::putBucketInventory)
-            .PUT("/{bucket}", queryParam("metrics", v -> true), bucketConfig::putBucketMetrics)
-            .PUT("/{bucket}", queryParam("intelligent-tiering", v -> true), bucketConfig::putBucketIntelligentTiering)
-            .PUT("/{bucket}", iam("s3:CreateBucket", BUCKET, bucketOperations::createBucket))
-            .HEAD("/{bucket}", iam("s3:ListBucket", BUCKET, bucketOperations::headBucket))
-            // S3 uses the PutBucketTagging permission for DeleteBucketTagging too.
-            .DELETE("/{bucket}", queryParam("tagging", v -> true),
-                iam("s3:PutBucketTagging", BUCKET, bucketMetadata::deleteBucketTagging))
-            // S3 uses the PutBucketCORS permission for DeleteBucketCors too.
-            .DELETE("/{bucket}", queryParam("cors", v -> true),
-                iam("s3:PutBucketCORS", BUCKET, bucketConfig::deleteBucketCors))
-            .DELETE("/{bucket}", queryParam("lifecycle", v -> true), bucketConfig::deleteBucketLifecycle)
-            .DELETE("/{bucket}", queryParam("policy", v -> true),
-                iam("s3:DeleteBucketPolicy", BUCKET, bucketConfig::deleteBucketPolicy))
-            .DELETE("/{bucket}", queryParam("encryption", v -> true), bucketConfig::deleteBucketEncryption)
-            .DELETE("/{bucket}", queryParam("logging", v -> true), bucketConfig::deleteBucketLogging)
-            .DELETE("/{bucket}", queryParam("website", v -> true), bucketConfig::deleteBucketWebsite)
-            .DELETE("/{bucket}", queryParam("notification", v -> true), bucketConfig::deleteBucketNotification)
-            .DELETE("/{bucket}", queryParam("replication", v -> true), bucketConfig::deleteBucketReplication)
-            .DELETE("/{bucket}", queryParam("requestPayment", v -> true), bucketConfig::deleteBucketRequestPayment)
-            .DELETE("/{bucket}", queryParam("ownershipControls", v -> true), bucketConfig::deleteBucketOwnershipControls)
-            .DELETE("/{bucket}", queryParam("publicAccessBlock", v -> true), bucketConfig::deletePublicAccessBlock)
-            .DELETE("/{bucket}", queryParam("accelerate", v -> true), bucketConfig::deleteBucketAccelerate)
-            .DELETE("/{bucket}", queryParam("analytics", v -> true), bucketConfig::deleteBucketAnalytics)
-            .DELETE("/{bucket}", queryParam("inventory", v -> true), bucketConfig::deleteBucketInventory)
-            .DELETE("/{bucket}", queryParam("metrics", v -> true), bucketConfig::deleteBucketMetrics)
-            .DELETE("/{bucket}", queryParam("intelligent-tiering", v -> true), bucketConfig::deleteBucketIntelligentTiering)
-            .DELETE("/{bucket}", iam("s3:DeleteBucket", BUCKET, bucketOperations::deleteBucket))
+        // Support both "/{bucket}" (AWS SDKs) and "/{bucket}/" (minio-go, warp, mc, rclone, restic)
+        registerBucketRoutes(builder, "/{bucket}");
+        registerBucketRoutes(builder, "/{bucket}/");
 
+        return builder
             .route(path("/{bucket}/.magrathea-internal/{*key}"),
                 S3PathRouter::internalObjectNotFound)
-            .POST("/{bucket}", queryParam("delete", v -> true), objectOperations::deleteObjects)
-            .POST("/{bucket}", queryParam("session", v -> true), sessionHandler::createSession)
-            .route(path("/{bucket}"), S3PathRouter::bucketRequestNotFound)
             .POST(OBJECT_PATH, queryParam("uploads", v -> true),
                 iam("s3:PutObject", OBJECT, multipartHandler::initiateMultipartUpload))
             .POST(OBJECT_PATH, queryParam("uploadId", v -> true),
@@ -257,19 +152,145 @@ public class S3PathRouter {
             .POST(OBJECT_PATH, queryParam("restore", v -> true), objectOperations::restoreObject)
             .POST(OBJECT_PATH, queryParam("select", v -> true), objectOperations::selectObjectContent)
             .build();
-        if (websiteHandler == null) {
-            return coreRoutes;
-        }
-        RouterFunction<ServerResponse> websiteRoutes = RouterFunctions.route()
-            .route(S3WebsiteHandler.isVirtualHostedWebsiteRequest(), websiteHandler::handleVirtualHosted)
-            .GET("/_website/{bucket}", websiteHandler::handlePathHosted)
-            .HEAD("/_website/{bucket}", websiteHandler::handlePathHosted)
-            .GET("/_website/{bucket}/", websiteHandler::handlePathHosted)
-            .HEAD("/_website/{bucket}/", websiteHandler::handlePathHosted)
-            .GET("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
-            .HEAD("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
-            .build();
-        return websiteRoutes.and(coreRoutes);
+    }
+
+    private void registerBucketRoutes(RouterFunctions.Builder builder, String bp) {
+        builder
+            .GET(bp, queryParam("acl", v -> true), bucketMetadata::getBucketAcl)
+            .GET(bp, queryParam("tagging", v -> true),
+                iam("s3:GetBucketTagging", BUCKET, bucketMetadata::getBucketTagging))
+            .GET(bp, queryParam("location", v -> true),
+                iam("s3:GetBucketLocation", BUCKET, bucketOperations::getBucketLocation))
+            .GET(bp, queryParam("versioning", v -> true),
+                iam("s3:GetBucketVersioning", BUCKET, bucketOperations::getBucketVersioning))
+            .GET(bp, queryParam("versions", v -> true),
+                iam("s3:ListBucketVersions", BUCKET, bucketOperations::listObjectVersions))
+            .GET(bp, queryParam("list-type", "2"),
+                iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsV2Xml))
+            .GET(bp, queryParam("cors", v -> true),
+                iam("s3:GetBucketCORS", BUCKET, bucketConfig::getBucketCors))
+            .GET(bp, queryParam("lifecycle", v -> true), bucketConfig::getBucketLifecycle)
+            .GET(bp, queryParam("policyStatus", v -> true),
+                iam("s3:GetBucketPolicyStatus", BUCKET, bucketConfig::getBucketPolicyStatus))
+            .GET(bp, queryParam("policy", v -> true),
+                iam("s3:GetBucketPolicy", BUCKET, bucketConfig::getBucketPolicy))
+            .GET(bp, queryParam("encryption", v -> true), bucketConfig::getBucketEncryption)
+            .GET(bp, queryParam("logging", v -> true), bucketConfig::getBucketLogging)
+            .GET(bp, queryParam("website", v -> true), bucketConfig::getBucketWebsite)
+            .GET(bp, queryParam("notification", v -> true),
+                iam("s3:GetBucketNotification", BUCKET, bucketConfig::getBucketNotification))
+            .GET(bp, queryParam("replication", v -> true), bucketConfig::getBucketReplication)
+            .GET(bp, queryParam("requestPayment", v -> true), bucketConfig::getBucketRequestPayment)
+            .GET(bp, queryParam("ownershipControls", v -> true), bucketConfig::getBucketOwnershipControls)
+            .GET(bp, queryParam("publicAccessBlock", v -> true), bucketConfig::getPublicAccessBlock)
+            .GET(bp, queryParam("accelerate", v -> true), bucketConfig::getBucketAccelerate)
+            .GET(bp, queryParam("session", v -> true),
+                iam("s3:CreateSession", BUCKET, sessionHandler::createSession))
+            .GET(bp, queryParam("analytics", v -> true)
+                .and(queryParam("id", v -> true).or(queryParam("analyticsId", v -> true)))
+                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketAnalytics)
+            .GET(bp, queryParam("analytics", v -> true), bucketConfig::listBucketAnalyticsConfigurations)
+            .GET(bp, queryParam("inventory", v -> true)
+                .and(queryParam("id", v -> true).or(queryParam("inventoryId", v -> true)))
+                .and(queryParam("list-type", v -> true).negate()),
+                iam("s3:GetInventoryConfiguration", BUCKET, bucketConfig::getBucketInventory))
+            .GET(bp, queryParam("inventory", v -> true),
+                iam("s3:GetInventoryConfiguration", BUCKET, bucketConfig::listBucketInventoryConfigurations))
+            .GET(bp, queryParam("metrics", v -> true)
+                .and(queryParam("id", v -> true))
+                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketMetrics)
+            .GET(bp, queryParam("metrics", v -> true), bucketConfig::listBucketMetricsConfigurations)
+            .GET(bp, queryParam("intelligent-tiering", v -> true)
+                .and(queryParam("id", v -> true))
+                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketIntelligentTiering)
+            .GET(bp, queryParam("intelligent-tiering", v -> true), bucketConfig::listBucketIntelligentTieringConfigurations)
+            .GET(bp, queryParam("uploads", v -> true),
+                iam("s3:ListBucketMultipartUploads", BUCKET, multipartHandler::listMultipartUploads))
+            .GET(bp, queryParam("object-lock", v -> true), bucketConfig::getObjectLockConfiguration)
+            .PUT(bp, queryParam("object-lock", v -> true), bucketConfig::putObjectLockConfiguration)
+            .GET(bp, queryParam("abac", v -> true),
+                iam("s3:GetBucketAbac", BUCKET, bucketConfig::getBucketAbac))
+            .PUT(bp, queryParam("abac", v -> true),
+                iam("s3:PutBucketAbac", BUCKET, bucketConfig::putBucketAbac))
+            .GET(bp, queryParam("metadataConfiguration", v -> true).or(queryParam("metadata-config", v -> true)),
+                iam("s3:GetBucketMetadataTableConfiguration", BUCKET, bucketConfig::getBucketMetadataConfiguration))
+            .POST(bp, queryParam("metadataConfiguration", v -> true),
+                iam("s3:CreateBucketMetadataTableConfiguration", BUCKET, bucketConfig::putBucketMetadataConfiguration))
+            .PUT(bp, queryParam("metadataConfiguration", v -> true).or(queryParam("metadata-config", v -> true)),
+                iam("s3:CreateBucketMetadataTableConfiguration", BUCKET, bucketConfig::putBucketMetadataConfiguration))
+            .DELETE(bp, queryParam("metadataConfiguration", v -> true).or(queryParam("metadata-config", v -> true)),
+                iam("s3:DeleteBucketMetadataTableConfiguration", BUCKET, bucketConfig::deleteBucketMetadataConfiguration))
+            .GET(bp, queryParam("metadataTable", v -> true).or(queryParam("metadata-table-config", v -> true)),
+                iam("s3:GetBucketMetadataTableConfiguration", BUCKET, bucketConfig::getBucketMetadataTableConfiguration))
+            .POST(bp, queryParam("metadataTable", v -> true),
+                iam("s3:CreateBucketMetadataTableConfiguration", BUCKET, bucketConfig::putBucketMetadataTableConfiguration))
+            .PUT(bp, queryParam("metadataTable", v -> true).or(queryParam("metadata-table-config", v -> true)),
+                iam("s3:CreateBucketMetadataTableConfiguration", BUCKET, bucketConfig::putBucketMetadataTableConfiguration))
+            .DELETE(bp, queryParam("metadataTable", v -> true).or(queryParam("metadata-table-config", v -> true)),
+                iam("s3:DeleteBucketMetadataTableConfiguration", BUCKET, bucketConfig::deleteBucketMetadataTableConfiguration))
+            .GET(bp, queryParam("metadataInventoryTable", v -> true).or(queryParam("inventory-table-config", v -> true)),
+                iam("s3:GetBucketMetadataTableConfiguration", BUCKET, bucketConfig::getBucketInventoryTableConfiguration))
+            .PUT(bp, queryParam("metadataInventoryTable", v -> true).or(queryParam("inventory-table-config", v -> true)),
+                iam("s3:UpdateBucketMetadataInventoryTableConfiguration", BUCKET, bucketConfig::putBucketInventoryTableConfiguration))
+            .GET(bp, queryParam("metadataJournalTable", v -> true).or(queryParam("journal-table-config", v -> true)),
+                iam("s3:GetBucketMetadataTableConfiguration", BUCKET, bucketConfig::getBucketJournalTableConfiguration))
+            .PUT(bp, queryParam("metadataJournalTable", v -> true).or(queryParam("journal-table-config", v -> true)),
+                iam("s3:UpdateBucketMetadataJournalTableConfiguration", BUCKET, bucketConfig::putBucketJournalTableConfiguration))
+            .GET(bp, accept(APPLICATION_XML),
+                iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsXml))
+            .PUT(bp, queryParam("acl", v -> true), bucketMetadata::putBucketAcl)
+            .PUT(bp, queryParam("tagging", v -> true),
+                iam("s3:PutBucketTagging", BUCKET, bucketMetadata::putBucketTagging))
+            .PUT(bp, queryParam("versioning", v -> true),
+                iam("s3:PutBucketVersioning", BUCKET, bucketOperations::putBucketVersioning))
+            .PUT(bp, queryParam("cors", v -> true),
+                iam("s3:PutBucketCORS", BUCKET, bucketConfig::putBucketCors))
+            .PUT(bp, queryParam("lifecycle", v -> true), bucketConfig::putBucketLifecycle)
+            .PUT(bp, queryParam("policy", v -> true),
+                iam("s3:PutBucketPolicy", BUCKET, bucketConfig::putBucketPolicy))
+            .PUT(bp, queryParam("encryption", v -> true), bucketConfig::putBucketEncryption)
+            .PUT(bp, queryParam("logging", v -> true), bucketConfig::putBucketLogging)
+            .PUT(bp, queryParam("website", v -> true), bucketConfig::putBucketWebsite)
+            .PUT(bp, queryParam("notification", v -> true),
+                iam("s3:PutBucketNotification", BUCKET, bucketConfig::putBucketNotification))
+            .PUT(bp, queryParam("replication", v -> true), bucketConfig::putBucketReplication)
+            .PUT(bp, queryParam("requestPayment", v -> true), bucketConfig::putBucketRequestPayment)
+            .PUT(bp, queryParam("ownershipControls", v -> true), bucketConfig::putBucketOwnershipControls)
+            .PUT(bp, queryParam("publicAccessBlock", v -> true), bucketConfig::putPublicAccessBlock)
+            .PUT(bp, queryParam("accelerate", v -> true), bucketConfig::putBucketAccelerate)
+            .PUT(bp, queryParam("analytics", v -> true), bucketConfig::putBucketAnalytics)
+            .PUT(bp, queryParam("inventory", v -> true),
+                iam("s3:PutInventoryConfiguration", BUCKET, bucketConfig::putBucketInventory))
+            .PUT(bp, queryParam("metrics", v -> true), bucketConfig::putBucketMetrics)
+            .PUT(bp, queryParam("intelligent-tiering", v -> true), bucketConfig::putBucketIntelligentTiering)
+            .PUT(bp, iam("s3:CreateBucket", BUCKET, bucketOperations::createBucket))
+            .HEAD(bp, iam("s3:ListBucket", BUCKET, bucketOperations::headBucket))
+            .DELETE(bp, queryParam("tagging", v -> true),
+                iam("s3:PutBucketTagging", BUCKET, bucketMetadata::deleteBucketTagging))
+            .DELETE(bp, queryParam("cors", v -> true),
+                iam("s3:PutBucketCORS", BUCKET, bucketConfig::deleteBucketCors))
+            .DELETE(bp, queryParam("lifecycle", v -> true), bucketConfig::deleteBucketLifecycle)
+            .DELETE(bp, queryParam("policy", v -> true),
+                iam("s3:DeleteBucketPolicy", BUCKET, bucketConfig::deleteBucketPolicy))
+            .DELETE(bp, queryParam("encryption", v -> true), bucketConfig::deleteBucketEncryption)
+            .DELETE(bp, queryParam("logging", v -> true), bucketConfig::deleteBucketLogging)
+            .DELETE(bp, queryParam("website", v -> true), bucketConfig::deleteBucketWebsite)
+            .DELETE(bp, queryParam("notification", v -> true),
+                iam("s3:PutBucketNotification", BUCKET, bucketConfig::deleteBucketNotification))
+            .DELETE(bp, queryParam("replication", v -> true), bucketConfig::deleteBucketReplication)
+            .DELETE(bp, queryParam("requestPayment", v -> true), bucketConfig::deleteBucketRequestPayment)
+            .DELETE(bp, queryParam("ownershipControls", v -> true), bucketConfig::deleteBucketOwnershipControls)
+            .DELETE(bp, queryParam("publicAccessBlock", v -> true), bucketConfig::deletePublicAccessBlock)
+            .DELETE(bp, queryParam("accelerate", v -> true), bucketConfig::deleteBucketAccelerate)
+            .DELETE(bp, queryParam("analytics", v -> true), bucketConfig::deleteBucketAnalytics)
+            .DELETE(bp, queryParam("inventory", v -> true),
+                iam("s3:PutInventoryConfiguration", BUCKET, bucketConfig::deleteBucketInventory))
+            .DELETE(bp, queryParam("metrics", v -> true), bucketConfig::deleteBucketMetrics)
+            .DELETE(bp, queryParam("intelligent-tiering", v -> true), bucketConfig::deleteBucketIntelligentTiering)
+            .DELETE(bp, iam("s3:DeleteBucket", BUCKET, bucketOperations::deleteBucket))
+            .POST(bp, queryParam("delete", v -> true), objectOperations::deleteObjects)
+            .POST(bp, queryParam("session", v -> true), sessionHandler::createSession)
+            .route(path(bp), S3PathRouter::bucketRequestNotFound);
     }
 
     private static reactor.core.publisher.Mono<ServerResponse> unsupportedObjectLevelSubresource(

@@ -20,6 +20,8 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
     public static final String CACHED_BODY_ATTRIBUTE = S3SigV4ServerAuthenticationConverter.class.getName() + ".cachedBody";
     public static final String AWS_STREAMING_SPEC_ATTRIBUTE =
             S3SigV4ServerAuthenticationConverter.class.getName() + ".awsStreamingSpec";
+    public static final String AWS_SIGNED_STREAMING_SPEC_ATTRIBUTE =
+            S3SigV4ServerAuthenticationConverter.class.getName() + ".awsSignedStreamingSpec";
     public static final String EXACT_PAYLOAD_SPEC_ATTRIBUTE =
             S3SigV4ServerAuthenticationConverter.class.getName() + ".exactPayloadSpec";
 
@@ -52,6 +54,20 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
             result.principal(), result.accessKey(), result.principalArn(), result.accountId());
 
         String declaredPayloadHash = exchange.getRequest().getHeaders().getFirst("X-Amz-Content-SHA256");
+        if (S3AwsSignedChunkedBodyDecoder.isSupportedStreamingMode(declaredPayloadHash)) {
+            try {
+                S3AwsSignedChunkedBodyDecoder.Specification signedSpec =
+                        S3AwsSignedChunkedBodyDecoder.specification(
+                                declaredPayloadHash,
+                                exchange.getRequest().getHeaders().getFirst("X-Amz-Decoded-Content-Length"),
+                                result.chunkSigningContext());
+                exchange.getAttributes().put(AWS_SIGNED_STREAMING_SPEC_ATTRIBUTE, signedSpec);
+                return Mono.just(authenticatedToken);
+            } catch (S3StreamingPayloadException malformed) {
+                return Mono.error(new S3AuthenticationException(
+                        malformed.errorCode(), malformed.getMessage()));
+            }
+        }
         if ("STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash)) {
             try {
                 String contentEncoding = exchange.getRequest().getHeaders()
@@ -123,7 +139,8 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
         return declaredPayloadHash != null
             && !declaredPayloadHash.isBlank()
             && !"UNSIGNED-PAYLOAD".equals(declaredPayloadHash)
-            && !"STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash);
+            && !"STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash)
+            && !S3AwsSignedChunkedBodyDecoder.isSupportedStreamingMode(declaredPayloadHash);
     }
 
     private static boolean supportsStorageConsumedExactPutVerification(

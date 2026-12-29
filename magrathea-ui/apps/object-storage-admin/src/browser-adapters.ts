@@ -215,19 +215,24 @@ export function adminDocumentTitleForRoute(route: Router['currentRoute']['value'
   if (kind === 'device-detail') return `Storage device: ${id || 'unknown'}`
   if (kind === 'disk-set-detail') return `Disk set: ${id || 'unknown'}`
   if (kind === 'capacity-detail') return `Bucket capacity: ${String(route.params.bucket || 'unknown')}`
+  if (kind === 'workspace-bucket') return `Bucket: ${String(route.params.bucket || 'workspace')}`
   return ({
     dashboard: 'Admin dashboard',
     backend: 'Backend status',
     policies: 'Storage policies',
     'policy-validation': 'Validate a policy proposal',
     devices: 'Storage devices',
+    'disk-set': 'Disk-set topology',
     'disk-sets': 'Disk-set topology',
     capacity: 'Bucket capacity lookup',
     'data-hygiene': 'Data hygiene',
     observability: 'Observability',
     diagnostics: 'S3 HeadObject diagnostic',
     'key-management': 'Local S3 key management',
+    'access-keys': 'S3 access keys & bucket permissions',
+    'expiry-policy': 'Multipart upload expiry policy',
     documentation: 'Documentation',
+    workspace: 'User Workspace',
   } as Readonly<Record<string, string>>)[kind] || 'Object Storage administration'
 }
 

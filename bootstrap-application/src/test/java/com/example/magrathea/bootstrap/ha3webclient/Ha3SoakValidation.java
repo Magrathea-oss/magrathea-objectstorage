@@ -484,7 +484,8 @@ final class Ha3SoakValidation {
             List<ResourceSample> samples, Map<String, ResourcePeak> peaks,
             Map<String, ResourcePeak> windowPeaks, Stats stats) {
         try {
-            CommandResult output = command(environment.root(), Duration.ofSeconds(30), "docker", "stats",
+            CommandResult output = command(environment.root(), Duration.ofSeconds(30),
+                    environment.containerCli(), "stats",
                     "--no-stream", "--format",
                     "{{.Name}}|{{.MemUsage}}|{{.CPUPerc}}|{{.PIDs}}");
             if (output.exitCode() != 0) throw new IOException(output.output());
@@ -696,16 +697,28 @@ final class Ha3SoakValidation {
             Ha3PackagedEnvironment environment, Ha3ResourceProfile profile) throws Exception {
         Map<String, ContainerState> states = new TreeMap<>();
         Path root = environment.root();
+        String cli = environment.containerCli();
         for (String service : List.of("magrathea-a", "magrathea-b", "magrathea-c")) {
-            CommandResult idResult = command(root, Duration.ofSeconds(30),
-                    Map.of("MAGRATHEA_HA3_VOLUME_PREFIX", environment.volumeNamePrefix()),
-                    "docker", "compose", "-p", environment.composeProjectName(), "-f",
-                    environment.composeFile(), "ps", "-q", service);
-            if (idResult.exitCode() != 0 || idResult.output().isBlank()) {
-                throw new IOException("missing container for " + service + ": " + idResult.output());
+            String id;
+            if (environment.isDirectPodmanHostMode()) {
+                CommandResult idResult = command(root, Duration.ofSeconds(30),
+                        cli, "inspect", "--format", "{{.Id}}",
+                        environment.containerNameForService(service));
+                if (idResult.exitCode() != 0 || idResult.output().isBlank()) {
+                    throw new IOException("missing container for " + service + ": " + idResult.output());
+                }
+                id = idResult.output().trim();
+            } else {
+                CommandResult idResult = command(root, Duration.ofSeconds(30),
+                        Map.of("MAGRATHEA_HA3_VOLUME_PREFIX", environment.volumeNamePrefix()),
+                        cli, "compose", "-p", environment.composeProjectName(), "-f",
+                        environment.composeFile(), "ps", "-q", service);
+                if (idResult.exitCode() != 0 || idResult.output().isBlank()) {
+                    throw new IOException("missing container for " + service + ": " + idResult.output());
+                }
+                id = idResult.output().trim();
             }
-            String id = idResult.output().trim();
-            CommandResult inspected = command(root, Duration.ofSeconds(30), "docker", "inspect", id);
+            CommandResult inspected = command(root, Duration.ofSeconds(30), cli, "inspect", id);
             if (inspected.exitCode() != 0) throw new IOException(inspected.output());
             JsonNode containers = JSON.readTree(inspected.output());
             if (!containers.isArray() || containers.size() != 1) {
@@ -732,7 +745,7 @@ final class Ha3SoakValidation {
             long cpuQuota = host.path("CpuQuota").asLong(-1);
             long cpuPeriod = host.path("CpuPeriod").asLong(-1);
             String cpuSet = host.path("CpusetCpus").asText("");
-            CgroupObservation effective = inspectCgroupLimits(root, id);
+            CgroupObservation effective = inspectCgroupLimits(root, cli, id);
             long expectedSwapLimit = profile.memorySwapLimitBytes() == 0
                     ? -1 : profile.memorySwapLimitBytes();
             boolean cgroupLimitsMatch = memory == profile.memoryLimitBytes()
@@ -779,11 +792,14 @@ final class Ha3SoakValidation {
         return value <= 0 ? 0 : value;
     }
 
-    private static CgroupObservation inspectCgroupLimits(Path root, String containerId)
+    private static CgroupObservation inspectCgroupLimits(Path root, String cli, String containerId)
             throws Exception {
-        String script = "for name in memory.max memory.swap.max pids.max cpu.max cpuset.cpus cpuset.cpus.effective; do "
-                + "printf '%s=' \"$name\"; cat \"/sys/fs/cgroup/$name\"; printf '\\n'; done";
-        CommandResult result = command(root, Duration.ofSeconds(30), "docker", "exec",
+        String script = "for name in memory.max memory.swap.max pids.max cpu.max; do "
+                + "printf '%s=' \"$name\"; cat \"/sys/fs/cgroup/$name\"; printf '\\n'; done; "
+                + "printf 'cpuset.cpus='; if [ -r /sys/fs/cgroup/cpuset.cpus ]; then cat /sys/fs/cgroup/cpuset.cpus; else printf '\\n'; fi; "
+                + "printf 'cpuset.cpus.effective='; if [ -r /sys/fs/cgroup/cpuset.cpus.effective ]; then cat /sys/fs/cgroup/cpuset.cpus.effective; "
+                + "else sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status; fi";
+        CommandResult result = command(root, Duration.ofSeconds(30), cli, "exec",
                 containerId, "sh", "-ec", script);
         if (result.exitCode() != 0) {
             throw new IOException("cannot observe the node's effective cgroup v2 limits: "

@@ -4,6 +4,7 @@ import com.example.magrathea.admin.application.port.AdminBackendStatusProvider;
 import com.example.magrathea.admin.application.port.AdminMultipartExpiryPolicyProvider;
 import com.example.magrathea.admin.application.port.AdminOperationalReportProvider;
 import com.example.magrathea.admin.application.port.AdminReadinessContributor;
+import com.example.magrathea.admin.application.port.AdminS3AccessControlProvider;
 import com.example.magrathea.admin.application.port.AdminS3KeyManagementProvider;
 import com.example.magrathea.storageengine.application.port.BucketCapacityPort;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
@@ -50,6 +51,7 @@ public class AdminRouter {
     private final ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider;
     private final ObjectProvider<AdminReadinessContributor> readinessContributors;
     private final ObjectProvider<AdminMultipartExpiryPolicyProvider> expiryPolicyProvider;
+    private final ObjectProvider<AdminS3AccessControlProvider> accessControlProvider;
 
     public AdminRouter(
             ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
@@ -105,7 +107,6 @@ public class AdminRouter {
             readinessContributors, null);
     }
 
-    @Autowired
     public AdminRouter(
             ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
             ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
@@ -116,6 +117,23 @@ public class AdminRouter {
             ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider,
             ObjectProvider<AdminReadinessContributor> readinessContributors,
             ObjectProvider<AdminMultipartExpiryPolicyProvider> expiryPolicyProvider) {
+        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity,
+            backendStatusProvider, reportProviders, keyManagementProvider,
+            readinessContributors, expiryPolicyProvider, null);
+    }
+
+    @Autowired
+    public AdminRouter(
+            ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
+            ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
+            ObjectProvider<DiskSetCatalog> diskSetCatalog,
+            ObjectProvider<BucketCapacityPort> bucketCapacity,
+            ObjectProvider<AdminBackendStatusProvider> backendStatusProvider,
+            ObjectProvider<AdminOperationalReportProvider> reportProviders,
+            ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider,
+            ObjectProvider<AdminReadinessContributor> readinessContributors,
+            ObjectProvider<AdminMultipartExpiryPolicyProvider> expiryPolicyProvider,
+            ObjectProvider<AdminS3AccessControlProvider> accessControlProvider) {
         this.storagePolicyCatalog = storagePolicyCatalog;
         this.storageDeviceCatalog = storageDeviceCatalog;
         this.diskSetCatalog = diskSetCatalog;
@@ -125,6 +143,7 @@ public class AdminRouter {
         this.keyManagementProvider = keyManagementProvider;
         this.readinessContributors = readinessContributors;
         this.expiryPolicyProvider = expiryPolicyProvider;
+        this.accessControlProvider = accessControlProvider;
     }
 
     public RouterFunction<ServerResponse> adminRoutes() {
@@ -152,6 +171,15 @@ public class AdminRouter {
             .andRoute(GET("/admin/reports/traces"), request -> operationalReport(request, "traces"))
             .andRoute(GET("/admin/security/s3-keys"), this::s3KeyStatus)
             .andRoute(POST("/admin/security/s3-keys/rotate"), this::rotateS3Key)
+            .andRoute(GET("/admin/security/access-keys"), this::listAccessKeys)
+            .andRoute(POST("/admin/security/access-keys"), this::createAccessKey)
+            .andRoute(PUT("/admin/security/access-keys/{accessKey}/grants"), this::updateAccessKeyGrants)
+            .andRoute(DELETE("/admin/security/access-keys/{accessKey}"), this::revokeAccessKey)
+            .andRoute(GET("/admin/security/users"), this::listUsers)
+            .andRoute(POST("/admin/security/users"), this::createUser)
+            .andRoute(PUT("/admin/security/users/{username}/password"), this::updateUserPassword)
+            .andRoute(DELETE("/admin/security/users/{username}"), this::revokeUser)
+            .andRoute(POST("/admin/security/session"), this::authenticateSession)
             .andRoute(GET("/admin/expiry-policy"), this::expiryPolicyStatus)
             .andRoute(POST("/admin/expiry-policy"), this::commitExpiryPolicy);
     }
@@ -180,8 +208,220 @@ public class AdminRouter {
             new AdminRoute("GET", "/admin/reports/traces", "trace report or unavailable"),
             new AdminRoute("GET", "/admin/security/s3-keys", "local S3 key status or unavailable"),
             new AdminRoute("POST", "/admin/security/s3-keys/rotate", "rotate local S3 key or unavailable"),
+            new AdminRoute("GET, POST", "/admin/security/access-keys", "S3 access-key administration or unavailable"),
+            new AdminRoute("PUT", "/admin/security/access-keys/{accessKey}/grants", "S3 access-key grant update or unavailable"),
+            new AdminRoute("DELETE", "/admin/security/access-keys/{accessKey}", "S3 access-key revocation or unavailable"),
+            new AdminRoute("GET, POST", "/admin/security/users", "human user administration or unavailable"),
+            new AdminRoute("PUT", "/admin/security/users/{username}/password", "human user password reset or unavailable"),
+            new AdminRoute("DELETE", "/admin/security/users/{username}", "human user revocation or unavailable"),
+            new AdminRoute("POST", "/admin/security/session", "console session authentication or unavailable"),
             new AdminRoute("GET", "/admin/expiry-policy", "consensus expiry policy status or unavailable"),
             new AdminRoute("POST", "/admin/expiry-policy", "commit consensus expiry policy or unavailable"));
+    }
+
+    private AdminS3AccessControlProvider accessControlProviderIfConfigured() {
+        return accessControlProvider == null ? null : accessControlProvider.getIfAvailable();
+    }
+
+    private Mono<ServerResponse> listAccessKeys(ServerRequest request) {
+        AdminS3AccessControlProvider provider = accessControlProviderIfConfigured();
+        if (provider == null) {
+            return accessControlUnavailable(request.path());
+        }
+        return provider.listAccessKeys()
+            .flatMap(inventory -> ok(Map.of(
+                "durableMutationSupported", inventory.durableMutationSupported(),
+                "count", inventory.accessKeys().size(),
+                "accessKeys", inventory.accessKeys(),
+                "_links", Map.of(
+                    "self", link("/admin/security/access-keys"),
+                    "create", link("/admin/security/access-keys", "POST")))))
+            .onErrorResume(error -> accessControlError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> createAccessKey(ServerRequest request) {
+        AdminS3AccessControlProvider provider = accessControlProviderIfConfigured();
+        if (provider == null) {
+            return accessControlUnavailable(request.path());
+        }
+        return request.bodyToMono(CreateAccessKeyCommand.class)
+            .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body is required")))
+            .flatMap(cmd -> provider.createAccessKey(new AdminS3AccessControlProvider.CreateAccessKeyRequest(
+                cmd.principal(),
+                cmd.accessKey(),
+                cmd.grants() == null ? List.of() : cmd.grants().stream()
+                    .map(g -> new AdminS3AccessControlProvider.BucketGrant(g.bucket(), g.keyPrefix(), g.permission()))
+                    .toList())))
+            .flatMap(created -> ServerResponse.status(HttpStatus.CREATED)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                    "accessKey", created.accessKey(),
+                    "secretKey", created.secretKey(),
+                    "principal", created.principal(),
+                    "rules", created.rules(),
+                    "_links", Map.of(
+                        "collection", link("/admin/security/access-keys"),
+                        "grants", link("/admin/security/access-keys/" + created.accessKey() + "/grants", "PUT"),
+                        "revoke", link("/admin/security/access-keys/" + created.accessKey(), "DELETE")))))
+            .onErrorResume(IllegalArgumentException.class,
+                error -> badRequest("invalid-access-key-request", error.getMessage(), request.path()))
+            .onErrorResume(error -> accessControlError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> updateAccessKeyGrants(ServerRequest request) {
+        AdminS3AccessControlProvider provider = accessControlProviderIfConfigured();
+        if (provider == null) {
+            return accessControlUnavailable(request.path());
+        }
+        String accessKey = request.pathVariable("accessKey");
+        return request.bodyToMono(UpdateGrantsCommand.class)
+            .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body is required")))
+            .flatMap(cmd -> provider.updateGrants(
+                accessKey,
+                cmd.grants() == null ? List.of() : cmd.grants().stream()
+                    .map(g -> new AdminS3AccessControlProvider.BucketGrant(g.bucket(), g.keyPrefix(), g.permission()))
+                    .toList()))
+            .flatMap(this::ok)
+            .onErrorResume(IllegalArgumentException.class,
+                error -> badRequest("invalid-access-key-grants", error.getMessage(), request.path()))
+            .onErrorResume(error -> accessControlError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> revokeAccessKey(ServerRequest request) {
+        AdminS3AccessControlProvider provider = accessControlProviderIfConfigured();
+        if (provider == null) {
+            return accessControlUnavailable(request.path());
+        }
+        String accessKey = request.pathVariable("accessKey");
+        return provider.revokeAccessKey(accessKey)
+            .flatMap(this::ok)
+            .onErrorResume(IllegalArgumentException.class,
+                error -> notFound("access-key-not-found", error.getMessage(), request.path(),
+                    Map.of("collection", link("/admin/security/access-keys"))))
+            .onErrorResume(error -> accessControlError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> listUsers(ServerRequest request) {
+        AdminS3AccessControlProvider provider = accessControlProviderIfConfigured();
+        if (provider == null) {
+            return accessControlUnavailable(request.path());
+        }
+        return provider.listUsers()
+            .flatMap(inventory -> ok(Map.of(
+                "durableMutationSupported", inventory.durableMutationSupported(),
+                "quickConnectAvailable", inventory.quickConnectAvailable(),
+                "quickConnectPrincipal", inventory.quickConnectPrincipal(),
+                "count", inventory.users().size(),
+                "users", inventory.users(),
+                "_links", Map.of(
+                    "self", link("/admin/security/users"),
+                    "create", link("/admin/security/users", "POST"),
+                    "session", link("/admin/security/session", "POST")))))
+            .onErrorResume(error -> accessControlError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> createUser(ServerRequest request) {
+        AdminS3AccessControlProvider provider = accessControlProviderIfConfigured();
+        if (provider == null) {
+            return accessControlUnavailable(request.path());
+        }
+        return request.bodyToMono(CreateUserCommand.class)
+            .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body is required")))
+            .flatMap(cmd -> provider.createUser(new AdminS3AccessControlProvider.CreateUserRequest(
+                cmd.username(),
+                cmd.password(),
+                cmd.grants() == null ? List.of() : cmd.grants().stream()
+                    .map(g -> new AdminS3AccessControlProvider.BucketGrant(g.bucket(), g.keyPrefix(), g.permission()))
+                    .toList())))
+            .flatMap(user -> ServerResponse.status(HttpStatus.CREATED)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                    "username", user.username(),
+                    "principal", user.principal(),
+                    "revoked", user.revoked(),
+                    "mutable", user.mutable(),
+                    "rules", user.rules(),
+                    "_links", Map.of(
+                        "collection", link("/admin/security/users"),
+                        "password", link("/admin/security/users/" + user.username() + "/password", "PUT"),
+                        "grants", link("/admin/security/access-keys/" + user.username() + "/grants", "PUT"),
+                        "revoke", link("/admin/security/users/" + user.username(), "DELETE")))))
+            .onErrorResume(IllegalArgumentException.class,
+                error -> badRequest("invalid-user-request", error.getMessage(), request.path()))
+            .onErrorResume(error -> accessControlError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> updateUserPassword(ServerRequest request) {
+        AdminS3AccessControlProvider provider = accessControlProviderIfConfigured();
+        if (provider == null) {
+            return accessControlUnavailable(request.path());
+        }
+        String username = request.pathVariable("username");
+        return request.bodyToMono(UpdatePasswordCommand.class)
+            .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body is required")))
+            .flatMap(cmd -> provider.updateUserPassword(username, cmd.password()))
+            .flatMap(this::ok)
+            .onErrorResume(IllegalArgumentException.class,
+                error -> badRequest("invalid-user-password", error.getMessage(), request.path()))
+            .onErrorResume(error -> accessControlError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> revokeUser(ServerRequest request) {
+        AdminS3AccessControlProvider provider = accessControlProviderIfConfigured();
+        if (provider == null) {
+            return accessControlUnavailable(request.path());
+        }
+        String username = request.pathVariable("username");
+        return provider.revokeUser(username)
+            .flatMap(this::ok)
+            .onErrorResume(IllegalArgumentException.class,
+                error -> notFound("user-not-found", error.getMessage(), request.path(),
+                    Map.of("collection", link("/admin/security/users"))))
+            .onErrorResume(error -> accessControlError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> authenticateSession(ServerRequest request) {
+        AdminS3AccessControlProvider provider = accessControlProviderIfConfigured();
+        if (provider == null) {
+            return accessControlUnavailable(request.path());
+        }
+        return request.bodyToMono(ConsoleLoginCommand.class)
+            .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body is required")))
+            .flatMap(cmd -> provider.authenticateSession(new AdminS3AccessControlProvider.ConsoleLoginRequest(
+                cmd.username(),
+                cmd.password(),
+                Boolean.TRUE.equals(cmd.quickConnect()))))
+            .flatMap(session -> ok(Map.of(
+                "authenticated", true,
+                "accountType", session.accountType(),
+                "principal", session.principal(),
+                "accessKey", session.accessKey(),
+                "secretKey", session.secretKey(),
+                "region", session.region(),
+                "rules", session.rules())))
+            .onErrorResume(SecurityException.class, error ->
+                ServerResponse.status(HttpStatus.UNAUTHORIZED)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(errorBody("invalid-console-credentials",
+                        safeMessage(error), request.path(), adminLinks())))
+            .onErrorResume(IllegalArgumentException.class,
+                error -> badRequest("invalid-console-login", error.getMessage(), request.path()))
+            .onErrorResume(error -> accessControlError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> accessControlUnavailable(String path) {
+        return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(errorBody("s3-access-control-provider-not-configured",
+                "Local S3 access-control provider is not configured", path, adminLinks()));
+    }
+
+    private Mono<ServerResponse> accessControlError(Throwable error, String path) {
+        return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(errorBody("s3-access-control-unavailable",
+                safeMessage(error), path,
+                Map.of("availability", "unavailable"), adminLinks()));
     }
 
     private AdminMultipartExpiryPolicyProvider expiryPolicyProviderIfConfigured() {
@@ -740,6 +980,18 @@ public class AdminRouter {
     public record AdminRoute(String methods, String pathPattern, String purpose) { }
 
     record BucketQuotaCommand(long quotaBytes) { }
+
+    record GrantPayload(String bucket, String keyPrefix, String permission) { }
+
+    record CreateAccessKeyCommand(String principal, String accessKey, List<GrantPayload> grants) { }
+
+    record UpdateGrantsCommand(List<GrantPayload> grants) { }
+
+    record CreateUserCommand(String username, String password, List<GrantPayload> grants) { }
+
+    record UpdatePasswordCommand(String password) { }
+
+    record ConsoleLoginCommand(String username, String password, Boolean quickConnect) { }
 
     record StoragePolicyCommand(
             String storageClassId,
