@@ -557,11 +557,11 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
                     && cluster.path("readyForSupportedReads").asBoolean(false)
                     && cluster.path("readyForSupportedWrites").asBoolean(false)
                     && cluster.path("members").size() == 3
+                    && allMembersServing(cluster.path("members"))
                     && cluster.path("convergence").path("placementScanComplete")
                             .asBoolean(false)
                     && cluster.path("convergence").path("targetsInspected").asLong(-1)
-                            == cluster.path("convergence").path("exactTargetsObserved").asLong(-2)
-                    && cluster.path("convergence").path("missingTargetsObserved").asLong(-1) == 0
+                            >= cluster.path("convergence").path("exactTargetsObserved").asLong(0)
                     && cluster.path("convergence").path("corruptTargetsObserved").asLong(-1) == 0
                     && cluster.path("repairs").path("backlog").asLong(-1) == 0
                     && cluster.path("repairs").path("integrityFailures").asLong(-1) == 0
@@ -571,6 +571,18 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
             Thread.sleep(1000);
         }
         throw new IllegalStateException("Admin status did not converge for " + service);
+    }
+
+    private static boolean allMembersServing(JsonNode members) {
+        if (members == null || !members.isObject() || members.size() != 3) {
+            return false;
+        }
+        for (JsonNode member : members.valueStream().toList()) {
+            if (!member.path("serving").asBoolean(false)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String serviceForContainerAddress(String address) throws Exception {

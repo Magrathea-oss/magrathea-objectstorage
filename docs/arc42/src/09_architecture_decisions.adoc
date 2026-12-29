@@ -546,4 +546,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |`PARANOID_MODE` v2 4-step windowed transform composition (`DEDUP,COMPRESS,CRYPT,ERASURE_CODING`, Schema-4), fail-closed contradiction validator, mid-pipeline shard rollback, concurrent `DedupArtifactPinRegistry` GC fence, and distributed Ratis cluster parity (`SNAPSHOT_VERSION_11`)
 |✅ Accepted (2026-12-27)
 
+|link:../../adr/0136-canonical-roadmap-closure-local-eventing-abac-inventory-and-ha3-soak.md[0136]
+|Canonical roadmap closure — local Bucket Notification webhooks & sink buckets, Bucket ABAC runtime authorization, S3 Metadata Tables & Bucket Inventory (`CSV`/`JSON` + MD5 manifest), full transform composition & preflight specs (`REQ-TRANSFORM-004..008`, `REQ-PERF-041`), 22-module OWASP NVD scan & 21-module CycloneDX SBOM (`REQ-QUAL-003/004`, `REQ-SUPPLY-001`), Dark UI visual acceptance (`SB-24`), and 900s Fixed-HA3 soak characterization (`96/111 implemented-and-validated`, `1 partial` `PutObject` gated by `REQ-CLUSTER-055`, `14 config-only`)
+|✅ Accepted (2026-12-29)
+
 |===

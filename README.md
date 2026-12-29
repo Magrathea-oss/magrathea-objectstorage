@@ -4,24 +4,26 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-green)](https://spring.io/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-An AWS S3-compatible object storage service built with **Spring Boot 4.2 WebFlux**,
-**Java 21**, Domain-Driven Design, and hexagonal architecture. Provides the
-public S3 REST API (`s3-reactive-api-adapter`) alongside a separate internal
-Admin JSON API and Vue.js UI (`admin-api-adapter` / `magrathea-ui`).
+An AWS S3-compatible multi-protocol object storage server built with **Spring Boot 4.2 WebFlux**,
+**Java 21**, Domain-Driven Design, and hexagonal architecture. Exposes one unified namespace across
+**S3** (`s3-reactive-api-adapter`), **WebDAV** (`webdav-reactive-api-adapter`), and **SMB / Samba VFS**
+(`samba-vfs-gateway-grpc-adapter`), paired with an embedded **Storage Console & Admin Control Plane**
+(`admin-api-adapter` / `magrathea-ui`).
 
-> **Status:** Active development (Spring Boot 4.2.0 platform baseline).
-> Single-node durable `storage-engine` is the default product backend; cluster
-> HA, transforms, and remaining S3 semantic gaps are tracked in the appendices
-> and roadmap. Previous detailed status notes are preserved in
-> [docs/reports/legacy-readme-status.md](docs/reports/legacy-readme-status.md).
+> **Status:** Active development (Spring Boot 4.2.0 platform baseline; see [ADR 0136](docs/adr/0136-canonical-roadmap-closure-local-eventing-abac-inventory-and-ha3-soak.md)).
+> In the 111-operation S3 matrix ([docs/api-coverage.md](docs/api-coverage.md)), **96** operations are
+> `@implemented-and-validated`, **1** (`PutObject`) remains conservatively `@partial` solely pending a
+> bounded HA3 soak resource profile for `REQ-CLUSTER-055` (after 992/992 byte-verified 900s HA3 soak
+> durability), and **14** external AWS Cloud-only operations remain `@config-only`. Previous status
+> notes are preserved in [docs/reports/legacy-readme-status.md](docs/reports/legacy-readme-status.md).
 
 ## Features
 
-- **S3-compatible reactive API** — non-blocking WebFlux streaming for object CRUD, multipart uploads, and bucket configuration.
-- **Durable Storage Engine** — filesystem-persisted metadata and content with atomic temp-file/rename commits.
-- **Clean hexagonal DDD** — zero-dependency domain modules separated from adapters and infrastructure.
-- **Cluster & fault-injection foundations** — Ratis control plane, gRPC replica data path, and bounded EC reconstruction.
-- **Evidence-based verification** — JavaSpec, Cucumber BDD, WebTestClient, AWS CLI probes, and JaCoCo coverage (`-Pcoverage`).
+- **Unified S3, WebDAV & SMB namespace** — non-blocking WebFlux S3 API (CRUD, versioning, Object Lock WORM, conditional writes/copies, streaming S3 Select, local webhook/sink notifications, ABAC, and CSV/JSON bucket inventories) sharing 1:1 buckets with WebDAV and Samba VFS.
+- **Durable Storage Engine & Reversible Transforms** — atomic filesystem manifests (Schema-4), streaming 64 KiB SSE-S3/SSE-C & Vault Transit KMS, GZIP/ZSTD/LZ4 compression, Reed-Solomon erasure coding, and `PARANOID_MODE` v2 (`DEDUP → COMPRESS → CRYPT → EC`) with concurrent GC pin fencing.
+- **Clean hexagonal DDD** — zero-dependency pure-Java domain modules separated from reactive application ports, protocol adapters, and infrastructure.
+- **Fixed-HA3 Cluster & Calendar Maintenance** — embedded Apache Ratis consensus control plane, UUID-bound mTLS gRPC replica data path, and request-isolated UTC maintenance calendar (scrub, GC, anti-entropy, multipart expiry).
+- **Evidence-based verification** — 1,016 Gherkin scenarios across 68 feature files, JavaSpec, WebTestClient, AWS CLI probes, Playwright UI checks, OWASP NVD scan, and 21-module CycloneDX SBOMs.
 
 ## Quick Start
 

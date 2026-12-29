@@ -129,6 +129,10 @@ Klicken Sie unter **Buckets & Protection** bei einem Bucket (z. B. `macbook-back
 .Konfiguration von 50-GiB-Quote, SSE-S3-Verschlüsselung, 30-Tage-WORM-Schutz und Lifecycle für macbook-backup
 image::08-admin-bucket-quota.png[Browserfenster unter http://127.0.0.1:8081/workspace?section=buckets mit geöffnetem Configure-Bucket-Panel für macbook-backup]
 
+=== Webhook-Benachrichtigungen, Tag-basierter Zugriff (ABAC) & Bucket-Inventar
+
+Über den S3-Endpunkt (`:8080`) unterstützt jeder Bucket zudem lokale Echtzeit-Ereignisse per `http://`/`https://`-Webhook oder Event-Sink-Bucket (`?notification`), dynamische Tag-Autorisierung (**ABAC**, `?abac`) sowie `CSV`/`JSON`-Inventarberichte inklusive MD5-geprüfter `manifest.json`/`manifest.checksum` und lokaler `journal`-/`inventory`-Metadatentabellen (`?inventory`, `?metadataTable`).
+
 === Laufwerkszustand & Automatische Datenpflege prüfen
 
 Unter **Data hygiene** (`/admin/data-hygiene`), **Observability** und **Storage devices** prüfen Sie schreibgeschützt den Zustand aller Laufwerke sowie die periodische Integritätsprüfung und Speicherbereinigung.

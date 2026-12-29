@@ -129,6 +129,10 @@ Pulse **Configure** en cualquier tarjeta de **Buckets & Protection** (p. ej. `ma
 .Configuración de cuota de 50 GiB, cifrado SSE-S3, WORM Object Lock de 30 días y Lifecycle en macbook-backup
 image::08-admin-bucket-quota.png[Ventana del navegador en http://127.0.0.1:8081/workspace?section=buckets mostrando el panel Configure Bucket para macbook-backup]
 
+=== Notificaciones Webhook, Acceso Basado en Etiquetas (ABAC) e Inventario
+
+A través del endpoint S3 (`:8080`), cada bucket admite también notificaciones JSON en tiempo real hacia webhooks `http://`/`https://` o buckets locales (`?notification`), autorización dinámica por etiquetas (**ABAC**, `?abac`) e informes de inventario `CSV`/`JSON` con `manifest.json` y `manifest.checksum` verificados por MD5 junto con tablas locales `journal` e `inventory` (`?inventory`, `?metadataTable`).
+
 === Estado de Discos y Tareas Automáticas de Limpieza
 
 Desde **Data hygiene** (`/admin/data-hygiene`), **Observability** y **Storage devices** puede revisar en modo de solo lectura la salud de los discos y las verificaciones periódicas de integridad y limpieza de espacio.

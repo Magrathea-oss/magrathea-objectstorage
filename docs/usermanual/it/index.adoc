@@ -159,6 +159,14 @@ Premi **Configure** su qualsiasi bucket in **Buckets & Protection** per impostar
 .Configurazione di quota 50 GiB, cifratura SSE-S3, blocco WORM 30 giorni e Lifecycle su macbook-backup
 image::08-admin-bucket-quota.png[Finestra del browser su http://127.0.0.1:8081/workspace?section=buckets con pannello Configure Bucket per macbook-backup]
 
+=== Notifiche Webhook, Accesso Basato su Tag (ABAC) e Inventario Bucket
+
+Tramite l'endpoint S3 standard (`:8080`), ogni bucket supporta inoltre tre funzioni locali di automazione e governance senza dipendenze cloud esterne:
+
+* **Notifiche Webhook e Bucket Event-Sink (`?notification`):** invia eventi JSON in tempo reale (`s3:ObjectCreated:*`, `s3:ObjectRemoved:*`, `s3:ObjectTagging:*`) verso webhook `http://` o `https://` locali (es. n8n, Home Assistant o script di indicizzazione) oppure registra gli eventi direttamente in un bucket locale dedicato, con filtri opzionali per prefisso/suffisso.
+* **Controllo Accessi Basato su Tag (ABAC, `?abac`):** applica regole dinamiche di autorizzazione confrontando i tag dell'utente/principale con i tag richiesti su bucket e oggetti (`s3:ExistingObjectTag/*`, `s3:RequestObjectTag/*`).
+* **Report Inventario e Tabelle Metadati (`?inventory`, `?metadataTable`):** genera inventari `CSV` o `JSON` completi di file `manifest.json` e `manifest.checksum` verificati tramite MD5 in un bucket di destinazione, affiancati dalle tabelle metadati locali `journal` e `inventory`.
+
 === Controllare Dischi, Pulizia Automatica e Riferimento Pagine Admin
 
 Il server esegue in autonomia controlli periodici di integrità dei dati (*scrub*) e pulizia dello spazio non più utilizzato (*garbage-collection* e caricamenti incompleti scaduti), consultabili in sola lettura da **Data hygiene** (`/admin/data-hygiene`) e **Observability** (`/admin/observability`).

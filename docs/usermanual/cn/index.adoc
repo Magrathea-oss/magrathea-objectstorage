@@ -129,6 +129,10 @@ image::07-admin-access-keys.png[浏览器访问 http://127.0.0.1:8081/workspace?
 .为 macbook-backup 配置 50 GiB 容量配额、SSE-S3 加密、30 天 WORM 锁定与 Lifecycle 自动清理
 image::08-admin-bucket-quota.png[浏览器访问 http://127.0.0.1:8081/workspace?section=buckets 展示 macbook-backup 的 Configure Bucket 配置面板]
 
+=== Webhook 事件通知、基于标签的访问控制 (ABAC) 与存储桶清单报表
+
+通过标准 S3 端口 (`:8080`)，每个存储桶还原生支持本地实时 `http://`/`https://` Webhook 或事件接收存储桶通知 (`?notification`)、基于项目/部门标签的动态访问授权 (**ABAC**, `?abac`)，以及附带 MD5 校验 `manifest.json`/`manifest.checksum` 的 `CSV`/`JSON` 清单报表与本地 `journal`/`inventory` 元数据表 (`?inventory`, `?metadataTable`)。
+
 === 检查磁盘状态与自动维护任务
 
 在 **Data hygiene** (`/admin/data-hygiene`)、**Observability** 与 **Storage devices** 页面中，可只读查看磁盘健康度以及后台自动执行的完整性校验与空间回收状态。

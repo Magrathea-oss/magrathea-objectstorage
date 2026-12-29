@@ -159,6 +159,14 @@ Click **Configure** on any bucket in **Buckets & Protection** to set or update i
 .Configuring a 50 GiB quota, SSE-S3 encryption, 30-day WORM Object Lock, and Lifecycle cleanup on macbook-backup
 image::08-admin-bucket-quota.png[Browser window at http://127.0.0.1:8081/workspace?section=buckets showing Configure Bucket panel for macbook-backup]
 
+=== Webhook Notifications, Tag-Based Access (ABAC), and Bucket Inventory
+
+Over the standard S3 endpoint (`:8080`), every bucket also supports three local automation and governance features with zero external cloud dependencies:
+
+* **Webhook & Event-Sink Notifications (`?notification`):** send real-time `s3:ObjectCreated:*`, `s3:ObjectRemoved:*`, and `s3:ObjectTagging:*` JSON payloads to local `http://` or `https://` automation webhooks, or append structured event JSON files into a designated local event-sink bucket, with optional prefix/suffix filters.
+* **Tag-Based Access Control (ABAC, `?abac`):** enforce dynamic attribute-based authorization matching user/principal tags against required bucket and object tags (`s3:ExistingObjectTag/*`, `s3:RequestObjectTag/*`).
+* **Bucket Inventory & Metadata Tables (`?inventory`, `?metadataTable`):** generate `CSV` or `JSON` inventory reports—complete with MD5-verified `manifest.json` and `manifest.checksum` files—into a report bucket, paired with live local `journal` and `inventory` metadata tables.
+
 === Checking Disks, Automated Maintenance, and Admin Reference
 
 Magrathea automatically runs background data-integrity checks (*scrub*) and space reclamation (*garbage-collection* and expired incomplete upload cleanup) on an internal schedule. Open **Data hygiene** (`/admin/data-hygiene`) and **Observability** (`/admin/observability`) to review their latest status safely in read-only mode.
