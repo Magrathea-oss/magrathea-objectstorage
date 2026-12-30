@@ -1,0 +1,161 @@
+{
+  "generatedAtUtc" : "2026-12-30T13:52:42Z",
+  "provenance" : {
+    "os" : "Linux",
+    "kernel" : "7.3.9-1-cachyos",
+    "arch" : "x86_64",
+    "cpuModel" : "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "logicalCores" : 32,
+    "hostRamGiB" : 121.49,
+    "javaRuntime" : "openjdk version \"27.0.1.1\" 2026-11-17",
+    "provenanceSha256" : "65608a8d953f590b0a6705d6778c05ecaa51d608c113a17bd5732237480c87ca"
+  },
+  "regime1SustainedWindows" : [ {
+    "window" : 1,
+    "ops" : 160,
+    "errors" : 0,
+    "opsPerSec" : 1861.0,
+    "mibPerSec" : 116.31,
+    "p50Ms" : 6.878,
+    "p95Ms" : 12.52,
+    "p99Ms" : 15.646,
+    "p999Ms" : 16.974,
+    "cpuMsPerReq" : 7.25,
+    "cpuSecPerGiB" : 118.784,
+    "rssMiB" : 1740.73
+  }, {
+    "window" : 2,
+    "ops" : 160,
+    "errors" : 0,
+    "opsPerSec" : 1957.98,
+    "mibPerSec" : 122.37,
+    "p50Ms" : 6.938,
+    "p95Ms" : 11.495,
+    "p99Ms" : 16.907,
+    "p999Ms" : 17.194,
+    "cpuMsPerReq" : 8.3125,
+    "cpuSecPerGiB" : 136.192,
+    "rssMiB" : 1769.25
+  }, {
+    "window" : 3,
+    "ops" : 160,
+    "errors" : 0,
+    "opsPerSec" : 1762.96,
+    "mibPerSec" : 110.18,
+    "p50Ms" : 6.95,
+    "p95Ms" : 13.516,
+    "p99Ms" : 15.275,
+    "p999Ms" : 18.407,
+    "cpuMsPerReq" : 9.4375,
+    "cpuSecPerGiB" : 154.624,
+    "rssMiB" : 1790.79
+  }, {
+    "window" : 4,
+    "ops" : 160,
+    "errors" : 0,
+    "opsPerSec" : 1743.37,
+    "mibPerSec" : 108.96,
+    "p50Ms" : 6.981,
+    "p95Ms" : 18.368,
+    "p99Ms" : 22.04,
+    "p999Ms" : 23.829,
+    "cpuMsPerReq" : 9.125,
+    "cpuSecPerGiB" : 149.504,
+    "rssMiB" : 1808.91
+  } ],
+  "regime2ColdVsHotRead" : {
+    "objectsRead" : 32,
+    "objectSizeBytes" : 524288,
+    "evictedFiles" : 2067,
+    "evictedBytes" : 59351464,
+    "coldDiskMibPerSec" : 247.82,
+    "coldDiskP50Ms" : 1.682,
+    "coldDiskP99Ms" : 5.857,
+    "hotCacheMibPerSec" : 324.24,
+    "hotCacheP50Ms" : 1.458,
+    "hotCacheP99Ms" : 1.932
+  },
+  "regime3HighCardinalityScaling" : [ {
+    "objectCount" : 250,
+    "rssMiB" : 1891.61,
+    "pointHeadMs" : 1.957,
+    "listPage100Ms" : 9.07,
+    "secondarySearchMs" : 3.424,
+    "secondarySearchStatus" : 200
+  }, {
+    "objectCount" : 1000,
+    "rssMiB" : 3114.38,
+    "pointHeadMs" : 1.927,
+    "listPage100Ms" : 4.3,
+    "secondarySearchMs" : 2.462,
+    "secondarySearchStatus" : 200
+  }, {
+    "objectCount" : 2500,
+    "rssMiB" : 7192.25,
+    "pointHeadMs" : 1.574,
+    "listPage100Ms" : 2.588,
+    "secondarySearchMs" : 1.988,
+    "secondarySearchStatus" : 200
+  } ],
+  "regime4ModularPipelineAndPostQuantum" : [ {
+    "storageClass" : "PLAIN",
+    "objectsWritten" : 24,
+    "logicalBytesWritten" : 3145728,
+    "writeMibPerSec" : 61.09,
+    "writeP50Ms" : 1.941,
+    "writeP99Ms" : 2.761,
+    "readVerifyMs" : 2.292,
+    "cpuMsPerReq" : 6.25,
+    "integrityVerified" : true
+  }, {
+    "storageClass" : "STANDARD",
+    "objectsWritten" : 24,
+    "logicalBytesWritten" : 3145728,
+    "writeMibPerSec" : 17.4,
+    "writeP50Ms" : 6.891,
+    "writeP99Ms" : 8.864,
+    "readVerifyMs" : 8.962,
+    "cpuMsPerReq" : 11.6667,
+    "integrityVerified" : true
+  }, {
+    "storageClass" : "ZSTD",
+    "objectsWritten" : 24,
+    "logicalBytesWritten" : 3145728,
+    "writeMibPerSec" : 45.49,
+    "writeP50Ms" : 2.288,
+    "writeP99Ms" : 11.201,
+    "readVerifyMs" : 5.126,
+    "cpuMsPerReq" : 4.1667,
+    "integrityVerified" : true
+  }, {
+    "storageClass" : "AES_GCM",
+    "objectsWritten" : 24,
+    "logicalBytesWritten" : 3145728,
+    "writeMibPerSec" : 27.29,
+    "writeP50Ms" : 4.009,
+    "writeP99Ms" : 10.238,
+    "readVerifyMs" : 5.01,
+    "cpuMsPerReq" : 7.0833,
+    "integrityVerified" : true
+  }, {
+    "storageClass" : "PARANOID_MODE",
+    "objectsWritten" : 24,
+    "logicalBytesWritten" : 3145728,
+    "writeMibPerSec" : 23.89,
+    "writeP50Ms" : 3.526,
+    "writeP99Ms" : 34.393,
+    "readVerifyMs" : 13.293,
+    "cpuMsPerReq" : 12.9167,
+    "integrityVerified" : true
+  } ],
+  "manifestSha256" : "dfa8bd04709a118f84f87b956a51ae08a643500fff51934e47d4fcc4ba3076a0",
+  "regime5RatisHa3FailureAndConvergence" : {
+    "clusterVoters" : 3,
+    "stoppedVoter" : "B",
+    "degradedQuorumCommits" : 15,
+    "lostCommits" : 0,
+    "leaderLastAppliedIndex" : 54,
+    "rejoinedVoterLastAppliedIndex" : 54,
+    "rebuildConvergenceMs" : 2117
+  }
+}

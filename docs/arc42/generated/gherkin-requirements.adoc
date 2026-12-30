@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 73
-* Scenarios discovered: 1031
+* Feature files scanned: 75
+* Scenarios discovered: 1035
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -28,7 +28,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |15
-|`@implemented-and-validated` |867
+|`@implemented-and-validated` |871
 |`@implemented-not-e2e-validated` |16
 |`@not-implemented` |11
 |`@partial` |8
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |473
-|`unknown/not-tagged` |290
+|`unknown/not-tagged` |294
 |===
 
 ==== Classification tag counts
@@ -92,9 +92,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |801
+|`@functional-requirement` |803
 |`@non-functional-requirement` |568
-|`unknown/not-tagged` |121
+|`unknown/not-tagged` |123
 |===
 
 === Scenarios by Stakeholder Audience, Feature, and Requirement ID
@@ -172,6 +172,65 @@ Feature files that still use the generic `Feature` keyword; review and classify 
   And a workload identity is allowed for authorized bucket writes until revoked, after which writes are denied with zero persistence
   And an OIDC federated Admin caller with read-only scope can read admin state but is denied admin mutations with zero persistent effects
   And standalone LAN homelab operation succeeds only when the developer profile is explicitly enabled while default mode fails closed
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/phase-ka2-ecosystem-conformance.feature
+
+* Feature title: Feature: Wave 6 (KA-2) External S3 Conformance Matrix (ceph/s3-tests Categories), 5-Algorithm Checksums, and Multi-Client Certification
+* Feature tags: `@ka2-ecosystem-conformance`, `@adr-0145`, `@requirement`
+
+===== REQ-COMPAT-001
+
+====== Scenario: Reproducible ceph/s3-tests functional category suite passes 100 percent of executed wire-level checks including fail-closed 5-algorithm checksum tamper rejection
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka2-ecosystem-conformance.feature:5`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-COMPAT-001`, `REQ-COMPAT-002`
+|Classification |`@functional-requirement`
+|Capability area tags |`@ka2-ecosystem-conformance`, `@adr-0145`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@ka2-ecosystem-conformance`, `@adr-0145`, `@requirement`, `@REQ-COMPAT-001`, `@REQ-COMPAT-002`, `@functional-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live secured Magrathea server exposing all 5 active protocols and S3 Tables
+  When "scripts/conformance/run-s3-conformance-suite.sh" executes the ceph/s3-tests functional category matrix against the live S3 endpoint
+  Then every executed ceph/s3-tests functional category reports a 100.0 percent pass rate with zero failures
+  And all 5 flexible checksum algorithms "CRC32", "CRC32C", "SHA1", "SHA256", and "CRC64NVME" reject single-bit payload tampering with HTTP 400 "BadDigest" and echo verified checksums on HEAD and GetObjectAttributes
+----
+
+===== REQ-COMPAT-003
+
+====== Scenario: Real AWS SDK for Java v2, curl SigV4, unified magrathea CLI, Iceberg REST v1, WebDAV RFC 4918, and Magrathea Drive interoperate over one bucket namespace and publish docs/conformance-matrix.md
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka2-ecosystem-conformance.feature:12`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-COMPAT-003`, `REQ-COMPAT-004`, `REQ-COMPAT-005`
+|Classification |`@functional-requirement`
+|Capability area tags |`@ka2-ecosystem-conformance`, `@adr-0145`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@ka2-ecosystem-conformance`, `@adr-0145`, `@requirement`, `@REQ-COMPAT-003`, `@REQ-COMPAT-004`, `@REQ-COMPAT-005`, `@functional-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live secured Magrathea server exposing all 5 active protocols and S3 Tables
+  When an AWS SDK for Java v2 S3Client executes PutObject, GetObject, Multipart Upload, and GetObjectAttributes across all 5 checksum algorithms on bucket "ka2-polyglot-space"
+  And curl HTTP client, unified "magrathea" CLI, WebDAV RFC 4918 client, Magrathea Drive "/sync/v1" client, and Apache Iceberg REST Catalog v1 "/iceberg/v1" operate against the same server
+  Then every client reads byte-identical objects across protocols and "docs/conformance-matrix.md" records exact category pass rates, verified clients, and transparent known limitations
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/requirements/phase-ka3-datalake.feature
@@ -501,6 +560,66 @@ Feature files that still use the generic `Feature` keyword; review and classify 
   Then every unified CLI command exits with status 0 and "magrathea perf" reports positive throughput with zero errors
   When "scripts/build-airgap-bundle.sh" packages the offline distribution into a staging directory
   Then the generated air-gap archive and its internal "SHA256SUMS" manifest verify cleanly alongside Helm chart and Grafana dashboard assets
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/phase-ka6-public-proof.feature
+
+* Feature title: Feature: Wave 6 (KA-6) Scientific Multi-Regime Sustained Benchmark Harness, CPU-per-Request Telemetry, Post-Quantum Pipeline Matrix, and Ratis HA3 Failure Convergence
+* Feature tags: `@ka6-public-proof`, `@adr-0145`, `@requirement`
+
+===== REQ-PROOF-001
+
+====== Scenario: Scientific benchmark harness executes steady-state windows, POSIX_FADV_DONTNEED cold-disk reads, high-cardinality LSM scaling, and the 5-policy Post-Quantum PARANOID_MODE matrix with SHA-256 provenance
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka6-public-proof.feature:5`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-PROOF-001`, `REQ-PROOF-002`, `REQ-PROOF-003`, `REQ-PROOF-004`
+|Classification |unknown/not-tagged
+|Capability area tags |`@ka6-public-proof`, `@adr-0145`, `@performance-requirement`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@ka6-public-proof`, `@adr-0145`, `@requirement`, `@REQ-PROOF-001`, `@REQ-PROOF-002`, `@REQ-PROOF-003`, `@REQ-PROOF-004`, `@performance-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live secured Magrathea server configured with "PLAIN", "STANDARD", "ZSTD", "AES_GCM", and Post-Quantum "PARANOID_MODE" storage policies
+  When "scripts/benchmarks/run-sustained-suite.sh" executes with "ka6_host_interference_sampler.py" monitoring foreign CPU processes
+  Then Regime 1 records multi-window throughput, P50/P95/P99/P99.9 latencies, RSS RAM, and positive per-request "cpuMsPerReq" telemetry with zero request errors
+  And Regime 2 evicts OS page-cache pages via "POSIX_FADV_DONTNEED" and records verified cold-disk vs hot-cache read throughput
+  And Regime 3 scales bucket cardinality on "OrderedDiskReferenceIndex" with bounded RSS and sub-20ms indexed secondary tag search
+  And Regime 4 verifies 100 percent byte integrity across "PLAIN", "STANDARD", "ZSTD", "AES_GCM", and Post-Quantum "PARANOID_MODE" while recording hardware SHA-256 provenance and host-interference TSV audit
+----
+
+===== REQ-PROOF-005
+
+====== Scenario: Regime 5 three-voter UUID-bound mTLS Ratis HA3 cluster sustains zero-loss quorum commits across live follower failure and converges upon voter restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka6-public-proof.feature:14`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-PROOF-005`
+|Classification |unknown/not-tagged
+|Capability area tags |`@ka6-public-proof`, `@adr-0145`, `@reliability-requirement`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@ka6-public-proof`, `@adr-0145`, `@requirement`, `@REQ-PROOF-005`, `@reliability-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a real three-voter UUID-bound mTLS Ratis HA3 cluster with voters "A", "B", and "C"
+  When continuous object publications commit across the cluster while voter "B" is stopped mid-stream and subsequently restarted
+  Then 100 percent of quorum publications during voter "B" outage succeed with zero data loss and restarted voter "B" converges to the authoritative Raft log index
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/requirements/wave3-paranoid-dedup-gc-and-cluster-parity.feature

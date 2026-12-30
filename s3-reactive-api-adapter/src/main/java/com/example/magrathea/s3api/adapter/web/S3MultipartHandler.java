@@ -10,6 +10,9 @@ import com.example.magrathea.objectstore.domain.valueobject.UploadId;
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveMultipartUploadService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
+import com.example.magrathea.objectstore.reactive.repository.application.InvalidObjectChecksumException;
+import com.example.magrathea.objectstore.reactive.repository.application.ObjectChecksumMismatchException;
+import com.example.magrathea.s3api.adapter.web.headers.S3DeclaredChecksumStreamValidator;
 import com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor;
 import com.example.magrathea.s3api.capacity.S3CapacityProperties;
 import com.example.magrathea.s3api.dto.query.ErrorQuery;
@@ -277,21 +280,41 @@ public class S3MultipartHandler {
                     if (!upload.isActive()) {
                         return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
                     }
-                    return partStore.savePart(upload, PartNumber.of(partNumber), request.bodyToFlux(DataBuffer.class))
+                    var declaredChecksum = S3RequestExtractor.extractChecksum(request);
+                    boolean enforceAllChecksums = request.headers().firstHeader("Authorization") != null
+                        || request.queryParam("X-Amz-Signature").isPresent();
+                    var verifiedPartBody = S3DeclaredChecksumStreamValidator.wrap(
+                        request.bodyToFlux(DataBuffer.class), declaredChecksum, enforceAllChecksums);
+                    return partStore.savePart(upload, PartNumber.of(partNumber), verifiedPartBody)
                         .flatMap(storedPart -> {
                             var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
                                 PartNumber.of(partNumber), storedPart.etag(), storedPart.size()
                             );
                             return recordUploadedPartSerialized(uploadId, part)
-                                .then(ServerResponse.ok()
-                                    .header("ETag", storedPart.etag())
-                                    .contentType(MediaType.APPLICATION_XML)
-                                    .bodyValue(UploadPartResultQuery.from(storedPart.etag())));
+                                .then(Mono.defer(() -> {
+                                    var respBuilder = ServerResponse.ok()
+                                        .header("ETag", storedPart.etag())
+                                        .contentType(MediaType.APPLICATION_XML);
+                                    if (declaredChecksum != null && declaredChecksum.checksums() != null) {
+                                        for (var cv : declaredChecksum.checksums()) {
+                                            if (cv.algorithm() != com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.MD5) {
+                                                respBuilder.header(
+                                                    "x-amz-checksum-" + cv.algorithm().apiName(),
+                                                    cv.base64Value());
+                                            }
+                                        }
+                                    }
+                                    return respBuilder.bodyValue(UploadPartResultQuery.from(storedPart.etag()));
+                                }));
                         });
                 })
                 .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found"))));
+                    .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found")))
+                .onErrorResume(ObjectChecksumMismatchException.class,
+                    error -> xmlError(HttpStatus.BAD_REQUEST, "BadDigest", error.getMessage()))
+                .onErrorResume(InvalidObjectChecksumException.class,
+                    error -> xmlError(HttpStatus.BAD_REQUEST, "InvalidDigest", error.getMessage())));
     }
 
     /** POST /{bucket}/{key}?uploadId=... — Complete multipart upload */

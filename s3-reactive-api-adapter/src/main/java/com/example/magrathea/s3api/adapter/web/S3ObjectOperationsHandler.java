@@ -9,6 +9,7 @@ import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
+import com.example.magrathea.s3api.adapter.web.headers.S3DeclaredChecksumStreamValidator;
 import com.example.magrathea.s3api.adapter.web.headers.S3Header;
 import com.example.magrathea.s3api.capacity.S3CapacityProperties;
 import com.example.magrathea.s3api.capacity.S3EntityTooLargeException;
@@ -179,6 +180,11 @@ public class S3ObjectOperationsHandler {
             }
         }
         var checksum = S3RequestExtractor.extractChecksum(request);
+        boolean enforceAllChecksums = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
+        var verifiedContent = (plaintextMeasurements == null)
+            ? S3DeclaredChecksumStreamValidator.wrap(content, checksum, enforceAllChecksums)
+            : content;
         ConditionalWritePrecondition writePrecondition;
         try {
             writePrecondition = new ConditionalWritePrecondition(
@@ -202,7 +208,7 @@ public class S3ObjectOperationsHandler {
                             null,
                             initialLength,
                             effectiveMetadata,
-                            content,
+                            verifiedContent,
                             writePrecondition)
                         .flatMap(result -> persistComputedUploadMeasurements(
                                 result.object(), plaintextMeasurements)

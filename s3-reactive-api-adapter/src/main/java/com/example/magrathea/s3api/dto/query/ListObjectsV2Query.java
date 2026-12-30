@@ -23,6 +23,8 @@ public record ListObjectsV2Query(
     String name,
     @JacksonXmlProperty(localName = "Prefix", namespace = S3_XML_NAMESPACE)
     String prefix,
+    @JacksonXmlProperty(localName = "Delimiter", namespace = S3_XML_NAMESPACE)
+    String delimiter,
     @JacksonXmlProperty(localName = "MaxKeys", namespace = S3_XML_NAMESPACE)
     Integer maxKeys,
     @JacksonXmlProperty(localName = "KeyCount", namespace = S3_XML_NAMESPACE)
@@ -40,9 +42,29 @@ public record ListObjectsV2Query(
         namespace = S3_XML_NAMESPACE,
         useWrapping = false)
     @JacksonXmlProperty(localName = "Contents", namespace = S3_XML_NAMESPACE)
-    List<ContentEntry> contents
+    List<ContentEntry> contents,
+    @JacksonXmlElementWrapper(
+        localName = "CommonPrefixes",
+        namespace = S3_XML_NAMESPACE,
+        useWrapping = false)
+    @JacksonXmlProperty(localName = "CommonPrefixes", namespace = S3_XML_NAMESPACE)
+    List<CommonPrefixEntry> commonPrefixes
 ) {
     private static final String S3_XML_NAMESPACE = "http://s3.amazonaws.com/doc/2006-03-01/";
+
+    public ListObjectsV2Query(
+            String name,
+            String prefix,
+            Integer maxKeys,
+            Integer keyCount,
+            Boolean isTruncated,
+            String continuationToken,
+            String nextContinuationToken,
+            String startAfter,
+            List<ContentEntry> contents) {
+        this(name, prefix, null, maxKeys, keyCount, isTruncated,
+            continuationToken, nextContinuationToken, startAfter, contents, null);
+    }
 
     public record ContentEntry(
         @JacksonXmlProperty(localName = "Key", namespace = S3_XML_NAMESPACE)
@@ -52,6 +74,80 @@ public record ListObjectsV2Query(
         @JacksonXmlProperty(localName = "ETag", namespace = S3_XML_NAMESPACE)
         String eTag
     ) {}
+
+    public record CommonPrefixEntry(
+        @JacksonXmlProperty(localName = "Prefix", namespace = S3_XML_NAMESPACE)
+        String prefix
+    ) {}
+
+    public static Mono<ListObjectsV2Query> pageWithDelimiter(
+            String bucket,
+            Flux<S3Object> objects,
+            String prefix,
+            String delimiter,
+            int maxKeys,
+            String afterKey,
+            String continuationToken,
+            String startAfter,
+            ListObjectsV2ContinuationToken tokenCodec) {
+        if (delimiter == null || delimiter.isEmpty()) {
+            return page(bucket, objects, prefix, maxKeys, afterKey, continuationToken, startAfter, tokenCodec);
+        }
+        if (maxKeys < 0 || maxKeys > 1_000) {
+            return Mono.error(new IllegalArgumentException("max-keys must be between 0 and 1000"));
+        }
+        String effPrefix = prefix == null ? "" : prefix;
+        String effAfter = afterKey == null ? "" : afterKey;
+        return objects
+            .filter(obj -> {
+                String k = obj.key().key();
+                return k.startsWith(effPrefix) && S3ObjectKeyOrder.compare(k, effAfter) > 0;
+            })
+            .collectList()
+            .map(matching -> {
+                java.util.TreeMap<String, Object> rolled = new java.util.TreeMap<>(S3ObjectKeyOrder.UTF8);
+                for (S3Object obj : matching) {
+                    String k = obj.key().key();
+                    int idx = k.indexOf(delimiter, effPrefix.length());
+                    if (idx >= 0) {
+                        String cp = k.substring(0, idx + delimiter.length());
+                        rolled.putIfAbsent(cp, new CommonPrefixEntry(cp));
+                    } else {
+                        rolled.put(k, new ContentEntry(k, obj.size(), obj.etag()));
+                    }
+                }
+                boolean truncated = rolled.size() > maxKeys;
+                java.util.List<ContentEntry> pageContents = new java.util.ArrayList<>();
+                java.util.List<CommonPrefixEntry> pagePrefixes = new java.util.ArrayList<>();
+                String lastEmitted = effAfter;
+                int count = 0;
+                for (var entry : rolled.entrySet()) {
+                    if (count >= maxKeys) break;
+                    lastEmitted = entry.getKey();
+                    if (entry.getValue() instanceof ContentEntry ce) {
+                        pageContents.add(ce);
+                    } else if (entry.getValue() instanceof CommonPrefixEntry cpe) {
+                        pagePrefixes.add(cpe);
+                    }
+                    count++;
+                }
+                String nextToken = truncated
+                    ? tokenCodec.encode(new ListObjectsV2ContinuationToken.Cursor(bucket, effPrefix, lastEmitted))
+                    : null;
+                return new ListObjectsV2Query(
+                    bucket,
+                    effPrefix,
+                    delimiter,
+                    maxKeys,
+                    count,
+                    truncated,
+                    continuationToken,
+                    nextToken,
+                    startAfter,
+                    pageContents.isEmpty() ? null : pageContents,
+                    pagePrefixes.isEmpty() ? null : pagePrefixes);
+            });
+    }
 
     /**
      * Builds one lexicographically ordered page from repository-selected candidates.

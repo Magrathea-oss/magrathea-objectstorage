@@ -218,6 +218,7 @@ public class S3BucketOperationsHandler {
     public Mono<ServerResponse> listObjectsV2Xml(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
         var prefix = request.queryParam("prefix").orElse("");
+        var delimiter = request.queryParam("delimiter").orElse(null);
         var startAfter = request.queryParam("start-after").orElse(null);
         var continuationToken = request.queryParam("continuation-token").orElse(null);
         int maxKeys;
@@ -247,21 +248,30 @@ public class S3BucketOperationsHandler {
 
         return bucketService.findByName(bucket)
             .flatMap(b -> S3WebSupport.validateDataPlaneAccess(request, b)
-                .switchIfEmpty(Mono.defer(() -> ListObjectsV2Query.page(bucket,
-                        objectService.findByBucketPage(new S3ObjectListingPageQuery(
-                                bucket, prefix, pageAfterKey, maxKeys + 1,
-                                List.of(S3InternalObjectKeys.PREFIX))),
-                        prefix, maxKeys, pageAfterKey, continuationToken, startAfter,
-                        continuationTokenCodec)
-                    .flatMap(result -> S3WebSupport.recordServerAccessLog(
-                            b, "REST.GET.BUCKET", request, null, 200, 0L, bucketService, objectService)
-                        .then(Mono.defer(() -> {
-                            var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
-                            if (S3WebSupport.isRequesterCharged(request, b)) {
-                                builder.header("x-amz-request-charged", "requester");
-                            }
-                            return builder.bodyValue(result);
-                        }))))))
+                .switchIfEmpty(Mono.defer(() -> {
+                    Mono<ListObjectsV2Query> queryMono = (delimiter == null || delimiter.isEmpty())
+                        ? ListObjectsV2Query.page(bucket,
+                            objectService.findByBucketPage(new S3ObjectListingPageQuery(
+                                    bucket, prefix, pageAfterKey, maxKeys + 1,
+                                    List.of(S3InternalObjectKeys.PREFIX))),
+                            prefix, maxKeys, pageAfterKey, continuationToken, startAfter,
+                            continuationTokenCodec)
+                        : ListObjectsV2Query.pageWithDelimiter(bucket,
+                            objectService.findByBucket(bucket)
+                                .filter(o -> !o.key().key().startsWith(S3InternalObjectKeys.PREFIX)),
+                            prefix, delimiter, maxKeys, pageAfterKey, continuationToken, startAfter,
+                            continuationTokenCodec);
+                    return queryMono
+                        .flatMap(result -> S3WebSupport.recordServerAccessLog(
+                                b, "REST.GET.BUCKET", request, null, 200, 0L, bucketService, objectService)
+                            .then(Mono.defer(() -> {
+                                var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
+                                if (S3WebSupport.isRequesterCharged(request, b)) {
+                                    builder.header("x-amz-request-charged", "requester");
+                                }
+                                return builder.bodyValue(result);
+                            })));
+                })))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));

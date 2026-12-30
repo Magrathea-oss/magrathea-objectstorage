@@ -41,6 +41,8 @@ architecture documentation.
 
 === Additional Top-Level Documents
 
+* link:../../conformance-matrix.md[`docs/conformance-matrix.md`] — Wave 6 (`KA-2`) `ceph/s3-tests` category pass-rates, 5-algorithm checksum matrix, multi-client certification, and transparent known limitations.
+* link:../../benchmarks/sustained-benchmark-report.md[`docs/benchmarks/sustained-benchmark-report.md`] — Wave 6 (`KA-6`) 5-regime scientific benchmark telemetry (`CPU-ms/req`, `POSIX_FADV_DONTNEED` cold-disk reads, `OrderedDiskReferenceIndex` scaling, Post-Quantum `PARANOID_MODE`, Ratis HA3 convergence) and SHA-256 provenance manifest (link:../../benchmarks/sustained-benchmark-manifest.json[`sustained-benchmark-manifest.json`]).
 * link:../../release-policy.md[`docs/release-policy.md`]
 * link:../../admin-ui-plan.md[`docs/admin-ui-plan.md`]
 * link:../../handoff-documenter-to-planner.md[`docs/handoff-documenter-to-planner.md`]
