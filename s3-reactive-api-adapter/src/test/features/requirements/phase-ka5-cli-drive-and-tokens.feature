@@ -1,7 +1,7 @@
 @ka5-cli-drive-and-tokens @adr-0144 @requirement
 Feature: Wave 5 (KA-5) Scoped Admin API Tokens, Unified magrathea CLI, 5th Protocol Magrathea Drive (/sync/v1), and Air-Gap Bundle
 
-  @REQ-NEW-03 @security-requirement @implemented-and-validated
+  @REQ-NEW-03 @functional-requirement @security-requirement @implemented-and-validated
   Scenario: Scoped Admin API Tokens enforce admin:read, bucket:manage, and admin:write authority and fail closed on missing or revoked tokens
     Given a Magrathea server booted with S3 SigV4 security, Admin boundary scoped-token enforcement, and the 5th protocol Magrathea Drive enabled
     When an unauthenticated client calls "/admin/backend-status" on the Admin port
@@ -24,7 +24,7 @@ Feature: Wave 5 (KA-5) Scoped Admin API Tokens, Unified magrathea CLI, 5th Proto
     When the Drive client executes a zero-copy move from "docs/architecture.md" to "published/architecture.md" and rewinds "notes/plan.txt" to its initial v1 versionId
     Then "published/architecture.md" is immediately readable with identical bytes and "notes/plan.txt" head content equals v1
 
-  @REQ-CLI-001 @REQ-CLI-002 @REQ-PKG-006 @operational-requirement @implemented-and-validated
+  @REQ-CLI-001 @REQ-CLI-002 @REQ-PKG-006 @functional-requirement @operational-requirement @implemented-and-validated
   Scenario: Unified magrathea CLI executes status, bucket, key, table, replicate, and perf self-benchmark commands and air-gap packaging produces a SHA-256-verified bundle
     Given a Magrathea server booted with S3 SigV4 security, Admin boundary scoped-token enforcement, and the 5th protocol Magrathea Drive enabled
     When the operator runs "magrathea status", "magrathea bucket list", "magrathea key create/allow/list/revoke", "magrathea table list", "magrathea replicate configure/status", and "magrathea perf"

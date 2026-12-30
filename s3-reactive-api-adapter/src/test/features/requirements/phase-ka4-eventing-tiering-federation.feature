@@ -17,7 +17,7 @@ Feature: Wave 4 (KA-4) Multi-Site WAN S3 Replication, ILM Remote Cold Tiering, a
     When the client invokes S3 RestoreObject on "archive/q4.bin"
     Then the Post-Quantum stub seal and SHA-256 digest verify cleanly and subsequent GetObject and HeadObject return "x-amz-restore" with byte-identical 131072-byte content
 
-  @REQ-FED-001 @REQ-FED-002 @REQ-FED-003 @security-requirement @implemented-and-validated
+  @REQ-FED-001 @REQ-FED-002 @REQ-FED-003 @functional-requirement @security-requirement @implemented-and-validated
   Scenario: Standalone developer homelab profile supports OIDC AssumeRoleWithWebIdentity, LDAP, and Kerberos SPNEGO STS federation with fail-closed X-Amz-Security-Token enforcement
     Given a standalone Magrathea server booted in developer and storage-engine profiles with S3 SigV4 security and WebDAV enabled and zero external servers
     When a client exchanges a Post-Quantum ML-DSA-65 signed OIDC WebIdentityToken via AWS STS "AssumeRoleWithWebIdentity" while an expired OIDC token is rejected fail-closed

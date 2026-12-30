@@ -85,6 +85,51 @@ public final class GaloisField256Codec {
         return parity;
     }
 
+    /**
+     * Compact systematic parity encoder for partial stripes whose active bytes are shorter than
+     * the physical shard size (for example small objects under 1 MiB).
+     *
+     * <p>Because {@code GF(256)} multiplication by zero is identically zero, every parity byte at
+     * offset {@code >= activePrefixLength} is mathematically guaranteed to be {@code 0x00}.
+     * Returning {@code new byte[activePrefixLength]} instead of {@code new byte[1 MiB]} eliminates
+     * multi-MiB per-object heap churn while callers emit the trailing zero bytes zero-copy from a
+     * shared immutable zero buffer.</p>
+     */
+    public static byte[][] encodeParityCompact(
+            byte[][] dataShards, int parityBlocks, long[] logicalSizes, int activePrefixLength) {
+        if (dataShards == null || dataShards.length == 0) {
+            throw new IllegalArgumentException("data shards are required");
+        }
+        if (activePrefixLength < 0) {
+            throw new IllegalArgumentException("activePrefixLength must be >= 0");
+        }
+        ErasureCodingConfig.of(dataShards.length, parityBlocks);
+        int dataBlocks = dataShards.length;
+        byte[][] parity = new byte[parityBlocks][];
+        for (int parityIndex = 0; parityIndex < parityBlocks; parityIndex++) {
+            int shardIndex = dataBlocks + parityIndex;
+            byte[] encoded = new byte[activePrefixLength];
+            for (int dataIndex = 0; dataIndex < dataBlocks; dataIndex++) {
+                byte[] src = dataShards[dataIndex];
+                if (src == null || src.length == 0) {
+                    continue;
+                }
+                int activeLen = (logicalSizes != null && dataIndex < logicalSizes.length)
+                        ? (int) Math.max(0L, Math.min(Math.min(activePrefixLength, src.length),
+                                logicalSizes[dataIndex]))
+                        : Math.min(activePrefixLength, src.length);
+                if (activeLen <= 0) {
+                    continue;
+                }
+                int coefficient = generatorCoefficient(shardIndex, dataIndex, dataBlocks,
+                        parityBlocks);
+                xorScaled(encoded, src, coefficient, activeLen);
+            }
+            parity[parityIndex] = encoded;
+        }
+        return parity;
+    }
+
     public static void reconstructMissingData(
             byte[][] shards,
             int[] selectedShardIndices,

@@ -92,9 +92,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |803
-|`@non-functional-requirement` |568
-|`unknown/not-tagged` |123
+|`@functional-requirement` |808
+|`@non-functional-requirement` |570
+|`unknown/not-tagged` |116
 |===
 
 === Scenarios by Stakeholder Audience, Feature, and Requirement ID
@@ -391,12 +391,12 @@ Feature files that still use the generic `Feature` keyword; review and classify 
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-eventing-tiering-federation.feature:21`
 |Rule |unknown/not-tagged
 |Requirement ID(s) |`REQ-FED-001`, `REQ-FED-002`, `REQ-FED-003`
-|Classification |unknown/not-tagged
+|Classification |`@functional-requirement`
 |Capability area tags |`@ka4-wan-tiering-and-federation`, `@adr-0143`, `@security-requirement`
 |Validation mode tags |unknown/not-tagged
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@ka4-wan-tiering-and-federation`, `@adr-0143`, `@requirement`, `@REQ-FED-001`, `@REQ-FED-002`, `@REQ-FED-003`, `@security-requirement`, `@implemented-and-validated`
+|All tags |`@ka4-wan-tiering-and-federation`, `@adr-0143`, `@requirement`, `@REQ-FED-001`, `@REQ-FED-002`, `@REQ-FED-003`, `@functional-requirement`, `@security-requirement`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -423,12 +423,12 @@ Feature files that still use the generic `Feature` keyword; review and classify 
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-post-quantum-security.feature:5`
 |Rule |unknown/not-tagged
 |Requirement ID(s) |`REQ-PQC-001`, `REQ-PQC-002`
-|Classification |unknown/not-tagged
+|Classification |`@functional-requirement`
 |Capability area tags |`@ka4-post-quantum-security`, `@adr-0143`, `@security-requirement`
 |Validation mode tags |unknown/not-tagged
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@ka4-post-quantum-security`, `@adr-0143`, `@requirement`, `@REQ-PQC-001`, `@REQ-PQC-002`, `@security-requirement`, `@implemented-and-validated`
+|All tags |`@ka4-post-quantum-security`, `@adr-0143`, `@requirement`, `@REQ-PQC-001`, `@REQ-PQC-002`, `@functional-requirement`, `@security-requirement`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -449,12 +449,12 @@ Feature files that still use the generic `Feature` keyword; review and classify 
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-post-quantum-security.feature:11`
 |Rule |unknown/not-tagged
 |Requirement ID(s) |`REQ-PQC-003`, `REQ-PQC-004`
-|Classification |unknown/not-tagged
+|Classification |`@functional-requirement`
 |Capability area tags |`@ka4-post-quantum-security`, `@adr-0143`, `@security-requirement`
 |Validation mode tags |unknown/not-tagged
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@ka4-post-quantum-security`, `@adr-0143`, `@requirement`, `@REQ-PQC-003`, `@REQ-PQC-004`, `@security-requirement`, `@implemented-and-validated`
+|All tags |`@ka4-post-quantum-security`, `@adr-0143`, `@requirement`, `@REQ-PQC-003`, `@REQ-PQC-004`, `@functional-requirement`, `@security-requirement`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -481,12 +481,12 @@ Feature files that still use the generic `Feature` keyword; review and classify 
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka5-cli-drive-and-tokens.feature:5`
 |Rule |unknown/not-tagged
 |Requirement ID(s) |`REQ-NEW-03`
-|Classification |unknown/not-tagged
+|Classification |`@functional-requirement`
 |Capability area tags |`@ka5-cli-drive-and-tokens`, `@adr-0144`, `@security-requirement`
 |Validation mode tags |unknown/not-tagged
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@ka5-cli-drive-and-tokens`, `@adr-0144`, `@requirement`, `@REQ-NEW-03`, `@security-requirement`, `@implemented-and-validated`
+|All tags |`@ka5-cli-drive-and-tokens`, `@adr-0144`, `@requirement`, `@REQ-NEW-03`, `@functional-requirement`, `@security-requirement`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -544,12 +544,12 @@ Feature files that still use the generic `Feature` keyword; review and classify 
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka5-cli-drive-and-tokens.feature:28`
 |Rule |unknown/not-tagged
 |Requirement ID(s) |`REQ-CLI-001`, `REQ-CLI-002`, `REQ-PKG-006`
-|Classification |unknown/not-tagged
+|Classification |`@functional-requirement`
 |Capability area tags |`@ka5-cli-drive-and-tokens`, `@adr-0144`, `@operational-requirement`
 |Validation mode tags |unknown/not-tagged
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@ka5-cli-drive-and-tokens`, `@adr-0144`, `@requirement`, `@REQ-CLI-001`, `@REQ-CLI-002`, `@REQ-PKG-006`, `@operational-requirement`, `@implemented-and-validated`
+|All tags |`@ka5-cli-drive-and-tokens`, `@adr-0144`, `@requirement`, `@REQ-CLI-001`, `@REQ-CLI-002`, `@REQ-PKG-006`, `@functional-requirement`, `@operational-requirement`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -577,12 +577,12 @@ Feature files that still use the generic `Feature` keyword; review and classify 
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka6-public-proof.feature:5`
 |Rule |unknown/not-tagged
 |Requirement ID(s) |`REQ-PROOF-001`, `REQ-PROOF-002`, `REQ-PROOF-003`, `REQ-PROOF-004`
-|Classification |unknown/not-tagged
+|Classification |`@non-functional-requirement`
 |Capability area tags |`@ka6-public-proof`, `@adr-0145`, `@performance-requirement`
 |Validation mode tags |unknown/not-tagged
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@ka6-public-proof`, `@adr-0145`, `@requirement`, `@REQ-PROOF-001`, `@REQ-PROOF-002`, `@REQ-PROOF-003`, `@REQ-PROOF-004`, `@performance-requirement`, `@implemented-and-validated`
+|All tags |`@ka6-public-proof`, `@adr-0145`, `@requirement`, `@REQ-PROOF-001`, `@REQ-PROOF-002`, `@REQ-PROOF-003`, `@REQ-PROOF-004`, `@non-functional-requirement`, `@performance-requirement`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -606,12 +606,12 @@ Feature files that still use the generic `Feature` keyword; review and classify 
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka6-public-proof.feature:14`
 |Rule |unknown/not-tagged
 |Requirement ID(s) |`REQ-PROOF-005`
-|Classification |unknown/not-tagged
+|Classification |`@non-functional-requirement`
 |Capability area tags |`@ka6-public-proof`, `@adr-0145`, `@reliability-requirement`
 |Validation mode tags |unknown/not-tagged
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@ka6-public-proof`, `@adr-0145`, `@requirement`, `@REQ-PROOF-005`, `@reliability-requirement`, `@implemented-and-validated`
+|All tags |`@ka6-public-proof`, `@adr-0145`, `@requirement`, `@REQ-PROOF-005`, `@non-functional-requirement`, `@reliability-requirement`, `@implemented-and-validated`
 |===
 
 .Gherkin steps

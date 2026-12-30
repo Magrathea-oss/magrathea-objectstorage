@@ -11,6 +11,7 @@ import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -89,12 +90,21 @@ public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
                 while (buffer.readableByteCount() > 0) {
                     int shardIdx = length / SHARD_SIZE;
                     int shardOff = length % SHARD_SIZE;
+                    int remainingInShard = SHARD_SIZE - shardOff;
+                    int copied = Math.min(remainingInShard, buffer.readableByteCount());
+                    int required = shardOff + copied;
                     byte[] targetShard = currentData[shardIdx];
                     if (targetShard == null) {
-                        targetShard = new byte[SHARD_SIZE];
+                        int initialCap = shardOff == 0 && copied == buffer.readableByteCount()
+                                ? copied
+                                : Math.min(SHARD_SIZE, Math.max(4096, Integer.highestOneBit(required - 1) << 1));
+                        targetShard = new byte[Math.max(required, initialCap)];
+                        currentData[shardIdx] = targetShard;
+                    } else if (targetShard.length < required) {
+                        int grown = Math.min(SHARD_SIZE, Math.max(required, targetShard.length << 1));
+                        targetShard = Arrays.copyOf(targetShard, grown);
                         currentData[shardIdx] = targetShard;
                     }
-                    int copied = Math.min(SHARD_SIZE - shardOff, buffer.readableByteCount());
                     buffer.read(targetShard, shardOff, copied);
                     length += copied;
                     if (length == stripeSize) {
@@ -124,29 +134,47 @@ public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
 
         private List<StorageUnit> encode(byte[][] data, int logicalLength, int index) {
             long[] logicalSizes = new long[dataBlocks];
+            int maxActiveLen = 0;
             for (int shard = 0; shard < dataBlocks; shard++) {
                 int offset = shard * SHARD_SIZE;
                 int available = Math.max(0, Math.min(SHARD_SIZE, logicalLength - offset));
                 logicalSizes[shard] = available;
+                if (available > maxActiveLen) {
+                    maxActiveLen = available;
+                }
                 if (data[shard] == null) {
                     data[shard] = ZERO_SHARD;
                 }
             }
 
-            byte[][] parity = GaloisField256Codec.encodeParity(data, parityBlocks, logicalSizes);
+            byte[][] parity = GaloisField256Codec.encodeParityCompact(
+                    data, parityBlocks, logicalSizes, maxActiveLen);
 
             List<StorageUnit> units = new ArrayList<>(dataBlocks + parityBlocks);
             for (int shard = 0; shard < dataBlocks; shard++) {
+                int active = (int) logicalSizes[shard];
                 units.add(new StorageUnit.ECShardUnit(
-                        Flux.just(BUFFER_FACTORY.wrap(data[shard])), unit.info(), index, shard,
+                        emitPaddedShard(data[shard], active), unit.info(), index, shard,
                         false, logicalSizes[shard], dataBlocks, parityBlocks, logicalLength));
             }
             for (int shard = 0; shard < parityBlocks; shard++) {
                 units.add(new StorageUnit.ECShardUnit(
-                        Flux.just(BUFFER_FACTORY.wrap(parity[shard])), unit.info(), index,
+                        emitPaddedShard(parity[shard], maxActiveLen), unit.info(), index,
                         dataBlocks + shard, true, 0L, dataBlocks, parityBlocks, logicalLength));
             }
             return units;
+        }
+
+        private static Flux<DataBuffer> emitPaddedShard(byte[] prefix, int activeLen) {
+            if (activeLen <= 0) {
+                return Flux.just(BUFFER_FACTORY.wrap(ZERO_SHARD));
+            }
+            if (activeLen >= SHARD_SIZE) {
+                return Flux.just(BUFFER_FACTORY.wrap(ByteBuffer.wrap(prefix, 0, SHARD_SIZE)));
+            }
+            return Flux.just(
+                    BUFFER_FACTORY.wrap(ByteBuffer.wrap(prefix, 0, activeLen)),
+                    BUFFER_FACTORY.wrap(ByteBuffer.wrap(ZERO_SHARD, 0, SHARD_SIZE - activeLen)));
         }
     }
 

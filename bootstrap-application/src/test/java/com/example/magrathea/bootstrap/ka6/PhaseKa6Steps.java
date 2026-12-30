@@ -202,6 +202,7 @@ public class PhaseKa6Steps {
             "--admin.api.enabled=false",
             "--magrathea.acceptance.object-clock=system",
             "--storage.engine.filesystem.root=" + storageRoot.toAbsolutePath(),
+            "--storage.engine.inline-max-bytes=65536",
             "--storage.engine.policies.dir=" + policyDir.toAbsolutePath(),
             "--storage.engine.devices.dir=" + deviceDir.toAbsolutePath(),
             "--storage.engine.crypt.key-file=" + cryptKeyFile.toAbsolutePath(),

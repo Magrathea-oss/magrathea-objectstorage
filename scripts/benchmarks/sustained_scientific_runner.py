@@ -13,16 +13,16 @@ import ctypes
 import datetime as dt
 import hashlib
 import hmac
+import http.client
 import json
 import math
 import os
 import pathlib
 import platform
 import subprocess
+import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 POSIX_FADV_DONTNEED = 4
 CLK_TCK = os.sysconf("SC_CLK_TCK")
@@ -126,9 +126,33 @@ class BenchSigV4Client:
         self.access_key = access_key
         self.secret_key = secret_key
         self.region = region
-        self.host = urllib.parse.urlparse(self.endpoint).netloc
+        parsed = urllib.parse.urlparse(self.endpoint)
+        self.host = parsed.netloc
+        self._hostname = parsed.hostname or "127.0.0.1"
+        self._port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        self._scheme = parsed.scheme
+        self._local = threading.local()
         self._cached_date = ""
         self._cached_key = b""
+
+    def _conn(self) -> http.client.HTTPConnection:
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            if self._scheme == "https":
+                conn = http.client.HTTPSConnection(self._hostname, self._port, timeout=30)
+            else:
+                conn = http.client.HTTPConnection(self._hostname, self._port, timeout=30)
+            self._local.conn = conn
+        return conn
+
+    def _reset_conn(self) -> None:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            self._local.conn = None
 
     def _signing_key(self, short_date: str) -> bytes:
         if short_date == self._cached_date and self._cached_key:
@@ -173,23 +197,30 @@ class BenchSigV4Client:
         sig = hmac.new(self._signing_key(short_date), sts.encode("utf-8"), hashlib.sha256).hexdigest()
 
         hdrs = {
+            "Host": self.host,
+            "Connection": "keep-alive",
             "Authorization": f"AWS4-HMAC-SHA256 Credential={self.access_key}/{scope}, SignedHeaders={sh}, Signature={sig}",
             "X-Amz-Date": amz_date,
             "X-Amz-Content-SHA256": sha,
         }
+        if method in ("PUT", "POST"):
+            hdrs["Content-Length"] = str(len(body))
         hdrs.update(extra)
-        url = f"{self.endpoint}{path}" + (f"?{query}" if query else "")
-        req = urllib.request.Request(url, data=body if method in ("PUT", "POST") else None, method=method, headers=hdrs)
+        target = f"{path}?{query}" if query else path
         t0 = time.perf_counter()
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+        for attempt in range(2):
+            try:
+                conn = self._conn()
+                conn.request(method, target, body=body if method in ("PUT", "POST") else None, headers=hdrs)
+                resp = conn.getresponse()
                 raw = resp.read()
                 ms = (time.perf_counter() - t0) * 1000.0
                 return resp.status, raw, ms
-        except urllib.error.HTTPError as err:
-            raw = err.read()
-            ms = (time.perf_counter() - t0) * 1000.0
-            return err.code, raw, ms
+            except (http.client.HTTPException, OSError):
+                self._reset_conn()
+                if attempt == 1:
+                    ms = (time.perf_counter() - t0) * 1000.0
+                    return 599, b"", ms
 
 
 def run_benchmark_suite(args) -> dict:
@@ -295,7 +326,10 @@ def run_benchmark_suite(args) -> dict:
     for target_card in args.cardinality_steps:
         to_insert = max(0, target_card - inserted)
         def _put_small(k_idx: int):
-            tag_hdr = {"x-amz-tagging": "tier=gold" if k_idx % 25 == 0 else "tier=standard"}
+            tag_hdr = {
+                "x-amz-storage-class": "PLAIN",
+                "x-amz-tagging": "tier=gold" if k_idx % 25 == 0 else "tier=standard",
+            }
             client.call("PUT", f"/{bkt_r3}/item-{k_idx:07d}.dat", body=small_payload, payload_sha=small_sha, extra_headers=tag_hdr)
         if to_insert > 0:
             with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as pool:

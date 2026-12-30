@@ -656,8 +656,10 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
         });
     }
 
-    private static Flux<DataBuffer> coalesceWriteFrames(Flux<DataBuffer> upstream, int targetBytes) {
+    static Flux<DataBuffer> coalesceWriteFrames(Flux<DataBuffer> upstream, int targetBytes) {
         return Flux.defer(() -> {
+            java.util.concurrent.atomic.AtomicReference<DataBuffer> pendingFirstRef =
+                    new java.util.concurrent.atomic.AtomicReference<>();
             java.util.concurrent.atomic.AtomicReference<DataBuffer> accRef =
                     new java.util.concurrent.atomic.AtomicReference<>();
             return upstream.<DataBuffer>concatMapIterable(buffer -> {
@@ -667,13 +669,38 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                             return List.of();
                         }
                         DataBuffer acc = accRef.get();
-                        if (acc == null && readable >= targetBytes) {
-                            return List.of(buffer);
+                        DataBuffer pendingFirst = pendingFirstRef.get();
+                        if (acc == null && pendingFirst == null) {
+                            if (readable >= targetBytes) {
+                                return List.of(buffer);
+                            }
+                            pendingFirstRef.set(buffer);
+                            return List.of();
+                        }
+                        if (acc == null && pendingFirst != null) {
+                            pendingFirstRef.set(null);
+                            if (readable >= targetBytes) {
+                                return List.of(pendingFirst, buffer);
+                            }
+                            acc = buffer.factory().allocateBuffer(targetBytes);
+                            accRef.set(acc);
+                            try {
+                                acc.write(pendingFirst);
+                            } finally {
+                                DataBufferUtils.release(pendingFirst);
+                            }
                         }
                         List<DataBuffer> ready = null;
                         try {
                             while (buffer.readableByteCount() > 0) {
                                 if (acc == null) {
+                                    if (buffer.readableByteCount() >= targetBytes) {
+                                        DataBuffer passthrough = buffer;
+                                        buffer = null;
+                                        if (ready == null) ready = new java.util.ArrayList<>(2);
+                                        ready.add(passthrough);
+                                        break;
+                                    }
                                     acc = buffer.factory().allocateBuffer(targetBytes);
                                     accRef.set(acc);
                                 }
@@ -702,11 +729,20 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                                 }
                             }
                         } finally {
-                            DataBufferUtils.release(buffer);
+                            if (buffer != null) {
+                                DataBufferUtils.release(buffer);
+                            }
                         }
                         return ready == null ? List.of() : ready;
                     })
                     .concatWith(Mono.defer(() -> {
+                        DataBuffer first = pendingFirstRef.getAndSet(null);
+                        if (first != null && first.readableByteCount() > 0) {
+                            return Mono.just(first);
+                        }
+                        if (first != null) {
+                            DataBufferUtils.release(first);
+                        }
                         DataBuffer tail = accRef.getAndSet(null);
                         if (tail != null && tail.readableByteCount() > 0) {
                             return Mono.just(tail);
@@ -717,6 +753,10 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                         return Mono.empty();
                     }))
                     .doFinally(signal -> {
+                        DataBuffer leftoverFirst = pendingFirstRef.getAndSet(null);
+                        if (leftoverFirst != null) {
+                            DataBufferUtils.release(leftoverFirst);
+                        }
                         DataBuffer leftover = accRef.getAndSet(null);
                         if (leftover != null) {
                             DataBufferUtils.release(leftover);
