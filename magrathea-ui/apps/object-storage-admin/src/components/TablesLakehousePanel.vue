@@ -214,6 +214,7 @@ print(lf.limit(25).collect())`
   --conf spark.sql.catalog.magrathea.s3.path-style-access=true \\
   -e "SELECT * FROM magrathea.${ns}.${tbl} VERSION AS OF ${selectedTable.value?.currentSnapshotId || '<snapshot_id>'};"`
     case 'trino':
+    default:
       return `# etc/catalog/magrathea.properties
 connector.name=iceberg
 iceberg.catalog.type=rest
@@ -238,7 +239,10 @@ function buildHeaders(): Record<string, string> {
   return h
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+async function apiFetch<T>(
+  path: string,
+  init?: { method?: string; body?: string; headers?: Record<string, string> },
+): Promise<T> {
   const resp = await fetch(`${cleanEndpoint.value}${path}`, {
     ...init,
     headers: { ...buildHeaders(), ...(init?.headers || {}) },

@@ -1,6 +1,0 @@
-{
-  "dependencies": {
-    "@asciidoctor/core": "^3.0.4",
-    "node-html-parser": "^9.0.23"
-  }
-}

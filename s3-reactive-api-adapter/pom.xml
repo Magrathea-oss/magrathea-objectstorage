@@ -24,7 +24,7 @@
             <plugin>
                 <groupId>net.masterthought</groupId>
                 <artifactId>maven-cucumber-reporting</artifactId>
-                <version>5.7.0</version>
+                <version>${maven-cucumber-reporting.version}</version>
                 <executions>
                     <execution>
                         <id>cucumber-report</id>

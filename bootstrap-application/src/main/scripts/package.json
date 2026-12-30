@@ -15,6 +15,6 @@
   "type": "module",
   "dependencies": {
     "@asciidoctor/core": "^3.0.4",
-    "node-html-parser": "^7.1.0"
+    "node-html-parser": "^9.1.0"
   }
 }

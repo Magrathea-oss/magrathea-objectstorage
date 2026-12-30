@@ -35,7 +35,7 @@
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthMaintenanceConfig.java": "9c0c03418635eb62ce7db263eb52cf7d9052c658a84c7a502896148edebf418b",
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthProperties.java": "0953e9cc463e193cb59a0e5884223f46ebe5c434159f4763a786f85a45c20759",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterControlPlanePort.java": "93275214ca9cc083626f92ea6b6e53c157c6bb27221583cea2d7165890159586",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterMultipartUploadSummary.java": "9fe4c1f67e93c49274cc8d589db8757adf3e0333cfde34d63999f6620f01fea1",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/MultipartUploadPage.java": "520b3bd354c747648cbe188bc030a14e71557b5e487d4f366b5ce3986210fc80",
@@ -95,8 +95,8 @@
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
         "object-store-reactive-application/pom.xml": "d63579741c546807177f27afef0a4713ba03d573e2c36e9304e7ff7dfbd63b4b",
         "object-store-reactive-repository-storage-engine-infrastructure/pom.xml": "71f446ef44b8ee34f4a801ca28a64423bc95c009521a393ee72184cc6bf23148",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterControlPlanePort.java": "93275214ca9cc083626f92ea6b6e53c157c6bb27221583cea2d7165890159586",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterMultipartUploadSummary.java": "9fe4c1f67e93c49274cc8d589db8757adf3e0333cfde34d63999f6620f01fea1",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/MultipartPartPage.java": "d2cd023d5d89d78c2d6ec30bdebb59ffefc5c68e8140b1f1ed965ee8b9e8c93e",
@@ -170,7 +170,7 @@
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/MaintenanceTimeChallenge.java": "4d76edd4d8c0557379283bd95ca147fddcc5cc022620284c1a037c5dcd23e6e6",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
         "cluster-control-ratis-infrastructure/pom.xml": "ae36dc4cb20bb3206b7071fab5a6bd7258dd20f2985a5ad77981f159ac494353",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
         "storage-engine-cluster-application/pom.xml": "0d6646679c96223b78c44ddf5a65d441cb74da8d5d63e488a56e40d8fc17017f",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisControlPlaneAdapter.java": "f535aebb04d3488ec0d89ab9eadcf835950284fc6d891021e68929aaa5540ed6",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterControlPlanePort.java": "93275214ca9cc083626f92ea6b6e53c157c6bb27221583cea2d7165890159586",
@@ -230,7 +230,7 @@
         "cluster-control-ratis-infrastructure/pom.xml": "ae36dc4cb20bb3206b7071fab5a6bd7258dd20f2985a5ad77981f159ac494353",
         "object-store-reactive-application/pom.xml": "d63579741c546807177f27afef0a4713ba03d573e2c36e9304e7ff7dfbd63b4b",
         "object-store-reactive-repository-storage-engine-infrastructure/pom.xml": "71f446ef44b8ee34f4a801ca28a64423bc95c009521a393ee72184cc6bf23148",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
         "storage-engine-cluster-application/pom.xml": "0d6646679c96223b78c44ddf5a65d441cb74da8d5d63e488a56e40d8fc17017f"
       },
       "callers": [
@@ -295,8 +295,8 @@
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterNodeRuntime.java": "9d433d2dedb68b3904872f3c70bc87e200ee456fa53d2d582a39e8319ecbb70a",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java": "0f5e915a2c5fbf52b4cf310c27c456ea5ec8678dc806a50fd377a80c352f2f24",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4"
       },
       "callers": [
         "Spring @Bean factory methods; ClusterProfileConfiguration.clusterNodeRuntime selects seven-argument runtime constructor",
@@ -352,7 +352,7 @@
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
         "cluster-control-ratis-infrastructure/pom.xml": "ae36dc4cb20bb3206b7071fab5a6bd7258dd20f2985a5ad77981f159ac494353",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "ClusterProfileConfiguration.clusterNodeRuntime selects constructor with 7 arguments; 1/3/4/5/6-argument overloads delegate defaults",
@@ -406,7 +406,7 @@
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterProfileProperties.java": "4c342d785b2a7858d8995b6b90e332a122bfe0e0f50effc69bd637455905cfec",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
         "cluster-data-grpc-infrastructure/pom.xml": "4499fa4ab831cf8dcfd98f5ae6f475119d33a5822719f9aa42714bd2222721fe",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "ClusterNodeRuntime peer client map: two clients per fixed node; writes/stage, reads, health, probes and timeProofSource share channels"
@@ -462,7 +462,7 @@
         "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/FileLocalArtifactStore.java": "bdf1a252d067c4f9781d0c7f087b97952eb97ce3af8ae5a545dbd4d48f2dfaf4",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
         "cluster-data-grpc-infrastructure/pom.xml": "4499fa4ab831cf8dcfd98f5ae6f475119d33a5822719f9aa42714bd2222721fe",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "ClusterNodeRuntime.start selects public 8-argument constructor -> private 9-argument constructor; generated gRPC service base dispatches to HealthService and Service"
@@ -514,8 +514,8 @@
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java": "0f5e915a2c5fbf52b4cf310c27c456ea5ec8678dc806a50fd377a80c352f2f24",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3MultipartHandler.java": "fca771f41e3d01eeb08e335147c7cd722c3550baff3c2f9100acb8c72848183e",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4"
       },
       "callers": [
         "S3MultipartHandler delegates part save/read/abort/complete through base S3MultipartPartStore bean; bootstrap subclass overrides only cleanupUploadPage",
@@ -574,7 +574,7 @@
         "object-store-reactive-infrastructure/src/main/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/FileSystemReactiveMultipartUploadRepository.java": "13801949b7f4af76a425c9656e7890f7ebdebbe3ff0ba22557bfdf8a548bc1cb",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
         "object-store-reactive-infrastructure/pom.xml": "b1626ff5acad1e6c5484af68ff2906f7043b6ac5ff08b90937dc2e547a4a9404",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "Spring @Repository when filesystem-multipart profile active; uses existing multipart command/query ports; caller set beyond service interfaces still pending"
@@ -617,7 +617,7 @@
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/observability/config/StorageEngineObservabilityConfig.java": "6228156c7d9645f3db78f0f42ff4e82d609df07362b1880a9b9619fccac28911",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
         "storage-engine-reactive-infrastructure/pom.xml": "6ae62d3a93fec9eb0a12fddf0b0ebda72e0f48c28ed374df385466f661bd3795"
       },
       "callers": [
@@ -679,8 +679,8 @@
       "source_guards": {
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3MultipartHandler.java": "fca771f41e3d01eeb08e335147c7cd722c3550baff3c2f9100acb8c72848183e",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3ObjectOperationsHandler.java": "ed683744608df2dc00437b1ba6f8c5e983d87e95a14e374d3d921b0017becf8e",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/capacity/S3CapacityProperties.java": "ccde86f634ad841a357b271fbcbcab74be32dd2e9513d6657fe121e9f702f4d7",
@@ -754,8 +754,8 @@
       "source_guards": {
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/capacity/S3CapacityProperties.java": "ccde86f634ad841a357b271fbcbcab74be32dd2e9513d6657fe121e9f702f4d7",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java": "0f5e915a2c5fbf52b4cf310c27c456ea5ec8678dc806a50fd377a80c352f2f24",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3SecurityConfig.java": "06e194cb22baac410964b7ea397f31c1eae5733f1526cd1c40ee2ec583c1ea29",
@@ -832,8 +832,8 @@
       "source_guards": {
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3MultipartHandler.java": "fca771f41e3d01eeb08e335147c7cd722c3550baff3c2f9100acb8c72848183e",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3ObjectOperationsHandler.java": "ed683744608df2dc00437b1ba6f8c5e983d87e95a14e374d3d921b0017becf8e",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3StreamingBody.java": "63f99126b759f1d7e42be652445c29830397060b6465cb88a1af44312959937b",
@@ -952,8 +952,8 @@
       "source_guards": {
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3ObjectOperationsHandler.java": "ed683744608df2dc00437b1ba6f8c5e983d87e95a14e374d3d921b0017becf8e",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/capacity/S3CapacityWebFilter.java": "585810166ce2155ec9315853e5a0dea96f0e69aeffe902285ac160e805906000",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3SecurityConfig.java": "06e194cb22baac410964b7ea397f31c1eae5733f1526cd1c40ee2ec583c1ea29",
@@ -1019,8 +1019,8 @@
       "source_guards": {
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3SecurityConfig.java": "06e194cb22baac410964b7ea397f31c1eae5733f1526cd1c40ee2ec583c1ea29",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/LocalS3KeyManagementService.java": "a7f8f7ec93e6b7580691f0ee209285ad43d777aac738c03093ae9d05bf19e68b",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/S3ServerSideEncryptionWebFilter.java": "73c0b3017bd3f240b90a1aa88e29ce28dd46e054769ec6100b71b05dc5116649"
@@ -1120,8 +1120,8 @@
       "source_guards": {
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3SecurityConfig.java": "06e194cb22baac410964b7ea397f31c1eae5733f1526cd1c40ee2ec583c1ea29",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/FileS3SecurityAuditIntegrityTask.java": "78d00fa90eedbad879036390c49dfa233363a9d692c38cd21ada077bafed7c3e",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/FileS3SecurityAuditSink.java": "7ef1855c24092eb3677f197d80188d1ca7ab4b766aa91be1b016dd457860ff08",
@@ -1203,8 +1203,8 @@
       "source_guards": {
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java": "0f5e915a2c5fbf52b4cf310c27c456ea5ec8678dc806a50fd377a80c352f2f24",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3SecurityConfig.java": "06e194cb22baac410964b7ea397f31c1eae5733f1526cd1c40ee2ec583c1ea29",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/InMemoryS3SecurityAuditSink.java": "c88bbac58b8a435f9997cff5cc1854b60bbc38fd9115e174060a6ababd005aeb",
@@ -1271,8 +1271,8 @@
       "source_guards": {
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "bootstrap-application/pom.xml": "bc82907a07ed8d8de00498c30a737bde5c30e377c9e0bd66a9e1226dad024cfa",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3SecurityConfig.java": "06e194cb22baac410964b7ea397f31c1eae5733f1526cd1c40ee2ec583c1ea29",
         "storage-engine-reactive-infrastructure/pom.xml": "6ae62d3a93fec9eb0a12fddf0b0ebda72e0f48c28ed374df385466f661bd3795",
         "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStorageCluster.java": "d49932f880d044af9c57112eda140fb27752c1dd3f51f6b67a68cf0413dc1b2a",
@@ -1407,7 +1407,7 @@
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/FixedThreeNodeRatisCluster.java": "11d9ee41cec8ed2401a8acfb4f4bffce8ea1d245c512447fe793d82469d0e409",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisControlPlaneAdapter.java": "f535aebb04d3488ec0d89ab9eadcf835950284fc6d891021e68929aaa5540ed6",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
         "storage-engine-cluster-application/pom.xml": "0d6646679c96223b78c44ddf5a65d441cb74da8d5d63e488a56e40d8fc17017f",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterControlPlanePort.java": "93275214ca9cc083626f92ea6b6e53c157c6bb27221583cea2d7165890159586"
       },
@@ -1529,7 +1529,7 @@
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisTlsConfig.java": "b5374bda7bb21689b76613b0772a0a33f9b701db2f91fcb5f4daeabdb658ebd0",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/X509MaintenanceTimeProofVerifier.java": "f12576925b552ea5aac7fbbeccf1a114ecafed44c3b1f77c323dd230a8a56093",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "ClusterNodeRuntime constructor creates one SingleNodeRatisVoter; start/startLocalVoter call startBlocking directly",
@@ -1582,7 +1582,7 @@
         "cluster-control-ratis-infrastructure/pom.xml": "ae36dc4cb20bb3206b7071fab5a6bd7258dd20f2985a5ad77981f159ac494353",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/PersistedNodeIdentityStore.java": "32db6908dca0953bb055e22d0dc5d3fc56de12bbd6cd359ee739f21dffd11b52",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
         "storage-engine-cluster-application/pom.xml": "0d6646679c96223b78c44ddf5a65d441cb74da8d5d63e488a56e40d8fc17017f",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/NodeIdentity.java": "e258aa1d224f1118e7c0a149708c0168701c55b9cce2a6a8b2e051ce45a0e294"
       },
@@ -1653,7 +1653,7 @@
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisPeerIdentity.java": "a9ac38fa121979174c9a360dc0848f8df7254c613ce2cfaa10f4fb4c2ae6aac3",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisTlsConfig.java": "b5374bda7bb21689b76613b0772a0a33f9b701db2f91fcb5f4daeabdb658ebd0",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "ClusterNodeRuntime creates RatisTlsConfig before voter/client startup",
@@ -1796,7 +1796,7 @@
         "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/GrpcReplicaClient.java": "60dfa793659443a6dccd29daebd466e21295d932b0ec31c7629661da424b17d6",
         "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/GrpcReplicaServer.java": "6ca5087c123e8d0c34d86e17374a088e4531ebdf911250b3dceda595f14b5957",
         "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/X509MaintenanceTimeAttestationSigner.java": "0019763bca7a8eb527f958af5a483a5e35ac5866b99ed7006ecf7295dcbdc942",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
         "storage-engine-cluster-application/pom.xml": "0d6646679c96223b78c44ddf5a65d441cb74da8d5d63e488a56e40d8fc17017f",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/MaintenanceTimeAttestation.java": "5f2e27e3aa0a4d9710db7edfa82e7dbdcf706a2e7db2ef660f98b94d923d91dd",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/MaintenanceTimeChallenge.java": "4d76edd4d8c0557379283bd95ca147fddcc5cc022620284c1a037c5dcd23e6e6",
@@ -2029,7 +2029,7 @@
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthProperties.java": "0953e9cc463e193cb59a0e5884223f46ebe5c434159f4763a786f85a45c20759",
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthTask.java": "33908e6c235241e085d09c2ffc0d15d74f01b17cddbfcb3c5080b478b615201b",
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthTimelinessPolicy.java": "558e85c534a0fbf0684d1383a887c82b013c8b16a955f5f0d5adeef43533802d",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "SystemHealthMaintenanceConfig orderedStream of SystemHealthTask beans constructs the sole SmartLifecycle coordinator",
@@ -2160,7 +2160,7 @@
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthMaintenanceConfig.java": "9c0c03418635eb62ce7db263eb52cf7d9052c658a84c7a502896148edebf418b",
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthMaintenanceCoordinator.java": "d17a0bc68f7c29dbb14ea4a922010628c3faf4a4ce2e02974b0854726880e692",
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthProperties.java": "0953e9cc463e193cb59a0e5884223f46ebe5c434159f4763a786f85a45c20759",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "Spring bean composition for all local, cluster and optional audit/metric/trace providers",
@@ -2294,7 +2294,7 @@
         "cluster-data-grpc-infrastructure/pom.xml": "4499fa4ab831cf8dcfd98f5ae6f475119d33a5822719f9aa42714bd2222721fe",
         "storage-engine-cluster-application/pom.xml": "0d6646679c96223b78c44ddf5a65d441cb74da8d5d63e488a56e40d8fc17017f",
         "cluster-control-ratis-infrastructure/pom.xml": "ae36dc4cb20bb3206b7071fab5a6bd7258dd20f2985a5ad77981f159ac494353",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a",
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/FileMultipartArtifactCleanupCheckpointStore.java": "9a72a34db046495e5ff7f0a4b3bfb59d112eaa4127c8f9543dd4671ba46f5265",
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterNodeRuntime.java": "9d433d2dedb68b3904872f3c70bc87e200ee456fa53d2d582a39e8319ecbb70a"
       },
@@ -2351,7 +2351,7 @@
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3BucketOperationsHandler.java": "b91735c289d79795d9a41f6187742123059980fe3bcfbfa5b49658364d8c3426",
         "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3PathRouter.java": "211adcab7159fccb150d5ab37e8840bb9be258eceaa99aa0d425ef4870a7c9cf",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
         "object-store-reactive-application/src/main/java/com/example/magrathea/reactive/application/service/ReactiveObjectService.java": "f4692ffd9d9e0b3ada49aac9d5fb65f405f87da2f532e459da86191e5259a825",
         "object-store-reactive-application/pom.xml": "d63579741c546807177f27afef0a4713ba03d573e2c36e9304e7ff7dfbd63b4b",
         "object-store-reactive-repository-application/src/main/java/com/example/magrathea/objectstorage/reactive/repository/application/S3ObjectQueryRepository.java": "3d6ceb5f6bd6237f46f234d8d7d2e4b68ecbd4201e6060a2f84d6d7b2453950e",
@@ -2359,7 +2359,7 @@
         "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java": "e82f23aa63be367047f6f6275821c278943e11ebb2c2b51abcc3698c2c12173b",
         "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java": "68543656db830239a82f27fa1cf1aea1554ca33f19687f9c47132dc27f18d5f4",
         "object-store-reactive-repository-storage-engine-infrastructure/pom.xml": "71f446ef44b8ee34f4a801ca28a64423bc95c009521a393ee72184cc6bf23148",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "S3BucketOperationsHandler.deleteBucket -> ReactiveObjectService.hasObjectsInBucket -> S3ObjectQueryRepository.hasObjectsInBucket; storage-engine single-node override reads S3ObjectManifestReferenceStore.capacityAuditBucketPresence"
@@ -2595,8 +2595,8 @@
         "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveBucketRepository.java": "abccb1e515bedc531feb83117c076a65577404007641783c7e27703d342dc40a",
         "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/ClusterReactiveBucketRepository.java": "d331ca019b182a1cf335f6b36151a6d93f8a6b3bb7d2afb672054ba8fa456662",
         "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BucketStore.java": "76a889fdd14726f7708aa1a0a2e45f50d37b1de7bcd2c4ebc17fded4f05cf42a",
-        "s3-reactive-api-adapter/pom.xml": "1e83c2ddf3cb1ceaffdf94e5647eae9f7e6174f3bd2b39b126de94cd6eeb0ce4",
-        "pom.xml": "cbfdda8e8fbd0c0cb5bc2b5b9d753f2d03ffe062ff5de88f987b624086ca0dd6"
+        "s3-reactive-api-adapter/pom.xml": "97f50dfa75c2210d7c1ad93c30cb081b64c9404d3dc0608825e385a88a8cfae4",
+        "pom.xml": "ade1ae5ed1536375471da6c94a3f6cf8e05b1a41871eaf7669982ab4754d323a"
       },
       "callers": [
         "S3ApiConfig.s3CorsHandler creates the bean; Spring auto-registers it as a WebFilter at Ordered.HIGHEST_PRECEDENCE. S3PathRouter.s3Routes also binds S3CorsHandler.isPreflight to S3CorsHandler.preflight for function-bound routing.",
