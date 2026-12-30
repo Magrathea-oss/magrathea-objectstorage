@@ -552,6 +552,23 @@
             </build>
         </profile>
         <profile>
+            <id>native-tuned</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>${graalvm.buildtools.version}</version>
+                        <configuration>
+                            <buildArgs combine.children="append">
+                                <buildArg>-march=native</buildArg>
+                            </buildArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
             <id>ha3-packaged-webtestclient</id>
             <build>
                 <plugins>

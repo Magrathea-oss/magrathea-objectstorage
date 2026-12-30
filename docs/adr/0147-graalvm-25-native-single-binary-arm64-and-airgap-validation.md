@@ -29,7 +29,7 @@ Live compilation and smoke testing surfaced four concrete engineering facts:
 
 | Check / Metric | Measured Result |
 | :--- | :--- |
-| Native Server Binary (`magrathea-objectstorage`) | `275.12 MB` ELF64 (`libc.so.6`, `libz.so.1` only; zero JVM) |
+| Native Server Binary (`magrathea-objectstorage`) | `275.78 MB` ELF64 (`libc.so.6`, `libz.so.1` only; zero JVM) |
 | Native CLI Binary (`magrathea`) | `32 MB` ELF64 (`statically linked, stripped`; `--help` in `5 ms`) |
 | Cold Boot Time (all 31 modules, Spring Boot 4.2 AOT) | **`122 ms`** |
 | Idle Resident Memory (`VmRSS` after boot) | **`158.7 MiB`** (`162,544 kB`) |
@@ -39,6 +39,23 @@ Live compilation and smoke testing surfaced four concrete engineering facts:
 | Multi-Protocol Adapters Live on Native Binary | S3 Tables `/tables` (`200`), Iceberg REST `/iceberg/v1/config` (`200`), Magrathea Drive `/sync/v1/.../changes` (`200`), Admin SPA `/` + `/admin/health` (`200`), Native CLI `perf` (`64/64` ops, `0` errors) |
 | Air-Gap Offline Bundle (`airgap-install.tar.zst`) | `263 MB` (`zstd -19`), SHA-256 `516df2766fa272393ffe61146f083e86af40d1e1e3ceb59efbaf96f737c0ee91`; isolated `install-airgap.sh` + `sha256sum -c SHA256SUMS` + standalone boot (`122 ms`) + CLI `perf` (`0` errors) **PASS** |
 | Server `ERROR` / `UnsatisfiedLinkError` / `UnsupportedFeatureError` Lines | **`0`** |
+
+## Hardware-Accelerated `-march=native` Profile (`-Pnative,native-tuned`)
+
+The portable GraalVM CE 25 default target (`x86-64-v3`) omits hardware **`SHA-NI`**, **`AES-NI`**, **`CLMUL`**, and **`AVX512_VAES`** instructions (and ARMv8 `AES`/`SHA2`/`PMULL` on Raspberry Pi 5). Adding the opt-in Maven profile **`-Pnative,native-tuned`** (`-march=native` with stable `-O2`; `-O3` is intentionally avoided due to a GraalVM CE 25 compiler `ClassCastException` in `SimpleApplicationEventMulticaster`, while `--pgo`/`--gc=G1` remain Oracle GraalVM-only) unlocks hardware SHA-256 and AES-GCM intrinsics and nearly doubles EC/crypto throughput:
+
+| Benchmark Metric (`AMD Ryzen AI Max+ 395`, `-Xmx1g`) | JVM OpenJDK 27 (`v0.4.0`) | Native `x86-64-v3` | Native **`-march=native`** (`native-tuned`) |
+| :--- | ---: | ---: | ---: |
+| Regime 1 Peak Throughput (`64 KiB`, 16 workers) | `294.32 MiB/s` | `384.64 MiB/s` | **`386.94 MiB/s`** (`6,191 ops/s`) |
+| Regime 1 Per-Request CPU (`CPU-ms/req`) | `1.59 – 1.73 ms` | `0.51 – 0.58 ms` | **`0.48 – 0.52 ms`** (`3.3×` lower vs JVM) |
+| Regime 2 Cold NVMe / Hot Read | `291.2` / `601.5 MiB/s` | `468.2` / `993.6 MiB/s` | **`439.8` / `743.9 MiB/s`** (`P50 0.53 ms`) |
+| Regime 3 10k `HEAD` / `ListV2` / Tag Search | `0.995` / `3.912` / `2.396 ms` | `0.359` / `0.755` / `0.553 ms` | **`0.389` / `0.868` / `0.742 ms`** (`2.6–4.5×` faster) |
+| Regime 4 `PLAIN` Write | `77.26 MiB/s` (`3.28 CPU-ms`) | `106.96 MiB/s` (`0.83 CPU-ms`) | **`104.74 MiB/s`** (`0.83 CPU-ms`, `3.9×` less CPU) |
+| Regime 4 `STANDARD` (EC 4+2) Write / `P99` / CPU | `16.24 MiB/s` / `19.5 ms` / `13.75 ms` | `8.33 MiB/s` / `18.9 ms` / `14.17 ms` | **`15.24 MiB/s`** / **`9.86 ms`** / **`7.92 ms`** (`+83%`, `2×` lower P99) |
+| Regime 4 `ZSTD_ARCHIVE` (ZSTD+EC 4+2) Write | — | `9.07 MiB/s` (`12.92 CPU-ms`) | **`14.92 MiB/s`** (`7.92 CPU-ms`, `+64%`) |
+| Regime 4 `ENCRYPTED_STANDARD` (DEDUP+ZSTD+AES-GCM+EC) | — | `8.93 MiB/s` (`13.75 CPU-ms`) | **`16.03 MiB/s`** (`7.08 CPU-ms`, `P99 9.22 ms`, `+80%`) |
+| Regime 4 `PARANOID_MODE` (Post-Quantum+EC+STRICT_FSYNC) | `P99 54.4 ms` / Read `16.1 ms` | `8.03 MiB/s` (`14.17 CPU-ms`) | **`14.08 MiB/s`** (`8.33 CPU-ms`, `P99 22.7 ms`, Read **`9.70 ms`**) |
+| Resident Memory (`VmRSS`, 10k LSM) | `1,256.7 MiB` | `573.5 MiB` | **`573.7 MiB`** (`2.2×` lower vs JVM) |
 
 ## Consequences
 
