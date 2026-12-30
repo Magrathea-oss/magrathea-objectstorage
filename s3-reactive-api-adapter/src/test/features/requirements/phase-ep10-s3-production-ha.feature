@@ -133,7 +133,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
     An explicitly unrestricted allocation still requires host headroom and resource-growth evidence.
     This finite HA workflow is neither a MinIO comparison nor a general production-sizing result.
 
-    @REQ-CLUSTER-055 @functional-requirement @non-functional-requirement @availability @durability @integrity @load @soak @bounded-memory @observability @restart-safety @soak-required @ha-soak @partial
+    @REQ-CLUSTER-055 @functional-requirement @non-functional-requirement @availability @durability @integrity @load @soak @bounded-memory @observability @restart-safety @soak-required @ha-soak @implemented-and-validated
     Scenario: Eight signed workers sustain mixed S3 load for 15 minutes while node B restarts
       Given validation mode "packaged-ha-soak" is selected for requirement "REQ-CLUSTER-055"
       And a versioned HA capacity profile is fixed before node startup and retained as "target/ep10/production-ha/evidence/ha3-soak/resource-profile.json" with these declarations:

@@ -10,12 +10,12 @@ An AWS S3-compatible multi-protocol object storage server built with **Spring Bo
 (`samba-vfs-gateway-grpc-adapter`), paired with an embedded **Storage Console & Admin Control Plane**
 (`admin-api-adapter` / `magrathea-ui`).
 
-> **Status:** Active development (Spring Boot 4.2.0 platform baseline; see [ADR 0136](docs/adr/0136-canonical-roadmap-closure-local-eventing-abac-inventory-and-ha3-soak.md)).
-> In the 111-operation S3 matrix ([docs/api-coverage.md](docs/api-coverage.md)), **96** operations are
-> `@implemented-and-validated`, **1** (`PutObject`) remains conservatively `@partial` solely pending a
-> bounded HA3 soak resource profile for `REQ-CLUSTER-055` (after 992/992 byte-verified 900s HA3 soak
-> durability), and **14** external AWS Cloud-only operations remain `@config-only`. Previous status
-> notes are preserved in [docs/reports/legacy-readme-status.md](docs/reports/legacy-readme-status.md).
+> **Status:** Active development (Spring Boot 4.2.0 platform baseline; see [ADR 0136](docs/adr/0136-canonical-roadmap-closure-local-eventing-abac-inventory-and-ha3-soak.md) and [ADR 0137](docs/adr/0137-sb27-operational-telemetry-prewarmed-pools-and-ha3-v2-soak-closure.md)).
+> In the 111-operation S3 matrix ([docs/api-coverage.md](docs/api-coverage.md)), **`97`** operations are
+> `@implemented-and-validated`, **`0`** are `@partial` (including `REQ-CLUSTER-055` 900-second 3-node
+> Fixed-HA3 soak validation under `ha3-soak-bounded-jvm-v2` with live `SB-27` JVM telemetry), and **`14`**
+> external AWS Cloud-only operations remain `@config-only`. Previous status notes are preserved in
+> [docs/reports/legacy-readme-status.md](docs/reports/legacy-readme-status.md).
 
 ## Features
 

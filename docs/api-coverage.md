@@ -10,16 +10,15 @@ This is deliberately conservative: `pending-evidence` can mean absent, placehold
 
 - Official operations: **111**
 - Operations with a mapped router handler: **111**
-- Implemented-and-validated with explicit operation-linked evidence: **96**
-- Not yet eligible for a 100% completion claim: **15**
+- Implemented-and-validated with explicit operation-linked evidence: **97**
+- Not yet eligible for a 100% completion claim: **14**
 
 ## Semantic status summary
 
 | Status | Operations |
 |---|---:|
 | `config-only` | 14 |
-| `implemented-and-validated` | 96 |
-| `partial` | 1 |
+| `implemented-and-validated` | 97 |
 
 ## Operation matrix
 
@@ -120,7 +119,7 @@ This is deliberately conservative: `pending-evidence` can mean absent, placehold
 | `PutBucketTagging` | Yes | putBucketTagging | `implemented-and-validated` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: Bucket tagging preserves one exact round trip through the storage-engine backend<br>s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: PutBucketTagging enforces S3 bucket-tag limits and preserves the committed boundary tag set<br>s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: PutBucketTagging replaces the previous bucket tag set with the complete submitted set |
 | `PutBucketVersioning` | Yes | putBucketVersioning | `implemented-and-validated` | AWS CLI, WebTestClient, full process restart | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: PutBucketVersioning persists its Enabled configuration and assigns object version IDs on PutObject<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep1-security-identity.feature: Secured bucket versioning uses separate read and update permissions<br>s3-reactive-api-adapter/src/test/features/requirements/s3-g07-object-versioning.feature: PutBucketVersioning Enabled assigns persistent version IDs, preserves historical bytes, and lists all versions across restart |
 | `PutBucketWebsite` | Yes | putBucketWebsite | `implemented-and-validated` | AWS CLI, WebTestClient, full process restart | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: PutBucketWebsite, GetBucketWebsite, and DeleteBucketWebsite preserve a configured document pair<br>s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: PutBucketWebsite, GetBucketWebsite, and DeleteBucketWebsite preserve redirect-all-requests configuration<br>s3-reactive-api-adapter/src/test/features/requirements/s3-g07-website-hosting.feature: PutBucketWebsite with IndexDocument and ErrorDocument serves stored HTML, subdirectory redirects, object redirects, and real 404 ErrorDocument across restart |
-| `PutObject` | Yes | putObject | `partial` | AWS CLI, WebTestClient, full process restart | s3-reactive-api-adapter/src/test/features/requirements/phase-1-upload-storage-engine.feature: Client detects post-commit PLAIN disk corruption from committed integrity metadata<br>s3-reactive-api-adapter/src/test/features/requirements/phase-1-upload-storage-engine.feature: S3 client immediately reads a successful PutObject from filesystem persistence<br>s3-reactive-api-adapter/src/test/features/requirements/phase-1-upload-storage-engine.feature: S3 client reads an uploaded object after application restart |
+| `PutObject` | Yes | putObject | `implemented-and-validated` | AWS CLI, WebTestClient, full process restart | s3-reactive-api-adapter/src/test/features/requirements/phase-1-upload-storage-engine.feature: Client detects post-commit PLAIN disk corruption from committed integrity metadata<br>s3-reactive-api-adapter/src/test/features/requirements/phase-1-upload-storage-engine.feature: S3 client immediately reads a successful PutObject from filesystem persistence<br>s3-reactive-api-adapter/src/test/features/requirements/phase-1-upload-storage-engine.feature: S3 client reads an uploaded object after application restart |
 | `PutObjectAcl` | Yes | putObjectAcl | `implemented-and-validated` | WebTestClient, full process restart | s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature: PutBucketEncryption, GetBucketEncryption, DeleteBucketEncryption, PutBucketAcl, GetBucketAcl, PutObjectAcl, PutBucketOwnershipControls, GetBucketOwnershipControls, and DeleteBucketOwnershipControls encrypt object bytes at rest and enforce BucketOwnerEnforced ACL rejection across restart |
 | `PutObjectLegalHold` | Yes | putObjectLegalHold | `implemented-and-validated` | WebTestClient, full process restart | s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature: PutObjectLegalHold, GetObjectLegalHold, PutObjectRetention, GetObjectRetention, PutObjectLockConfiguration, and GetObjectLockConfiguration enforce real delete protection and automatic bucket default retention across full restart |
 | `PutObjectLockConfiguration` | Yes | putObjectLockConfiguration | `implemented-and-validated` | AWS CLI, WebTestClient, full process restart | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: PutObjectLockConfiguration persists a default retention rule and Get returns its S3 representation<br>s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature: PutObjectLegalHold, GetObjectLegalHold, PutObjectRetention, GetObjectRetention, PutObjectLockConfiguration, and GetObjectLockConfiguration enforce real delete protection and automatic bucket default retention across full restart |

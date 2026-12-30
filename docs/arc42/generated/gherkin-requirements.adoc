@@ -28,10 +28,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |15
-|`@implemented-and-validated` |851
+|`@implemented-and-validated` |852
 |`@implemented-not-e2e-validated` |16
 |`@not-implemented` |11
-|`@partial` |9
+|`@partial` |8
 |`unknown/not-tagged` |114
 |===
 
@@ -5125,9 +5125,9 @@ consensus-committed idle age must never be selected for expiry or disrupted by c
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@production-candidate`, `@availability`, `@durability`, `@integrity`, `@load`, `@soak`, `@bounded-memory`, `@observability`, `@restart-safety`, `@ha-soak`
 |Validation mode tags |`@soak-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@production-candidate`, `@REQ-CLUSTER-055`, `@functional-requirement`, `@non-functional-requirement`, `@availability`, `@durability`, `@integrity`, `@load`, `@soak`, `@bounded-memory`, `@observability`, `@restart-safety`, `@soak-required`, `@ha-soak`, `@partial`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@production-candidate`, `@REQ-CLUSTER-055`, `@functional-requirement`, `@non-functional-requirement`, `@availability`, `@durability`, `@integrity`, `@load`, `@soak`, `@bounded-memory`, `@observability`, `@restart-safety`, `@soak-required`, `@ha-soak`, `@implemented-and-validated`
 |===
 
 .Rule description

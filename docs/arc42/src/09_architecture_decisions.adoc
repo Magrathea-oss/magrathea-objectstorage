@@ -550,4 +550,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Canonical roadmap closure — local Bucket Notification webhooks & sink buckets, Bucket ABAC runtime authorization, S3 Metadata Tables & Bucket Inventory (`CSV`/`JSON` + MD5 manifest), full transform composition & preflight specs (`REQ-TRANSFORM-004..008`, `REQ-PERF-041`), 22-module OWASP NVD scan & 21-module CycloneDX SBOM (`REQ-QUAL-003/004`, `REQ-SUPPLY-001`), Dark UI visual acceptance (`SB-24`), and 900s Fixed-HA3 soak characterization (`96/111 implemented-and-validated`, `1 partial` `PutObject` gated by `REQ-CLUSTER-055`, `14 config-only`)
 |✅ Accepted (2026-12-29)
 
+|link:../../adr/0137-sb27-operational-telemetry-prewarmed-pools-and-ha3-v2-soak-closure.md[0137]
+|`SB-27` single-node & cluster operational reports with live JVM MXBean telemetry, bounded pre-warmed Netty/gRPC/Ratis/AIO worker pools + shared `RaftClient`, and Fixed-HA3 v2.0 (`ha3-soak-bounded-jvm-v2`) 900s soak closure (`REQ-CLUSTER-055` promoted to `@implemented-and-validated`; S3 matrix `97/111 implemented-and-validated`, `0 partial`, `14 config-only`)
+|✅ Accepted (2026-12-30)
+
 |===
