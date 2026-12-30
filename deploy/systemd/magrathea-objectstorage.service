@@ -1,0 +1,27 @@
+[Unit]
+Description=Magrathea Object Storage (Native Single-Binary / Embedded & NAS)
+Documentation=https://magrathea-oss.github.io/object-storage/manual/
+After=network-online.target local-fs.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=magrathea
+Group=magrathea
+WorkingDirectory=/opt/magrathea-objectstorage
+EnvironmentFile=-/etc/magrathea/magrathea.env
+Environment=SPRING_PROFILES_ACTIVE=storage-engine,developer
+Environment=STORAGE_ENGINE_FILESYSTEM_ROOT=/var/lib/magrathea/data
+Environment=STORAGE_ENGINE_POLICIES_DIR=/opt/magrathea-objectstorage/config/storage-policies
+Environment=STORAGE_ENGINE_DEVICES_DIR=/opt/magrathea-objectstorage/config/storage-devices
+Environment=STORAGE_ENGINE_DISKSETS_DIR=/opt/magrathea-objectstorage/config/disk-sets
+ExecStart=/opt/magrathea-objectstorage/bin/magrathea-objectstorage
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/magrathea
+
+[Install]
+WantedBy=multi-user.target

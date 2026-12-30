@@ -538,8 +538,13 @@
                             <fallback>false</fallback>
                             <buildArgs>
                                 <buildArg>-H:+ReportExceptionStackTraces</buildArg>
-                                <buildArg>-H:+SharedArenaSupport</buildArg>
                                 <buildArg>--enable-url-protocols=http,https</buildArg>
+                                <buildArg>-H:+AddAllCharsets</buildArg>
+                                <buildArg>--exclude-config</buildArg>
+                                <buildArg>.*ratis-thirdparty-misc.*\.jar</buildArg>
+                                <buildArg>^/META-INF/native-image/io\.netty/</buildArg>
+                                <buildArg>--initialize-at-build-time=org.slf4j,ch.qos.logback</buildArg>
+                                <buildArg>--initialize-at-run-time=org.apache.ratis,org.bouncycastle,com.github.luben.zstd.util.Native</buildArg>
                             </buildArgs>
                         </configuration>
                     </plugin>
@@ -667,8 +672,13 @@
                             <fallback>false</fallback>
                             <buildArgs>
                                 <buildArg>-H:+ReportExceptionStackTraces</buildArg>
-                                <buildArg>-H:+SharedArenaSupport</buildArg>
                                 <buildArg>--enable-url-protocols=http,https</buildArg>
+                                <buildArg>-H:+AddAllCharsets</buildArg>
+                                <buildArg>--exclude-config</buildArg>
+                                <buildArg>.*ratis-thirdparty-misc.*\.jar</buildArg>
+                                <buildArg>^/META-INF/native-image/io\.netty/</buildArg>
+                                <buildArg>--initialize-at-build-time=org.slf4j,ch.qos.logback</buildArg>
+                                <buildArg>--initialize-at-run-time=org.apache.ratis,org.bouncycastle,com.github.luben.zstd.util.Native</buildArg>
                                 <buildArg>--static</buildArg>
                                 <buildArg>--libc=musl</buildArg>
                             </buildArgs>

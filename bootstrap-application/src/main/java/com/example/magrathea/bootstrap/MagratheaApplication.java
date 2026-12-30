@@ -6,6 +6,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.ImportRuntimeHints;
 import org.springframework.core.env.MapPropertySource;
 
 import java.util.Map;
@@ -40,6 +41,7 @@ import java.util.Map;
     "com.example.magrathea.storageengine",        // storage-engine domain/application/infrastructure
     "com.example.magrathea.admin"
 })
+@ImportRuntimeHints(MagratheaNativeRuntimeHints.class)
 public class MagratheaApplication {
 
     private static final String S3_WEB_APPLICATION_TYPE = "s3ApiWebApplicationType";

@@ -7,9 +7,8 @@
 
 FROM ghcr.io/graalvm/native-image-community:25-muslib AS native-build-base
 
+ARG TARGETARCH
 ARG NODE_VERSION=26.1.0
-ARG NODE_DIST=node-v${NODE_VERSION}-linux-x64
-ARG NODE_URL=https://nodejs.org/dist/v${NODE_VERSION}/${NODE_DIST}.tar.xz
 ARG MAVEN_VERSION=3.9.9
 ARG MAVEN_DIST=apache-maven-${MAVEN_VERSION}
 ARG MAVEN_URL=https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/${MAVEN_DIST}-bin.tar.gz
@@ -32,7 +31,12 @@ RUN microdnf install -y \
     && curl -fsSL "${MAVEN_URL}" -o /tmp/maven.tar.gz \
     && mkdir -p "${MAVEN_HOME}" \
     && tar -xzf /tmp/maven.tar.gz -C "${MAVEN_HOME}" --strip-components=1 \
-    && curl -fsSL "${NODE_URL}" -o /tmp/node.tar.xz \
+    && case "${TARGETARCH:-$(uname -m)}" in \
+         amd64|x86_64) NODE_ARCH=x64 ;; \
+         arm64|aarch64) NODE_ARCH=arm64 ;; \
+         *) echo "Unsupported TARGETARCH: ${TARGETARCH:-$(uname -m)}" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" -o /tmp/node.tar.xz \
     && mkdir -p "${NODE_HOME}" \
     && tar -xJf /tmp/node.tar.xz -C "${NODE_HOME}" --strip-components=1 \
     && ln -sf "${MAVEN_HOME}/bin/mvn" /usr/local/bin/mvn \
@@ -163,9 +167,13 @@ RUN set -eux; \
       test -e "$required"; \
     done; \
     mkdir -p bootstrap-application/src/main/resources/static/docs/c4/images \
-             bootstrap-application/src/main/resources/static/docs/arc42/images; \
+             bootstrap-application/src/main/resources/static/docs/arc42/images \
+             bootstrap-application/src/main/resources/static/docs/usermanual/images; \
     cp docs/c4/images/*.png bootstrap-application/src/main/resources/static/docs/c4/images/; \
     cp -R docs/arc42/images/. bootstrap-application/src/main/resources/static/docs/arc42/images/; \
+    if [ -d docs/usermanual/images ]; then \
+      cp -R docs/usermanual/images/. bootstrap-application/src/main/resources/static/docs/usermanual/images/; \
+    fi; \
     node bootstrap-application/src/main/scripts/asciidoc-to-json.mjs; \
     node bootstrap-application/src/main/scripts/asciidoc-to-arc42-json.mjs; \
     node bootstrap-application/src/main/scripts/markdown-to-json.mjs; \
@@ -176,26 +184,34 @@ RUN set -eux; \
     test -f bootstrap-application/src/main/resources/static/index.html; \
     test -f bootstrap-application/src/main/resources/static/docs/arc42.json
 
-# Native executable for Alpine.  The native-musl profile adds --static --libc=musl.
+# Native executables for Linux (amd64 & arm64 / Raspberry Pi):
+# - `magrathea` CLI uses static musl (zero libc dependency).
+# - `magrathea-objectstorage` server links against standard glibc so JNI codecs
+#   (`zstd-jni` on amd64/aarch64) and Netty native epoll load cleanly via dlopen().
 ENV NODE_PATH=/build/magrathea-ui/node_modules
 RUN rm -rf /root/.m2/repository/net/bytebuddy \
-    && mvn -B -U -Pnative,native-musl -pl bootstrap-application -am -DskipTests -Dmaven.test.skip=true package install:install \
-    && mvn -B -U -Pnative,native-musl -pl bootstrap-application -DskipTests -Dmaven.test.skip=true native:compile \
-    && cp bootstrap-application/target/magrathea-objectstorage /magrathea-objectstorage
+    && mvn -B -U -Pnative -pl bootstrap-application,magrathea-cli -am -DskipTests -Dmaven.test.skip=true install \
+    && mvn -B -U -Pnative,native-musl -pl magrathea-cli -DskipTests -Dmaven.test.skip=true native:compile-no-fork \
+    && PATH="/usr/bin:/usr/lib64/graalvm/graalvm-community-java25/bin:${PATH}" \
+       mvn -B -U -Pnative -pl bootstrap-application -DskipTests -Dmaven.test.skip=true -Dexec.skip=true -Dmaven.antrun.skip=true native:compile-no-fork \
+    && cp bootstrap-application/target/magrathea-objectstorage /magrathea-objectstorage \
+    && cp magrathea-cli/target/magrathea /magrathea
 
-# Do not require a CLI parser; only verify the executable was produced.
-RUN test -x /magrathea-objectstorage
+RUN test -x /magrathea-objectstorage && test -x /magrathea
 
-FROM public.ecr.aws/docker/library/alpine:3.21 AS runtime
+FROM public.ecr.aws/docker/library/debian:bookworm-slim AS runtime
 
-RUN apk add --no-cache ca-certificates \
-    && addgroup -S magrathea \
-    && adduser -S -G magrathea -h /app magrathea \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl zlib1g \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system magrathea \
+    && useradd --system --gid magrathea --home-dir /app --shell /usr/sbin/nologin magrathea \
     && mkdir -p /data/storage-engine /app/config \
     && chown -R magrathea:magrathea /data /app
 
 WORKDIR /app
 COPY --from=native-builder /magrathea-objectstorage /app/magrathea-objectstorage
+COPY --from=native-builder /magrathea /usr/local/bin/magrathea
 COPY --from=native-builder --chown=magrathea:magrathea /build/storage-engine-reactive-infrastructure/src/main/resources/storage-policies /app/config/storage-policies
 COPY --from=native-builder --chown=magrathea:magrathea /build/storage-engine-reactive-infrastructure/src/main/resources/storage-devices /app/config/storage-devices
 COPY --from=native-builder --chown=magrathea:magrathea /build/storage-engine-reactive-infrastructure/src/main/resources/disk-sets /app/config/disk-sets
@@ -212,6 +228,6 @@ EXPOSE 8080
 EXPOSE 8081
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-    CMD wget -qO- http://127.0.0.1:8081/admin/health >/dev/null || exit 1
+    CMD curl -fsS http://127.0.0.1:8081/admin/health >/dev/null || exit 1
 
 ENTRYPOINT ["/app/magrathea-objectstorage"]

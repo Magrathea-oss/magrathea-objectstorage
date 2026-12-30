@@ -65,6 +65,11 @@ public class StoragePolicyYaml {
          * Compression level (0–22). Defaults to {@code 0} when not specified.
          */
         public int level = 0;
+
+        /** Boxed setter avoids GraalVM 25 SubstrateVM primitive-boolean field MethodHandle unboxing bug. */
+        public void setEnabled(Boolean enabled) {
+            this.enabled = Boolean.TRUE.equals(enabled);
+        }
     }
 
     public static class EncryptionYaml {
@@ -80,6 +85,10 @@ public class StoragePolicyYaml {
          * Non-secret key reference (key id) for storage-policy CRYPT; never key material.
          */
         public String keyReference;
+
+        public void setEnabled(Boolean enabled) {
+            this.enabled = Boolean.TRUE.equals(enabled);
+        }
     }
 
     public static class DedupYaml {
@@ -111,6 +120,10 @@ public class StoragePolicyYaml {
         /** Namespace hint (informational, not mapped to domain). */
         public NamespaceYaml namespace;
 
+        public void setEnabled(Boolean enabled) {
+            this.enabled = Boolean.TRUE.equals(enabled);
+        }
+
         public static class NamespaceYaml {
             /** {@code BUCKET} or {@code GLOBAL}. */
             public String type;
@@ -129,5 +142,9 @@ public class StoragePolicyYaml {
         public int dataBlocks;
         /** Number of parity blocks (m). Must be >= 1 when enabled. */
         public int parityBlocks;
+
+        public void setEnabled(Boolean enabled) {
+            this.enabled = Boolean.TRUE.equals(enabled);
+        }
     }
 }
