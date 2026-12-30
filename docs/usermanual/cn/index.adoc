@@ -170,7 +170,7 @@ image::09-admin-data-hygiene.png[浏览器访问 http://127.0.0.1:8081/admin/dat
 
 所有通过 **S3**、**WebDAV**、**SMB**、**原生 Apple Time Machine** 与 **Magrathea Drive** 写入的数据均经过**四阶段可逆模块化流水线**处理，且**每条流水线均保存在各自独立的 YAML 文件中**（`storage-policies/<policy-id>.yaml`：`plain-streaming.yaml`、`minio-standard.yaml`、`zstd-archive.yaml`、`encrypted-aes-gcm.yaml`、`paranoid-post-quantum.yaml`）。
 
-* **双重标识（`storageClassId` + SHA-256 `parameterHash`）：** 两个名称不同的存储类别只要阶段参数完全一致，就会生成完全相同的确定性 `parameterHash`（`sha256:<64-hex>`），系统自动识别为**零重编码可互换**（`/admin/storage-policies` 中的 `interchangeableStorageClasses`）。您还可在 `https://magrathea-oss.github.io/object-storage/pipeline/` 查看高对比度多色动态流水线图并通过点击模块直接生成 YAML 存储类配置。
+* **双重标识（`storageClassId` + SHA-256 `parameterHash`）：** 两个名称不同的存储类别只要阶段参数完全一致，就会生成完全相同的确定性 `parameterHash`（`sha256:<64-hex>`），系统自动识别为**零重编码可互换**（`/admin/storage-policies` 中的 `interchangeableStorageClasses`）。您还可在 `https://magrathea-oss.github.io/object-storage/manual/#pipeline-chapter` 查看高对比度多色动态流水线图并通过点击模块直接生成 YAML 存储类配置。
 * **各流水线模块功能、用途与 YAML 参数：**
   1. **`DEDUP`（滑动窗口内容去重）：** 消除跨备份/镜像重复块（`dedup.enabled`、`dedup.scope: BUCKET|GLOBAL`、`dedup.chunkSizeBytes: 65536`、`dedup.algorithm: SHA256`）。
   2. **`COMPRESS`（有界帧流式压缩）：** 在加密前实时压缩（`compression.enabled`、`compression.algorithm: ZSTD|LZ4|GZIP|NONE`、`compression.level`）。
@@ -196,7 +196,7 @@ image::09-admin-data-hygiene.png[浏览器访问 http://127.0.0.1:8081/admin/dat
 
 == 10. 全 YAML 配置规范与完整 API 参考手册
 
-所有配置文件均采用 **YAML** 格式保存（`application.yml`、`application-developer.yml`、`application-production.yml`、每条流水线独立的 `storage-policies/<policy-id>.yaml`、`homelab-root-credentials.yaml` 以及 `*.acl.yaml`）。有关全部 111 个 S3 API、S3 Tables、Iceberg REST v1、Magrathea Drive、WebDAV、SMB/Time Machine、STS 与 Admin 接口的逐项 AWS 风格用法说明，请参阅仓库内的 `docs/api-reference.adoc` 或在线文档 `https://magrathea-oss.github.io/object-storage/api/`。
+所有配置文件均采用 **YAML** 格式保存（`application.yml`、`application-developer.yml`、`application-production.yml`、每条流水线独立的 `storage-policies/<policy-id>.yaml`、`homelab-root-credentials.yaml` 以及 `*.acl.yaml`）。有关全部 111 个 S3 API、S3 Tables、Iceberg REST v1、Magrathea Drive、WebDAV、SMB/Time Machine、STS 与 Admin 接口的逐项 AWS 风格用法说明，请参阅仓库内的 `docs/api-reference.adoc` 或在线文档 `https://magrathea-oss.github.io/object-storage/manual/#api-reference-chapter`。
 
 ---
 

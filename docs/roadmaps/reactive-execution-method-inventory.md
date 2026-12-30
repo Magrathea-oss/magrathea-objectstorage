@@ -45,9 +45,9 @@ Digests exclude checkout paths, timestamps, HEAD and generated UI/static resourc
 Ancillary identity covers reactor POMs, production resources and protobuf inputs, not library internals.
 
 - source_sha256: `0410b5bee84ce4382ef9073fe044dd65f4b7417f00df8d3ffaaca1247ee55c3c`
-- ancillary_sha256: `696c55b53c417ad5c903e3308d8e412cf2a24a33bc7ab7936d8eec6db098109e`
+- ancillary_sha256: `07e9f3a66d4f623455cd5e69f85cc9f445420bceef6f012b09a04bfe74fe1d49`
 - contract_sha256: `d9a70e9a3a6c7b541d038f0001cecbeae7e60f301f8f3698bb242d513971c0d1`
-- reviews_sha256: `29ea3078c5e9091d9af96cc3512e327c7338ebd5c223346753df3832d4ee7473`
+- reviews_sha256: `8e920f7a4c92ba354ec3d5dbc0696220a8f5a7678aaa8b199b1a6cae5900abff`
 - approval_sha256: `18ec9419fa57ff46aadd99afc26291aa449a4f337f158782a356bf8dfbda6ed3`
 - ledger_sha256: `0252d4dde453cb36b0d959d9b5383d3d1d647289895aa06f6f3a26ed09a73ee8`
 - initial_manifest_sha256: `9497e803da5628465b876cc106d6b8a622cba8001b3571d67208a098d2cee947`

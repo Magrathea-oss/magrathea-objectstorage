@@ -290,7 +290,7 @@ Every bucket—whether accessed via **S3**, **WebDAV**, **SMB**, **Native Apple 
 Every pipeline is identified both by its logical **`storageClassId`** (such as `STANDARD`, `ZSTD_ARCHIVE`, or `PARANOID_MODE`) and by a deterministic **`parameterHash`** (`sha256:<64-hex>`) computed across all stage parameters (`dedup`, `compression`, `encryption`, `replication`/`erasureCoding`, and `durability`):
 
 * **Zero-Retranscode Interchangeability:** If two different Storage Classes (saved in two separate `.yaml` files, e.g. `ZSTD_ARCHIVE` and `TEAM_COLD_ARCHIVE`) specify the exact same stage parameters, they produce the **exact same `parameterHash`**. Magrathea automatically treats them as **interchangeable** (`interchangeableStorageClasses` in `/admin/storage-policies`) without rewriting or re-transcoding stored shards.
-* **Interactive Multi-Color Animated Pipeline & Clickable YAML Builder:** On the public documentation portal (`https://magrathea-oss.github.io/object-storage/pipeline/`), you can inspect the multi-color animated data-flow diagram and click each pipeline stage block to generate a standalone `.yaml` Storage Class file with live SHA-256 `parameterHash` calculation and interchangeability comparison.
+* **Interactive Multi-Color Animated Pipeline & Clickable YAML Builder:** On the public documentation portal (`https://magrathea-oss.github.io/object-storage/manual/#pipeline-chapter`), you can inspect the multi-color animated data-flow diagram and click each pipeline stage block to generate a standalone `.yaml` Storage Class file with live SHA-256 `parameterHash` calculation and interchangeability comparison.
 
 === Detailed Breakdown of Every Pipeline Block
 
@@ -354,7 +354,7 @@ Every Magrathea configuration file uses clean, commentable **YAML**:
 * `bootstrap-application/src/main/resources/application.yml`, `application-developer.yml`, and `application-production.yml` (ports, limits, profiles, security boundaries).
 * `storage-policies/<policy-id>.yaml` — **one separate YAML file per storage pipeline**, plus `storage-devices.yaml` and `disk-sets.yaml`.
 * `metadata/security/homelab-root-credentials.yaml` (`0600` first-boot homelab credential receipt) and `*.acl.yaml` ACL sidecars.
-* **Complete AWS-Style Operation-by-Operation API Reference:** see `docs/api-reference.adoc` in this repository (and `https://magrathea-oss.github.io/object-storage/api/`) for every S3, S3 Tables, Iceberg REST v1, Magrathea Drive (`/sync/v1`), WebDAV, SMB/Time Machine, STS, and Admin endpoint.
+* **Complete AWS-Style Operation-by-Operation API Reference:** see `docs/api-reference.adoc` in this repository (and `https://magrathea-oss.github.io/object-storage/manual/#api-reference-chapter`) for every S3, S3 Tables, Iceberg REST v1, Magrathea Drive (`/sync/v1`), WebDAV, SMB/Time Machine, STS, and Admin endpoint.
 
 ---
 

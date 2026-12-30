@@ -2,8 +2,8 @@ apiVersion: v2
 name: magrathea-objectstorage
 description: Multi-protocol S3, SMB, WebDAV, Apple Time Machine, S3 Tables/Iceberg & Magrathea Drive Object Storage with Post-Quantum PARANOID_MODE
 type: application
-version: 0.2.0
-appVersion: "0.2.0"
+version: 0.3.0
+appVersion: "0.3.0"
 keywords:
   - object-storage
   - s3

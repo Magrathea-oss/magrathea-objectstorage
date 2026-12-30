@@ -30,7 +30,7 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
     | evidence timestamp  | UTC timestamp derived exactly from SOURCE_DATE_EPOCH |
     | image identity      | exact immutable local image ID built and validated for that revision and application version |
 
-  The current root Maven project version is "0.2.0-SNAPSHOT". A future release workflow may supply its
+  The current root Maven project version is "0.3.0-SNAPSHOT". A future release workflow may supply its
   exact root Maven release version, but no evidence producer may remove, replace, or otherwise rewrite a
   version qualifier or claim that a non-published development evidence run was released.
 
@@ -152,7 +152,7 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
     Scenario: CycloneDX JSON and XML describe the complete production application reactor
       Given the current checkout has a clean working tree
       And the evidence runner records the full Git revision of the checked-out HEAD
-      And the root Maven project declares the exact application version "0.2.0-SNAPSHOT"
+      And the root Maven project declares the exact application version "0.3.0-SNAPSHOT"
       And the evidence run is classified as non-published development evidence
       And SOURCE_DATE_EPOCH is deterministically associated with that revision and determines the recorded UTC evidence timestamp
       And the production reactor inventory is:
@@ -182,7 +182,7 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
       Then both artifacts validate against the same supported CycloneDX specification version
       And both represent every production module and all resolved production dependencies without test-only or coverage-aggregator components
       And their metadata agrees on the recorded full source revision, exact root Maven project version including "-SNAPSHOT", SOURCE_DATE_EPOCH-derived timestamp, and application component
-      And neither artifact rewrites "0.2.0-SNAPSHOT" as "0.2.0" or claims release publication
+      And neither artifact rewrites "0.3.0-SNAPSHOT" as "0.3.0" or claims release publication
       And "target/supply-chain/evidence-manifest.json" records those exact identity values and the SHA-256 of each SBOM
       And components retain package coordinates, exact resolved versions, dependency relationships, and available cryptographic hashes
       And normalized JSON and XML inventories reconcile to the same component identities and dependency relationships

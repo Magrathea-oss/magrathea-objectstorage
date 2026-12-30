@@ -170,7 +170,7 @@ image::09-admin-data-hygiene.png[Browserfenster unter http://127.0.0.1:8081/admi
 
 Jeder Bucket verarbeitet Schreibzugriffe über **S3**, **WebDAV**, **SMB**, **natives Apple Time Machine** und **Magrathea Drive** durch eine **reversible 4-Stufen-Pipeline**, wobei **jede Pipeline in einer eigenen separaten YAML-Datei** gespeichert wird (`storage-policies/<policy-id>.yaml`: `plain-streaming.yaml`, `minio-standard.yaml`, `zstd-archive.yaml`, `encrypted-aes-gcm.yaml`, `paranoid-post-quantum.yaml`).
 
-* **Doppelte Identität (`storageClassId` + SHA-256-`parameterHash`):** zwei unterschiedliche Speicherklassen mit identischen Stufenparametern erzeugen denselben `parameterHash` (`sha256:<64-hex>`) und sind **ohne Neukodierung austauschbar** (`interchangeableStorageClasses` unter `/admin/storage-policies`). Das mehrfarbige animierte Pipeline-Diagramm und der klickbare YAML-Editor stehen unter `https://magrathea-oss.github.io/object-storage/pipeline/` bereit.
+* **Doppelte Identität (`storageClassId` + SHA-256-`parameterHash`):** zwei unterschiedliche Speicherklassen mit identischen Stufenparametern erzeugen denselben `parameterHash` (`sha256:<64-hex>`) und sind **ohne Neukodierung austauschbar** (`interchangeableStorageClasses` unter `/admin/storage-policies`). Das mehrfarbige animierte Pipeline-Diagramm und der klickbare YAML-Editor stehen unter `https://magrathea-oss.github.io/object-storage/manual/#pipeline-chapter` bereit.
 * **Pipeline-Blöcke & YAML-Optionen:**
   1. **`DEDUP`:** SHA-256-Fenster-Deduplizierung (`dedup.enabled`, `dedup.scope: BUCKET|GLOBAL`, `dedup.chunkSizeBytes: 65536`, `dedup.algorithm: SHA256`).
   2. **`COMPRESS`:** Streaming-Kompression vor der Verschlüsselung (`compression.enabled`, `compression.algorithm: ZSTD|LZ4|GZIP|NONE`, `compression.level`).
@@ -196,7 +196,7 @@ Jeder Bucket verarbeitet Schreibzugriffe über **S3**, **WebDAV**, **SMB**, **na
 
 == 10. Durchgängige YAML-Konfiguration & Vollständige API-Referenz
 
-Sämtliche Konfigurationen werden in **YAML-Dateien** gespeichert (`application.yml`, `application-developer.yml`, `application-production.yml`, separate `storage-policies/<policy-id>.yaml`, `homelab-root-credentials.yaml` und `*.acl.yaml`). Die vollständige Operation-für-Operation-API-Referenz aller 111 S3-Routen, S3 Tables, Iceberg REST v1, Magrathea Drive, WebDAV, SMB/Time Machine, STS und Admin-Endpunkte finden Sie in `docs/api-reference.adoc` sowie unter `https://magrathea-oss.github.io/object-storage/api/`.
+Sämtliche Konfigurationen werden in **YAML-Dateien** gespeichert (`application.yml`, `application-developer.yml`, `application-production.yml`, separate `storage-policies/<policy-id>.yaml`, `homelab-root-credentials.yaml` und `*.acl.yaml`). Die vollständige Operation-für-Operation-API-Referenz aller 111 S3-Routen, S3 Tables, Iceberg REST v1, Magrathea Drive, WebDAV, SMB/Time Machine, STS und Admin-Endpunkte finden Sie in `docs/api-reference.adoc` sowie unter `https://magrathea-oss.github.io/object-storage/manual/#api-reference-chapter`.
 
 ---
 

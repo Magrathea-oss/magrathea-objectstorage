@@ -290,7 +290,7 @@ Ogni bucket — accessibile contemporaneamente via **S3**, **WebDAV**, **SMB**, 
 Ogni pipeline è identificata sia dal proprio **`storageClassId`** (es. `STANDARD`, `ZSTD_ARCHIVE`, `PARANOID_MODE`) sia da un **`parameterHash`** deterministico (`sha256:<64-hex>`) calcolato su tutti i parametri dei tasselli (`dedup`, `compression`, `encryption`, `replication`/`erasureCoding`, `durability`):
 
 * **Intercambiabilità senza ricodifica:** due Storage Class diverse (salvate in due file `.yaml` distinti, es. `ZSTD_ARCHIVE` e `ARCHIVIO_AMMINISTRAZIONE`) che configurano gli stessi parametri producono **esattamente lo stesso `parameterHash`**. Magrathea le riconosce automaticamente come **intercambiabili** (`interchangeableStorageClasses` in `/admin/storage-policies`) senza dover riscrivere o ricodificare i dati su disco.
-* **Grafico Animato Multicolore ed Editor YAML Cliccabile:** nella sezione dedicata del portale (`https://magrathea-oss.github.io/object-storage/pipeline/`) è disponibile il diagramma animato ad alto contrasto cromatico e l'editor interattivo in cui cliccare i singoli blocchi della pipeline per generare direttamente il file `.yaml` dello Storage Class con calcolo live del `parameterHash`.
+* **Grafico Animato Multicolore ed Editor YAML Cliccabile:** nella sezione dedicata del portale (`https://magrathea-oss.github.io/object-storage/manual/#pipeline-chapter`) è disponibile il diagramma animato ad alto contrasto cromatico e l'editor interattivo in cui cliccare i singoli blocchi della pipeline per generare direttamente il file `.yaml` dello Storage Class con calcolo live del `parameterHash`.
 
 === Dettaglio di Ogni Tassello della Pipeline (Cosa fa, a cosa serve, opzioni YAML)
 
@@ -354,7 +354,7 @@ Tutte le configurazioni di Magrathea sono salvate in file **YAML**:
 * `bootstrap-application/src/main/resources/application.yml`, `application-developer.yml` e `application-production.yml`.
 * `storage-policies/<policy-id>.yaml` (**un file YAML separato per ogni pipeline**), `storage-devices.yaml` e `disk-sets.yaml`.
 * `metadata/security/homelab-root-credentials.yaml` (`0600`) e sidecar `*.acl.yaml`.
-* **Capitolo API Completo (Operazione per Operazione in stile AWS):** consulta `docs/api-reference.adoc` nel repository (e `https://magrathea-oss.github.io/object-storage/api/`) per l'elenco esaustivo ed esempi d'uso di tutte le 111 API S3, S3 Tables, Iceberg REST v1, Magrathea Drive (`/sync/v1`), WebDAV, SMB/Time Machine, STS e Admin.
+* **Capitolo API Completo (Operazione per Operazione in stile AWS):** consulta `docs/api-reference.adoc` nel repository (e `https://magrathea-oss.github.io/object-storage/manual/#api-reference-chapter`) per l'elenco esaustivo ed esempi d'uso di tutte le 111 API S3, S3 Tables, Iceberg REST v1, Magrathea Drive (`/sync/v1`), WebDAV, SMB/Time Machine, STS e Admin.
 
 ---
 

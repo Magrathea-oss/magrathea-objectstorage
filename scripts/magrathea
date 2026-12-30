@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CLI_JAR="$ROOT/magrathea-cli/target/magrathea-cli-0.2.0-SNAPSHOT.jar"
+CLI_JAR="$ROOT/magrathea-cli/target/magrathea-cli-0.3.0-SNAPSHOT.jar"
 if [[ -x "$ROOT/magrathea-cli/target/magrathea" ]]; then
   exec "$ROOT/magrathea-cli/target/magrathea" "$@"
 fi
