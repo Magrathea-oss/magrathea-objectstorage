@@ -451,6 +451,11 @@ final class S3WebSupport {
                 || bucketService == null || !(savedSourceObject instanceof ActiveS3Object active)) {
             return Mono.just(Optional.empty());
         }
+        if (active.userMetadata() != null
+                && ("REPLICA".equalsIgnoreCase(active.userMetadata().get("x-amz-replication-status"))
+                    || "true".equalsIgnoreCase(active.userMetadata().get("x-magrathea-internal-wan-replica")))) {
+            return Mono.just(Optional.of("REPLICA"));
+        }
         BucketReplicationConfiguration replication =
             sourceBucket.bucketConfig().getReplicationConfiguration().orElse(null);
         if (replication == null || replication.rules() == null || replication.rules().isEmpty()) {
@@ -469,6 +474,15 @@ final class S3WebSupport {
         if (rawDest == null || rawDest.isBlank()) {
             return Mono.just(Optional.empty());
         }
+        String destStorageClass = (rule.destinationStorageClass() != null && !rule.destinationStorageClass().isBlank())
+            ? rule.destinationStorageClass()
+            : (active.storageClass() != null ? active.storageClass() : "STANDARD");
+        if (S3LocalRuntimeSideEffects.isRemoteWanReplicationDestination(rawDest)) {
+            return updateSourceReplicationStatus(active, "PENDING", objectService)
+                .then(S3LocalRuntimeSideEffects.enqueueWanPutIfSinkPresent(
+                    objectService, sourceBucket.name(), active.key().key(), rawDest.trim(), destStorageClass))
+                .thenReturn(Optional.of("PENDING"));
+        }
         String destBucketName = rawDest.startsWith("arn:aws:s3:::")
             ? rawDest.substring("arn:aws:s3:::".length())
             : rawDest;
@@ -476,9 +490,6 @@ final class S3WebSupport {
             return Mono.just(Optional.empty());
         }
         ObjectKey destKey = ObjectKey.of(destBucketName, active.key().key());
-        String destStorageClass = (rule.destinationStorageClass() != null && !rule.destinationStorageClass().isBlank())
-            ? rule.destinationStorageClass()
-            : (active.storageClass() != null ? active.storageClass() : "STANDARD");
 
         return bucketService.findByName(destBucketName)
             .flatMap(destBucket -> {

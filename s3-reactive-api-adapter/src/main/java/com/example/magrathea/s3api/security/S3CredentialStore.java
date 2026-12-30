@@ -5,11 +5,13 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -18,6 +20,7 @@ public final class S3CredentialStore {
     private final S3SecurityProperties properties;
     private final LocalS3KeyManagementService keyManagementService;
     private final Map<String, Credential> configuredCredentials;
+    private final Map<String, Credential> temporaryStsCredentials = new ConcurrentHashMap<>();
     private volatile Map<String, Credential> fileCredentials;
     private volatile Map<String, Credential> snapshot;
 
@@ -34,8 +37,33 @@ public final class S3CredentialStore {
     }
 
     public Optional<Credential> findByAccessKey(String accessKey) {
-        return Optional.ofNullable(snapshot.get(accessKey))
-            .filter(credential -> !credential.revoked());
+        Credential direct = snapshot.get(accessKey);
+        if (direct != null) {
+            return direct.revoked() ? Optional.empty() : Optional.of(direct);
+        }
+        Credential sts = temporaryStsCredentials.get(accessKey);
+        if (sts == null || sts.revoked()) {
+            return Optional.empty();
+        }
+        return Optional.of(sts);
+    }
+
+    public void registerTemporaryStsCredential(
+            String accessKey,
+            String secretKey,
+            String sessionToken,
+            String principal,
+            String principalArn,
+            String accountId,
+            Instant expiresAt) {
+        Instant now = Instant.now();
+        if (temporaryStsCredentials.size() > 4096) {
+            temporaryStsCredentials.entrySet().removeIf(e ->
+                e.getValue().expiresAt() != null && !e.getValue().expiresAt().isAfter(now));
+        }
+        temporaryStsCredentials.put(
+            accessKey,
+            new Credential(accessKey, secretKey, principal, false, principalArn, accountId, sessionToken, expiresAt));
     }
 
     public Optional<Credential> findIncludingRevoked(String accessKey) {
@@ -194,13 +222,29 @@ public final class S3CredentialStore {
             String principal,
             boolean revoked,
             String principalArn,
-            String accountId) {
+            String accountId,
+            String sessionToken,
+            Instant expiresAt) {
+        public Credential(
+                String accessKey,
+                String secretKey,
+                String principal,
+                boolean revoked,
+                String principalArn,
+                String accountId) {
+            this(accessKey, secretKey, principal, revoked, principalArn, accountId, null, null);
+        }
+
         public Credential(String accessKey, String secretKey, String principal) {
-            this(accessKey, secretKey, principal, false, null, null);
+            this(accessKey, secretKey, principal, false, null, null, null, null);
         }
 
         public Credential(String accessKey, String secretKey, String principal, boolean revoked) {
-            this(accessKey, secretKey, principal, revoked, null, null);
+            this(accessKey, secretKey, principal, revoked, null, null, null, null);
+        }
+
+        public boolean isTemporarySts() {
+            return sessionToken != null && !sessionToken.isBlank();
         }
     }
 }

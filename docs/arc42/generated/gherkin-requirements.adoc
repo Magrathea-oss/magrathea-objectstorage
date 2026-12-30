@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 70
-* Scenarios discovered: 1023
+* Feature files scanned: 72
+* Scenarios discovered: 1028
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -28,7 +28,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |15
-|`@implemented-and-validated` |859
+|`@implemented-and-validated` |864
 |`@implemented-not-e2e-validated` |16
 |`@not-implemented` |11
 |`@partial` |8
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |473
-|`unknown/not-tagged` |282
+|`unknown/not-tagged` |287
 |===
 
 ==== Classification tag counts
@@ -92,9 +92,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |798
+|`@functional-requirement` |800
 |`@non-functional-requirement` |568
-|`unknown/not-tagged` |116
+|`unknown/not-tagged` |119
 |===
 
 === Scenarios by Stakeholder Audience, Feature, and Requirement ID
@@ -259,6 +259,152 @@ Feature files that still use the generic `Feature` keyword; review and classify 
   Given a live 3-voter Ratis and mTLS gRPC cluster running the distributed table-store catalog
   When table "ledger" in warehouse "cluster-lake" namespace "core" commits snapshot 5001 through voter "A" and voter "A" stops
   Then surviving voter "B" loads snapshot 5001, rejects a stale CAS commit, and commits snapshot 5002 across the surviving Ratis quorum without data loss
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-eventing-tiering-federation.feature
+
+* Feature title: Feature: Wave 4 (KA-4) Multi-Site WAN S3 Replication, ILM Remote Cold Tiering, and Enterprise Identity Federation
+* Feature tags: `@ka4-wan-tiering-and-federation`, `@adr-0143`, `@requirement`
+
+===== REQ-MULTISITE-001
+
+====== Scenario: Asynchronous multi-site WAN S3-to-S3 replication survives WAN blackout via durable LSM WAL and prevents Active-Active loops
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-eventing-tiering-federation.feature:5`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-MULTISITE-001`, `REQ-MULTISITE-002`
+|Classification |`@functional-requirement`
+|Capability area tags |`@ka4-wan-tiering-and-federation`, `@adr-0143`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@ka4-wan-tiering-and-federation`, `@adr-0143`, `@requirement`, `@REQ-MULTISITE-001`, `@REQ-MULTISITE-002`, `@functional-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given two independent secured Magrathea sites "site-a" and "site-b" configured for bidirectional Active-Active WAN replication on bucket "geo-shared"
+  When "site-a" uploads "alpha.json" and "site-b" uploads "beta.json" while both sites are online
+  Then both sites converge with "COMPLETED" origin status, "REPLICA" replica status, and zero infinite ping-pong replication loops
+  When "site-b" goes offline during a WAN blackout while "site-a" uploads "blackout-1.bin", uploads "blackout-2.bin", and deletes "alpha.json"
+  Then "site-a" retains the pending mutations in its durable LSM WAL queue with "PENDING" replication status until "site-b" returns online and automatically drains all queued mutations to "COMPLETED"
+----
+
+===== REQ-TIER-001
+
+====== Scenario: ILM Lifecycle Transition offloads cold NVMe payloads to verified PQC-sealed cold stubs and rehydrates transparently upon RestoreObject
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-eventing-tiering-federation.feature:13`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-TIER-001`, `REQ-TIER-002`
+|Classification |`@functional-requirement`
+|Capability area tags |`@ka4-wan-tiering-and-federation`, `@adr-0143`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@ka4-wan-tiering-and-federation`, `@adr-0143`, `@requirement`, `@REQ-TIER-001`, `@REQ-TIER-002`, `@functional-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a secured Magrathea server with bucket "ilm-cold-bucket" configured with a Lifecycle Transition rule to "GLACIER"
+  When a 131072-byte dataset "archive/q4.bin" is uploaded and the ILM cold-tier transition sweep executes
+  Then hot NVMe payload bytes drop to zero while HeadObject reports storage class "GLACIER" and Content-Length 131072 and GetObject rejects unrestored reads with HTTP 403 "InvalidObjectState"
+  When the client invokes S3 RestoreObject on "archive/q4.bin"
+  Then the Post-Quantum stub seal and SHA-256 digest verify cleanly and subsequent GetObject and HeadObject return "x-amz-restore" with byte-identical 131072-byte content
+----
+
+===== REQ-FED-001
+
+====== Scenario: Standalone developer homelab profile supports OIDC AssumeRoleWithWebIdentity, LDAP, and Kerberos SPNEGO STS federation with fail-closed X-Amz-Security-Token enforcement
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-eventing-tiering-federation.feature:21`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-FED-001`, `REQ-FED-002`, `REQ-FED-003`
+|Classification |unknown/not-tagged
+|Capability area tags |`@ka4-wan-tiering-and-federation`, `@adr-0143`, `@security-requirement`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@ka4-wan-tiering-and-federation`, `@adr-0143`, `@requirement`, `@REQ-FED-001`, `@REQ-FED-002`, `@REQ-FED-003`, `@security-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a standalone Magrathea server booted in developer and storage-engine profiles with S3 SigV4 security and WebDAV enabled and zero external servers
+  When a client exchanges a Post-Quantum ML-DSA-65 signed OIDC WebIdentityToken via AWS STS "AssumeRoleWithWebIdentity" while an expired OIDC token is rejected fail-closed
+  Then the issued temporary "ASIA" credentials succeed on SigV4 PutObject and GetObject with "X-Amz-Security-Token" and fail closed with HTTP 403 "InvalidToken" when "X-Amz-Security-Token" is missing or tampered
+  And built-in LDAP bind "/sts/ldap-token" and offline Kerberos KDC SPNEGO "/sts/kerberos-token" plus WebDAV "Authorization: Negotiate" authenticate end-to-end
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-post-quantum-security.feature
+
+* Feature title: Feature: Wave 4B NIST FIPS 203/204/205 Post-Quantum Cryptography, Hybrid Transport, Tamper-Evident Seals, and Zero-Copy Key-Ring Re-Wrapping
+* Feature tags: `@ka4-post-quantum-security`, `@adr-0143`, `@requirement`
+
+===== REQ-PQC-001
+
+====== Scenario: NIST FIPS 203 ML-KEM-768/1024 deterministic KATs, X25519MLKEM768 hybrid transport handshake, and PARANOID_MODE Post-Quantum-only policy gate enforce fail-closed quantum resistance
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-post-quantum-security.feature:5`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-PQC-001`, `REQ-PQC-002`
+|Classification |unknown/not-tagged
+|Capability area tags |`@ka4-post-quantum-security`, `@adr-0143`, `@security-requirement`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@ka4-post-quantum-security`, `@adr-0143`, `@requirement`, `@REQ-PQC-001`, `@REQ-PQC-002`, `@security-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live Magrathea server exposing NIST FIPS 203/204/205 Post-Quantum services and "/admin/storage-policies/validate"
+  When deterministic FIPS 203 KAT vectors run for "ML-KEM-768" and "ML-KEM-1024" and a client negotiates an "X25519MLKEM768" hybrid session against "/sts/pqc/hybrid-bundle"
+  Then exact shared secrets match, tampered ML-KEM ciphertexts trigger implicit rejection, and "/admin/storage-policies/validate" rejects non-PQC "PARANOID_MODE" algorithms fail-closed while accepting "ML_KEM_1024_AES_256_GCM"
+----
+
+===== REQ-PQC-003
+
+====== Scenario: Hybrid Ed25519 + ML-DSA-65 + SLH-DSA-SHA2-128s audit seals reject tampering on every cryptographic component and zero-copy key-ring rotation re-wraps DEK headers to Hybrid ML-KEM-1024
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ka4-post-quantum-security.feature:11`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-PQC-003`, `REQ-PQC-004`
+|Classification |unknown/not-tagged
+|Capability area tags |`@ka4-post-quantum-security`, `@adr-0143`, `@security-requirement`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@ka4-post-quantum-security`, `@adr-0143`, `@requirement`, `@REQ-PQC-003`, `@REQ-PQC-004`, `@security-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live Magrathea server recording tamper-evident S3 security audit events
+  When "/sts/pqc/audit-seal" seals the live audit chain tip with hybrid "Ed25519+ML-DSA-65+SLH-DSA-SHA2-128s"
+  Then "/sts/pqc/verify-seal" verifies the authentic seal and rejects single-bit tampering on the payload, classical Ed25519 signature, FIPS 204 ML-DSA-65 signature, or FIPS 205 SLH-DSA-SHA2-128s anchor fail-closed with HTTP 403
+  And "/sts/pqc/keyring-rewrap" rotates a classical AES-256-GCM DEK header into "X25519+ML-KEM-1024+AES-256-GCM+ML-DSA-87" with zero bulk ciphertext bytes rewritten and "/sts/pki/provision" issues an ML-DSA-65 bound X.509 certificate
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/requirements/wave3-paranoid-dedup-gc-and-cluster-parity.feature

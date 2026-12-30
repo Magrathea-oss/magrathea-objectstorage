@@ -29,7 +29,30 @@ public record LifecycleConfigurationCommand(
         @JacksonXmlProperty(localName = "NoncurrentVersionExpiration")
         NoncurrentVersionExpiration noncurrentVersionExpiration,
         @JacksonXmlProperty(localName = "AbortIncompleteMultipartUpload")
-        AbortIncompleteMultipartUpload abortIncompleteMultipartUpload
+        AbortIncompleteMultipartUpload abortIncompleteMultipartUpload,
+        @JacksonXmlElementWrapper(localName = "Transition", useWrapping = false)
+        @JacksonXmlProperty(localName = "Transition")
+        List<Transition> transitions
+    ) {
+        public Rule(
+                String id,
+                String status,
+                Filter filter,
+                String prefix,
+                Expiration expiration,
+                NoncurrentVersionExpiration noncurrentVersionExpiration,
+                AbortIncompleteMultipartUpload abortIncompleteMultipartUpload) {
+            this(id, status, filter, prefix, expiration, noncurrentVersionExpiration, abortIncompleteMultipartUpload, null);
+        }
+    }
+
+    public record Transition(
+        @JacksonXmlProperty(localName = "Days")
+        String days,
+        @JacksonXmlProperty(localName = "Date")
+        String date,
+        @JacksonXmlProperty(localName = "StorageClass")
+        String storageClass
     ) {}
 
     public record Filter(

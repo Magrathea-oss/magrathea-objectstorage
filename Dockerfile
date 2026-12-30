@@ -79,6 +79,9 @@ COPY s3tables-reactive-api-adapter/pom.xml ./s3tables-reactive-api-adapter/
 COPY table-store-domain/pom.xml ./table-store-domain/
 COPY table-store-application/pom.xml ./table-store-application/
 COPY table-store-infrastructure/pom.xml ./table-store-infrastructure/
+COPY identity-access-domain/pom.xml ./identity-access-domain/
+COPY identity-access-application/pom.xml ./identity-access-application/
+COPY identity-access-infrastructure/pom.xml ./identity-access-infrastructure/
 COPY admin-api-adapter/pom.xml ./admin-api-adapter/
 COPY bootstrap-application/pom.xml ./bootstrap-application/
 COPY coverage-report/pom.xml ./coverage-report/
@@ -128,6 +131,9 @@ COPY s3tables-reactive-api-adapter/src ./s3tables-reactive-api-adapter/src/
 COPY table-store-domain/src ./table-store-domain/src/
 COPY table-store-application/src ./table-store-application/src/
 COPY table-store-infrastructure/src ./table-store-infrastructure/src/
+COPY identity-access-domain/src ./identity-access-domain/src/
+COPY identity-access-application/src ./identity-access-application/src/
+COPY identity-access-infrastructure/src ./identity-access-infrastructure/src/
 COPY bootstrap-application/src ./bootstrap-application/src/
 
 # Gherkin requirements appendix quality gate and deterministic regeneration.

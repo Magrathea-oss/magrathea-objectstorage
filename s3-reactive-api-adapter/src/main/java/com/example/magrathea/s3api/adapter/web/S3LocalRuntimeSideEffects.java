@@ -350,10 +350,130 @@ public final class S3LocalRuntimeSideEffects {
                 Instant snapshotTime);
     }
 
+    public interface WanReplicationSink {
+        Mono<Void> enqueueRemotePut(
+                String sourceBucket,
+                String objectKey,
+                String remoteDestination,
+                String destinationStorageClass);
+
+        Mono<Void> enqueueRemoteDelete(
+                String sourceBucket,
+                String objectKey,
+                String remoteDestination);
+    }
+
+    public interface ColdTierRehydrationSink {
+        Mono<Void> rehydrateIfColdStub(Bucket bucket, S3Object object);
+    }
+
     private static volatile MetadataTableCatalogSink metadataTableCatalogSink;
+    private static volatile WanReplicationSink defaultWanReplicationSink;
+    private static volatile ColdTierRehydrationSink defaultColdTierRehydrationSink;
+    private static final Map<ReactiveObjectService, WanReplicationSink> WAN_SINKS_BY_SERVICE =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<ReactiveObjectService, ColdTierRehydrationSink> COLD_SINKS_BY_SERVICE =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
     public static void registerMetadataTableCatalogSink(MetadataTableCatalogSink sink) {
         metadataTableCatalogSink = sink;
+    }
+
+    public static void registerWanReplicationSink(WanReplicationSink sink) {
+        defaultWanReplicationSink = sink;
+    }
+
+    public static void registerWanReplicationSink(ReactiveObjectService objectService, WanReplicationSink sink) {
+        if (objectService != null) {
+            if (sink == null) {
+                WAN_SINKS_BY_SERVICE.remove(objectService);
+            } else {
+                WAN_SINKS_BY_SERVICE.put(objectService, sink);
+            }
+        }
+        defaultWanReplicationSink = sink;
+    }
+
+    public static void registerColdTierRehydrationSink(ColdTierRehydrationSink sink) {
+        defaultColdTierRehydrationSink = sink;
+    }
+
+    public static void registerColdTierRehydrationSink(
+            ReactiveObjectService objectService, ColdTierRehydrationSink sink) {
+        if (objectService != null) {
+            if (sink == null) {
+                COLD_SINKS_BY_SERVICE.remove(objectService);
+            } else {
+                COLD_SINKS_BY_SERVICE.put(objectService, sink);
+            }
+        }
+        defaultColdTierRehydrationSink = sink;
+    }
+
+    public static boolean isRemoteWanReplicationDestination(String rawDest) {
+        if (rawDest == null) {
+            return false;
+        }
+        String trimmed = rawDest.trim();
+        return trimmed.startsWith("http://")
+            || trimmed.startsWith("https://")
+            || trimmed.startsWith("arn:magrathea:s3-wan::");
+    }
+
+    public static Mono<Void> enqueueWanPutIfSinkPresent(
+            ReactiveObjectService objectService,
+            String sourceBucket,
+            String objectKey,
+            String remoteDestination,
+            String destinationStorageClass) {
+        WanReplicationSink sink = objectService != null
+            ? WAN_SINKS_BY_SERVICE.getOrDefault(objectService, defaultWanReplicationSink)
+            : defaultWanReplicationSink;
+        if (sink == null) {
+            return Mono.empty();
+        }
+        return sink.enqueueRemotePut(sourceBucket, objectKey, remoteDestination, destinationStorageClass);
+    }
+
+    public static Mono<Void> enqueueWanDeleteIfConfigured(
+            ReactiveObjectService objectService,
+            Bucket sourceBucket,
+            String objectKey,
+            boolean incomingWanReplica) {
+        if (incomingWanReplica || sourceBucket == null || sourceBucket.bucketConfig() == null) {
+            return Mono.empty();
+        }
+        WanReplicationSink sink = objectService != null
+            ? WAN_SINKS_BY_SERVICE.getOrDefault(objectService, defaultWanReplicationSink)
+            : defaultWanReplicationSink;
+        if (sink == null) {
+            return Mono.empty();
+        }
+        var replOpt = sourceBucket.bucketConfig().getReplicationConfiguration();
+        if (replOpt.isEmpty() || replOpt.get().rules() == null) {
+            return Mono.empty();
+        }
+        return Flux.fromIterable(replOpt.get().rules())
+            .filter(r -> "Enabled".equalsIgnoreCase(r.status()))
+            .filter(r -> r.prefix() == null || r.prefix().isEmpty() || objectKey.startsWith(r.prefix()))
+            .filter(r -> isRemoteWanReplicationDestination(r.destinationBucket()))
+            .concatMap(r -> sink.enqueueRemoteDelete(sourceBucket.name(), objectKey, r.destinationBucket()))
+            .then();
+    }
+
+    public static Mono<Void> rehydrateColdStubIfPresent(
+            ReactiveObjectService objectService, Bucket bucket, S3Object object) {
+        if (object == null || object.userMetadata() == null
+                || !"1".equals(object.userMetadata().get("x-magrathea-internal-cold-stub"))) {
+            return Mono.empty();
+        }
+        ColdTierRehydrationSink sink = objectService != null
+            ? COLD_SINKS_BY_SERVICE.getOrDefault(objectService, defaultColdTierRehydrationSink)
+            : defaultColdTierRehydrationSink;
+        if (sink == null) {
+            return Mono.empty();
+        }
+        return sink.rehydrateIfColdStub(bucket, object);
     }
 
     private static Mono<Void> recordMetadataTables(

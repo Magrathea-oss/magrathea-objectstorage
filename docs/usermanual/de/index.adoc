@@ -148,6 +148,10 @@ image::10-admin-storage-policies.png[Browserfenster unter http://127.0.0.1:8081/
 
 Ohne externen PostgreSQL- oder Hive-Metastore stellt Magrathea auf Port `:8080` nativ die **AWS S3 Tables REST API (`/tables`)** und den **Apache Iceberg REST Catalog v1 (`/iceberg/v1`)** samt **Tables & Lakehouse**-Ansicht (`/workspace?section=tables`) bereit: **Table Buckets**, **Namespaces** und partitionierte **Iceberg-v2**-Tabellen mit atomaren CAS-Commits (`409 Conflict` bei veralteten Snapshots), Snapshot-*Time-Travel*, Parquet-Spalten-Pushdown per `Range GET`, automatischer `journal`-/`inventory`-Brücke nach `s3_metadata`, Kalender-Bereinigung abgelaufener Snapshots/Orphans und *Connect Engine Drawer* für **DuckDB**, **PyIceberg**, **Polars**, **Apache Spark** und **Trino**.
 
+=== Multi-Site-WAN-Replikation, Cold Tiering, Identitätsföderation & NIST-Post-Quantum-Siegel
+
+Magrathea bietet asynchrone S3-zu-S3-WAN-Replikation mit absturzsicherer Disk-WAL, exponentiellem Backoff nach WAN-Ausfällen, schleifenfreiem Active-Active-Betrieb und quantensicherem `X25519MLKEM768`-Transport; Lifecycle-`<Transition>`-Cold-Tiering (`GLACIER`/`DEEP_ARCHIVE`) mit PQC-versiegelten 0-Byte-Stubs und `RestoreObject`-Rehydrierung; AWS-STS-Föderation (`AssumeRoleWithWebIdentity` OIDC, LDAP/AD, integriertes Kerberos/SPNEGO für STS & WebDAV sowie lokale Homelab-CA / **Magrathea PKI**) ohne externe Pflichtdienste im `developer`-Profil; sowie hybride NIST-FIPS-203/204/205-Siegel (`Ed25519 + ML-DSA-65 + SLH-DSA-SHA2-128s`) für Audit-Ketten und Zero-Copy-DEK-Header-Rotation auf `ML-KEM-1024`.
+
 === Webhook-Benachrichtigungen, Tag-basierter Zugriff (ABAC) & Bucket-Inventar
 
 Über den S3-Endpunkt (`:8080`) unterstützt jeder Bucket zudem lokale Echtzeit-Ereignisse per `http://`/`https://`-Webhook oder Event-Sink-Bucket (`?notification`), dynamische Tag-Autorisierung (**ABAC**, `?abac`) sowie `CSV`/`JSON`-Inventarberichte inklusive MD5-geprüfter `manifest.json`/`manifest.checksum` und lokaler `journal`-/`inventory`-Metadatentabellen (`?inventory`, `?metadataTable`).

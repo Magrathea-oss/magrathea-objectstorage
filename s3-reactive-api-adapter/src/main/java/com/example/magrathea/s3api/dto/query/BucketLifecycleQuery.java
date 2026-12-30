@@ -30,7 +30,12 @@ public record BucketLifecycleQuery(
                 r.noncurrentVersionExpiration() != null
                     ? new NoncurrentVersionExpirationEntry(r.noncurrentVersionExpiration().noncurrentDays()) : null,
                 r.abortIncompleteMultipartUpload() != null
-                    ? new AbortIncompleteMultipartUploadEntry(r.abortIncompleteMultipartUpload().daysAfterInitiation()) : null))
+                    ? new AbortIncompleteMultipartUploadEntry(r.abortIncompleteMultipartUpload().daysAfterInitiation()) : null,
+                (r.transitions() != null && !r.transitions().isEmpty())
+                    ? r.transitions().stream()
+                        .map(t -> new TransitionEntry(t.days(), t.date(), t.storageClass()))
+                        .toList()
+                    : null))
             .toList()).orElse(List.of());
         return new BucketLifecycleQuery(rules);
     }
@@ -51,7 +56,20 @@ public record BucketLifecycleQuery(
         @JacksonXmlProperty(localName = "NoncurrentVersionExpiration")
         NoncurrentVersionExpirationEntry noncurrentVersionExpiration,
         @JacksonXmlProperty(localName = "AbortIncompleteMultipartUpload")
-        AbortIncompleteMultipartUploadEntry abortIncompleteMultipartUpload
+        AbortIncompleteMultipartUploadEntry abortIncompleteMultipartUpload,
+        @JacksonXmlElementWrapper(localName = "Transition", useWrapping = false)
+        @JacksonXmlProperty(localName = "Transition")
+        List<TransitionEntry> transitions
+    ) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TransitionEntry(
+        @JacksonXmlProperty(localName = "Days")
+        String days,
+        @JacksonXmlProperty(localName = "Date")
+        String date,
+        @JacksonXmlProperty(localName = "StorageClass")
+        String storageClass
     ) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

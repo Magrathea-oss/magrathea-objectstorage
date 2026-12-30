@@ -213,6 +213,15 @@ Without deploying external PostgreSQL or Hive Metastore servers, Magrathea expos
 * **Live S3 Metadata Tables Bridge & Calendar Hygiene:** enabling `MetadataTableConfiguration` (`journal` and `inventory`) on any general-purpose S3 bucket automatically materializes queryable Apache Parquet Iceberg v2 tables under namespace `s3_metadata`, while background calendar tasks expire aged snapshots (`minSnapshotsToKeep`, `maxSnapshotAgeHours`) and reclaim orphan files outside the active-commit grace fence.
 * **Connect Engine Drawer (DuckDB, PyIceberg, Polars, Apache Spark, Trino):** open **Tables & Lakehouse → Connect SQL / Python Engine** in `/workspace?section=tables` to copy pre-filled `ATTACH ... TYPE ICEBERG` and `RestCatalog` snippets for your analytical engine.
 
+=== Multi-Site WAN Replication, ILM Cold Tiering, Identity Federation & NIST Post-Quantum Seals
+
+Magrathea supports geo-distributed WAN sites, multi-decade WORM archives, and Enterprise / Defense / Healthcare environments while keeping 1-command standalone LAN homelab autonomy (`developer` profile):
+
+* **Asynchronous Multi-Site WAN S3-to-S3 Replication (`?replication`):** pointing a bucket replication rule to a remote `http://` or `https://` S3 endpoint queues mutations in a crash-safe on-disk WAL with exponential backoff, automatic post-blackout catch-up, quantum-safe `X25519MLKEM768` transport authentication, and loop-free Active-Passive or Active-Active convergence (`PENDING → COMPLETED` / `REPLICA`).
+* **ILM Remote Cold Tiering (`<Transition>` → `GLACIER` / `DEEP_ARCHIVE`):** Lifecycle transition rules offload cold objects from hot NVMe storage to remote S3 or NAS cold storage, replacing local bulk bytes with a 0-byte verified stub sealed via `Ed25519 + ML-DSA-65` and transparently rehydrating verified payloads on `RestoreObject` (`?restore`, `x-amz-restore`).
+* **STS Identity Federation (OIDC `AssumeRoleWithWebIdentity`, LDAP/AD, Kerberos/SPNEGO & PKI):** issues short-lived `ASIA...` credentials with fail-closed `X-Amz-Security-Token` validation, provides built-in air-gapped LDAP and Kerberos v5 / SPNEGO (`Authorization: Negotiate` across STS and WebDAV), and provisions `ML-DSA-65`-bound X.509 certificates via standalone Local CA or **Magrathea PKI**.
+* **NIST FIPS 203/204/205 Post-Quantum Seals & Zero-Copy Header Re-Wrapping:** alongside strictly Post-Quantum-only `PARANOID_MODE` (`ML-KEM-1024`/`768` + `ML-DSA-87`/`65`), Magrathea seals tamper-evident Audit Log checkpoints, WORM records, and snapshots with hybrid `Ed25519 + ML-DSA-65` plus stateless hash-based `SLH-DSA-SHA2-128s` (FIPS 205) root anchors, and rotates classical DEK headers to `Hybrid ML-KEM-1024` with zero bulk ciphertext rewrite.
+
 === Webhook Notifications, Tag-Based Access (ABAC), and Bucket Inventory
 
 Over the standard S3 endpoint (`:8080`), every bucket also supports three local automation and governance features with zero external cloud dependencies:

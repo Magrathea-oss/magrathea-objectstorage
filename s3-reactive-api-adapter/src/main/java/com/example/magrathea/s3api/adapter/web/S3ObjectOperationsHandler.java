@@ -138,6 +138,10 @@ public class S3ObjectOperationsHandler {
         if (requestContentType != null && !requestContentType.isBlank()) {
             effectiveMetadata.put("x-magrathea-internal-content-type", requestContentType);
         }
+        if ("true".equalsIgnoreCase(request.headers().firstHeader("X-Magrathea-Wan-Replica"))) {
+            effectiveMetadata.put("x-magrathea-internal-wan-replica", "true");
+            effectiveMetadata.put("x-amz-replication-status", "REPLICA");
+        }
         boolean encryptedAtRest = request.attribute(
                 S3ServerSideEncryptionWebFilter.ENCRYPTED_AT_REST_ATTRIBUTE)
             .filter(Boolean.TRUE::equals)
@@ -1292,7 +1296,8 @@ public class S3ObjectOperationsHandler {
                                     tierName.toUpperCase(java.util.Locale.ROOT));
                                 var restore = com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration.of(
                                     requestedAt, expirationAt, tier);
-                                return objectService.restoreObject(objectKey.bucket(), objectKey, restore)
+                                return S3LocalRuntimeSideEffects.rehydrateColdStubIfPresent(objectService, bucket, obj)
+                                    .then(objectService.restoreObject(objectKey.bucket(), objectKey, restore))
                                     .then(S3WebSupport.recordServerAccessLog(
                                         bucket, "REST.POST.RESTORE", request, objectKey.key(),
                                         200, 0L, bucketService, objectService))
@@ -1351,6 +1356,11 @@ public class S3ObjectOperationsHandler {
                                     null,
                                     bucketService,
                                     objectService))
+                                .then(S3LocalRuntimeSideEffects.enqueueWanDeleteIfConfigured(
+                                    objectService,
+                                    bucket,
+                                    objectKey.key(),
+                                    "true".equalsIgnoreCase(request.headers().firstHeader("X-Magrathea-Wan-Replica"))))
                                 .then(Mono.defer(() -> {
                                     var builder = ServerResponse.noContent();
                                     if (outcome.deleteMarker()) {

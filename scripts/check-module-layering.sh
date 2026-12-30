@@ -86,8 +86,9 @@ PY
   fi
 }
 
-# EP-10 & KA-3 domain layers cannot point to cluster application, generated protocol, frameworks, or infrastructure.
+# EP-10, KA-3 & KA-4 domain layers cannot point to cluster application, generated protocol, frameworks, or infrastructure.
 check_absent_production_dependency "table-store-domain" '*'
+check_absent_production_dependency "identity-access-domain" '*'
 for forbidden in \
   '*-infrastructure' \
   '*-adapter' \
@@ -97,6 +98,17 @@ for forbidden in \
   'spring-*' \
   'ratis-*'; do
   check_absent_production_dependency "table-store-application" "$forbidden"
+  check_absent_production_dependency "identity-access-application" "$forbidden"
+done
+for forbidden in \
+  '*-adapter' \
+  'object-store-*' \
+  'storage-engine-*' \
+  'table-store-*' \
+  'cluster-*' \
+  'spring-*' \
+  'ratis-*'; do
+  check_absent_production_dependency "identity-access-infrastructure" "$forbidden"
 done
 for module in object-store-domain storage-engine-domain; do
   for forbidden in \

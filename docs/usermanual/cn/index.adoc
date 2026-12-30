@@ -146,7 +146,11 @@ image::10-admin-storage-policies.png[浏览器访问 http://127.0.0.1:8081/admin
 
 === S3 Tables 与 Apache Iceberg 数据湖仓 (`/iceberg/v1` 与 `/tables`)
 
-无需部署外部 PostgreSQL 或 Hive Metastore，Magrathea 在 `:8080` 端口原生内置 **AWS S3 Tables REST API (`/tables`)** 与 **Apache Iceberg REST Catalog v1 (`/iceberg/v1`)**，并在工作台提供 **Tables & Lakehouse** 视图 (`/workspace?section=tables`)：支持 **Table Buckets**、**Namespaces** 与 **Iceberg v2** 分区表的原子多写 CAS 提交（冲突返回 `409 Conflict`）、快照时间旅行 (*Time-Travel*)、基于 `Range GET` 的 Parquet 页脚统计过滤与列裁剪下推、S3 `journal`/`inventory` 元数据表自动物化为 `s3_metadata` Parquet 表、后台快照过期与孤儿文件围栏清理，以及面向 **DuckDB**、**PyIceberg**、**Polars**、**Apache Spark** 与 **Trino** 的一键连接代码抽屉。
+无需部署外部 PostgreSQL 或 Hive Metastore，Magrathea 在 `:8080` 端口原生内置 **AWS S3 Tables REST API (`/tables`)** 与 **Apache Iceberg REST Catalog v1 (`/iceberg/v1`)**，并在工作台提供 **Tables & Lakehouse** 视图 (`/workspace?section?tables`)：支持 **Table Buckets**、**Namespaces** 与 **Iceberg v2** 分区表的原子多写 CAS 提交（冲突返回 `409 Conflict`）、快照时间旅行 (*Time-Travel*)、基于 `Range GET` 的 Parquet 页脚统计过滤与列裁剪下推、S3 `journal`/`inventory` 元数据表自动物化为 `s3_metadata` Parquet 表、后台快照过期与孤儿文件围栏清理，以及面向 **DuckDB**、**PyIceberg**、**Polars**、**Apache Spark** 与 **Trino** 的一键连接代码抽屉。
+
+=== 跨站点 WAN 异步复制、冷分层归档、企业身份联邦与 NIST 后量子签章
+
+Magrathea 支持基于磁盘持久化 WAL 队列的跨地域 WAN 异步 S3-to-S3 复制（指数退避、断网恢复自动追平、无环双活及 `X25519MLKEM768` 抗量子传输）；支持 Lifecycle `<Transition>` 冷数据自动卸载至 `GLACIER`/`DEEP_ARCHIVE`，在本地 NVMe 仅保留经 `Ed25519 + ML-DSA-65` 签章的 0 字节存根并在 `RestoreObject` 时透明校验回迁；支持 AWS STS `AssumeRoleWithWebIdentity` (OIDC)、LDAP/AD、内置离线 Kerberos/SPNEGO（同时支持 STS 与 WebDAV `Negotiate`）以及本地自包含 CA / **Magrathea PKI**（`developer` 模式零外部依赖）；并提供 NIST FIPS 203/204/205 (`Ed25519 + ML-DSA-65 + SLH-DSA-SHA2-128s`) 审计链防篡改签章及零拷贝 DEK 密钥头向 `ML-KEM-1024` 的平滑轮换。
 
 === Webhook 事件通知、基于标签的访问控制 (ABAC) 与存储桶清单报表
 

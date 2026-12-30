@@ -244,6 +244,12 @@ public final class S3ResponseBuilder {
     }
 
     private static void applyContentLength(ServerResponse.HeadersBuilder<?> builder, S3Object obj) {
+        String coldLogicalSize = obj.userMetadata() != null
+            ? obj.userMetadata().get("x-magrathea-internal-cold-logical-size") : null;
+        if (coldLogicalSize != null && !coldLogicalSize.isBlank() && obj.size() == 0L) {
+            builder.header("Content-Length", coldLogicalSize);
+            return;
+        }
         builder.header("Content-Length", String.valueOf(obj.size()));
     }
 

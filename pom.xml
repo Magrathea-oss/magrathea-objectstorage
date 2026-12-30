@@ -27,6 +27,7 @@
         <module>object-store-domain</module>
         <module>storage-engine-domain</module>
         <module>table-store-domain</module>
+        <module>identity-access-domain</module>
 
         <!-- EP-10 cluster baseline: protocol and application boundaries precede infrastructure. -->
         <module>cluster-protocol</module>
@@ -46,6 +47,8 @@
         <module>object-store-reactive-repository-storage-engine-infrastructure</module>
         <module>table-store-application</module>
         <module>table-store-infrastructure</module>
+        <module>identity-access-application</module>
+        <module>identity-access-infrastructure</module>
 
         <!-- Must remain last: it aggregates classes and execution data from every production module. -->
         <module>coverage-report</module>
@@ -260,6 +263,21 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>table-store-infrastructure</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>identity-access-domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>identity-access-application</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>identity-access-infrastructure</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

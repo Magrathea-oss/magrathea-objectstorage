@@ -17,6 +17,9 @@ public class S3LifecycleAcceptanceClockConfiguration {
     @Primary
     Clock acceptanceObjectClock(
             @Value("${magrathea.acceptance.object-clock:2026-10-20T12:00:00Z}") String instant) {
+        if ("system".equalsIgnoreCase(instant)) {
+            return Clock.systemUTC();
+        }
         return Clock.fixed(Instant.parse(instant), ZoneOffset.UTC);
     }
 }

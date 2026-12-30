@@ -117,6 +117,12 @@ public final class S3SigV4Verifier {
         if (credentialEntry.isEmpty()) {
             return VerificationResult.denied("InvalidAccessKeyId", "The AWS access key Id you provided does not exist in our records");
         }
+        VerificationResult stsTokenFailure = verifyTemporaryStsToken(
+            credentialEntry.get(),
+            request.getHeaders().getFirst("X-Amz-Security-Token"));
+        if (stsTokenFailure != null) {
+            return stsTokenFailure;
+        }
 
         String amzDate = request.getHeaders().getFirst("X-Amz-Date");
         if (amzDate == null || amzDate.isBlank()) {
@@ -233,6 +239,15 @@ public final class S3SigV4Verifier {
             return VerificationResult.denied("InvalidAccessKeyId",
                 "The AWS access key Id you provided does not exist in our records");
         }
+        String presignedStsToken = firstParam(query, "X-Amz-Security-Token");
+        if (presignedStsToken == null || presignedStsToken.isBlank()) {
+            presignedStsToken = request.getHeaders().getFirst("X-Amz-Security-Token");
+        }
+        VerificationResult stsTokenFailure = verifyTemporaryStsToken(
+            credentialEntry.get(), presignedStsToken);
+        if (stsTokenFailure != null) {
+            return stsTokenFailure;
+        }
 
         Instant requestTime;
         try {
@@ -292,6 +307,23 @@ public final class S3SigV4Verifier {
         }
 
         return VerificationResult.allowed(credentialEntry.get());
+    }
+
+    private VerificationResult verifyTemporaryStsToken(
+            S3CredentialStore.Credential credential,
+            String providedSessionToken) {
+        if (!credential.isTemporarySts()) {
+            return null;
+        }
+        if (credential.expiresAt() != null && !Instant.now(clock).isBefore(credential.expiresAt())) {
+            return VerificationResult.denied("ExpiredToken", "The provided token has expired");
+        }
+        if (providedSessionToken == null || providedSessionToken.isBlank()
+                || !constantTimeEquals(credential.sessionToken(), providedSessionToken.trim())) {
+            return VerificationResult.denied("InvalidToken",
+                "The provided token is malformed or otherwise invalid");
+        }
+        return null;
     }
 
     private static boolean isBlank(String value) {

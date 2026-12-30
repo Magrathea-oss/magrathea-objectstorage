@@ -567,7 +567,11 @@ public class S3BucketConfigHandler {
                 rule.abortIncompleteMultipartUpload() != null
                     ? new BucketLifecycleConfiguration.AbortIncompleteMultipartUpload(
                         rule.abortIncompleteMultipartUpload().daysAfterInitiation())
-                    : null))
+                    : null,
+                list(rule.transitions()).stream()
+                    .map(t -> new BucketLifecycleConfiguration.Transition(
+                        t.days(), t.date(), t.storageClass()))
+                    .toList()))
             .toList();
         return new BucketLifecycleConfiguration(bucket.name(), rules);
     }

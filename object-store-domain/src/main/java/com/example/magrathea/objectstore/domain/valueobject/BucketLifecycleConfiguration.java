@@ -25,15 +25,30 @@ public record BucketLifecycleConfiguration(
         String prefix,
         Expiration expiration,
         NoncurrentVersionExpiration noncurrentVersionExpiration,
-        AbortIncompleteMultipartUpload abortIncompleteMultipartUpload
+        AbortIncompleteMultipartUpload abortIncompleteMultipartUpload,
+        List<Transition> transitions
     ) {
+        public LifecycleRule(
+                String id,
+                String status,
+                String prefix,
+                Expiration expiration,
+                NoncurrentVersionExpiration noncurrentVersionExpiration,
+                AbortIncompleteMultipartUpload abortIncompleteMultipartUpload) {
+            this(id, status, prefix, expiration, noncurrentVersionExpiration, abortIncompleteMultipartUpload, List.of());
+        }
+
         public LifecycleRule {
             Objects.requireNonNull(status);
-            if ("Enabled".equals(status) || "Disabled".equals(status)) {
-                // valid status
-            }
+            transitions = transitions == null ? List.of() : List.copyOf(transitions);
         }
     }
+
+    public record Transition(
+        String days,
+        String date,
+        String storageClass
+    ) {}
 
     public record Expiration(
         String days,

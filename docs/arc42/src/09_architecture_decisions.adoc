@@ -574,4 +574,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Wave 3 (`KA-3`) `table-store` Bounded Context (`table-store-domain`, `table-store-application`, `table-store-infrastructure`), `s3tables-reactive-api-adapter` (AWS `s3tables` `/tables` + Apache Iceberg REST Catalog v1 `/iceberg/v1`), zero-Hadoop pure-Java Apache Parquet (`PAR1`) columnar bridge for S3 `journal`/`inventory` Metadata Tables, calendar snapshot expiration & orphan cleanup, Ratis cluster CAS failover, and Web Console *Tables & Lakehouse* (`/workspace?section=tables`)
 |✅ Accepted (2026-12-30)
 
+|link:../../adr/0143-wan-replication-cold-tiering-federation-and-post-quantum-seals.md[0143]
+|Wave 4 (`KA-4`) asynchronous multi-site WAN S3-to-S3 replication (`DurableWanReplicationEngine` LSM WAL + `X25519MLKEM768`), ILM remote cold tiering (`IlmRemoteColdTierEngine` verified PQC stubs + `RestoreObject`), `identity-access` Bounded Context (AWS STS `AssumeRoleWithWebIdentity` OIDC, LDAP/AD, built-in offline Kerberos/SPNEGO KDC, `LocalCaCertificateProvisioningAdapter` / Magrathea PKI), and NIST FIPS 203/204/205 (`ML-KEM`, `ML-DSA`, `SLH-DSA`) audit/WORM seals & zero-copy DEK header re-wrapping
+|✅ Accepted (2026-12-30)
+
 |===
