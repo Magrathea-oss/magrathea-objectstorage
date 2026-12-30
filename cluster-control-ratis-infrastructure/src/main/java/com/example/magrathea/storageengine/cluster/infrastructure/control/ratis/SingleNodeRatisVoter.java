@@ -245,8 +245,19 @@ public final class SingleNodeRatisVoter implements AutoCloseable {
     }
 
     static RaftProperties baseProperties() {
+        if (System.getProperty("org.apache.ratis.thirdparty.io.netty.eventLoopThreads") == null) {
+            System.setProperty("org.apache.ratis.thirdparty.io.netty.eventLoopThreads", "2");
+        }
         RaftProperties properties = new RaftProperties();
         RaftConfigKeys.Rpc.setType(properties, SupportedRpcType.GRPC);
+        GrpcConfigKeys.Server.setAsyncRequestThreadPoolCached(properties, false);
+        GrpcConfigKeys.Server.setAsyncRequestThreadPoolSize(properties, 2);
+        RaftServerConfigKeys.ThreadPool.setProxyCached(properties, false);
+        RaftServerConfigKeys.ThreadPool.setProxySize(properties, 2);
+        RaftServerConfigKeys.ThreadPool.setServerCached(properties, false);
+        RaftServerConfigKeys.ThreadPool.setServerSize(properties, 2);
+        RaftServerConfigKeys.ThreadPool.setClientCached(properties, false);
+        RaftServerConfigKeys.ThreadPool.setClientSize(properties, 2);
         RaftServerConfigKeys.Rpc.setTimeoutMin(properties,
                 TimeDuration.valueOf(250, TimeUnit.MILLISECONDS));
         RaftServerConfigKeys.Rpc.setTimeoutMax(properties,

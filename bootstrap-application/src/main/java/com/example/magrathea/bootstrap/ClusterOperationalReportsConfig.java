@@ -3,7 +3,6 @@ package com.example.magrathea.bootstrap;
 import com.example.magrathea.admin.application.port.AdminOperationalReportProvider;
 import com.example.magrathea.s3api.security.S3SecurityAuditCommitSource;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -24,7 +23,6 @@ import java.util.Map;
  */
 @Configuration(proxyBeanMethods = false)
 @Profile("storage-engine & cluster")
-@ConditionalOnBean({SystemHealthMaintenanceCoordinator.class, ClusterNodeRuntime.class})
 public class ClusterOperationalReportsConfig {
 
     @Bean

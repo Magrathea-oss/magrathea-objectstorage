@@ -15,8 +15,8 @@ a measured budget, a defect count, native-residual acceptance or readiness for R
 | production_modules | 20 |
 | initial_candidates | 125 |
 | ledger_anchors | 145 |
-| scopes | 17340 |
-| outbound_events | 56474 |
+| scopes | 17341 |
+| outbound_events | 56485 |
 | unassigned_initial_candidates | 0 |
 | additional_files_owned_by_rx00_rx12 | 611 |
 | manual_review_groups | 31 |
@@ -34,6 +34,7 @@ Member references retain the referencing scope; inherited/implicit generated bod
 |---|---:|
 | constructor | 928 |
 | field | 6195 |
+| initializer | 1 |
 | lambda | 3050 |
 | method | 5607 |
 | type | 1560 |
@@ -43,10 +44,10 @@ Member references retain the referencing scope; inherited/implicit generated bod
 Digests exclude checkout paths, timestamps, HEAD and generated UI/static resources.
 Ancillary identity covers reactor POMs, production resources and protobuf inputs, not library internals.
 
-- source_sha256: `4cc8fd6e10580dee6e32b54f70c80ef1f6592fd3df0453e3e3fe0111674fbf26`
+- source_sha256: `6d7719df4013ef516a804583e7e5a555071887fc6e6e0c08ff9954e7a0d97dcb`
 - ancillary_sha256: `ded185cd031d8eb610725abb723c231990ea19036bb62262f2accdebedfc628a`
 - contract_sha256: `d9a70e9a3a6c7b541d038f0001cecbeae7e60f301f8f3698bb242d513971c0d1`
-- reviews_sha256: `4fc5a643b12c515d766a779c7aea0862d85bd5f4ae0060caeb4a0e7863909eb6`
+- reviews_sha256: `4b5fd6a154e0d3df8f81e8674a75d0c1df286d63491b58d04b017d0b1adcac2b`
 - approval_sha256: `18ec9419fa57ff46aadd99afc26291aa449a4f337f158782a356bf8dfbda6ed3`
 - ledger_sha256: `0252d4dde453cb36b0d959d9b5383d3d1d647289895aa06f6f3a26ed09a73ee8`
 - initial_manifest_sha256: `9497e803da5628465b876cc106d6b8a622cba8001b3571d67208a098d2cee947`
@@ -58,7 +59,7 @@ Ancillary identity covers reactor POMs, production resources and protobuf inputs
 | Module | Files | Ledger anchors | Scopes |
 |---|---:|---:|---:|
 | `admin-api-adapter` | 11 | 2 | 345 |
-| `bootstrap-application` | 45 | 8 | 1311 |
+| `bootstrap-application` | 45 | 8 | 1312 |
 | `cluster-control-ratis-infrastructure` | 11 | 9 | 947 |
 | `cluster-data-grpc-infrastructure` | 13 | 8 | 429 |
 | `cluster-protocol` | 1 | 0 | 8 |
@@ -138,8 +139,8 @@ No native call site, runtime behavior or start of RX-01 is approved by this reco
 
 - Design decisions accepted: RXD-001, RXD-003, RXD-004
 - Technical decisions still open: RXD-002, RXD-005, RXD-006
-- Syntax scopes without attached manual review: 15806
-- Runtime contexts pending: 17340
+- Syntax scopes without attached manual review: 15807
+- Runtime contexts pending: 17341
 - `ready_for_next_wave=false`; assigning a file owner is not reviewing its scopes.
 
 The JSON lists every ledger file with no targeted scope review. Supporting-source guards are not

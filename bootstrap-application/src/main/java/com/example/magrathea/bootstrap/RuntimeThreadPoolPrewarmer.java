@@ -20,6 +20,12 @@ import java.util.concurrent.TimeUnit;
 @Component
 public final class RuntimeThreadPoolPrewarmer implements SmartLifecycle {
 
+    static {
+        if (System.getProperty("org.apache.ratis.thirdparty.io.netty.eventLoopThreads") == null) {
+            System.setProperty("org.apache.ratis.thirdparty.io.netty.eventLoopThreads", "2");
+        }
+    }
+
     private volatile boolean running;
 
     @Override

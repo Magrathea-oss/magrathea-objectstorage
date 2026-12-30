@@ -349,7 +349,7 @@
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterNodeRuntime.java": "f42d3f3666dee36be06ff2a44618e8978b34b258c32e03e65a7644f5e7e13e4a",
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterProfileConfiguration.java": "d18138ac99393054dcb5728d59717873b1301a847f3d2c363e58a10cd7806229",
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterProfileProperties.java": "52d0e669e990bbd7ade49371d54083237cffa78702b3d3d7af29f9a5c8bf7f9d",
-        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "2ef64b808bc65a2fe15f399ffdff79291a22c69a6c5283721b8be7d8425cec30",
+        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
         "bootstrap-application/pom.xml": "3b88d2bbbb61aa1e6d6d102db72c78f507f67431336babca6faaa3d0b476984f",
         "cluster-control-ratis-infrastructure/pom.xml": "ae36dc4cb20bb3206b7071fab5a6bd7258dd20f2985a5ad77981f159ac494353",
         "pom.xml": "29f30d60442993c8a4363abd78776ae9c291be99e2d37c5a0fcb9b975939880d"
@@ -1407,7 +1407,7 @@
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/ControlPlaneCodec.java": "a571c1e60882a69e500226d74b66dd14d6a4867a4c536c339d4c889f91ba4579",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/FixedThreeNodeRatisCluster.java": "11d9ee41cec8ed2401a8acfb4f4bffce8ea1d245c512447fe793d82469d0e409",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisControlPlaneAdapter.java": "db41120014282135730c077b12d012c5cda3d211a814600962553f7e86061800",
-        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "2ef64b808bc65a2fe15f399ffdff79291a22c69a6c5283721b8be7d8425cec30",
+        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
         "pom.xml": "29f30d60442993c8a4363abd78776ae9c291be99e2d37c5a0fcb9b975939880d",
         "storage-engine-cluster-application/pom.xml": "0d6646679c96223b78c44ddf5a65d441cb74da8d5d63e488a56e40d8fc17017f",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterControlPlanePort.java": "93275214ca9cc083626f92ea6b6e53c157c6bb27221583cea2d7165890159586"
@@ -1487,8 +1487,8 @@
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@10705:method",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@11255:lambda",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@11425:method",
-        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@12008:method",
-        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@12100:method",
+        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@12805:method",
+        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@12897:method",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@1523:type",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@1594:field",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java@1726:field",
@@ -1528,7 +1528,7 @@
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/PersistedNodeIdentityStore.java": "32db6908dca0953bb055e22d0dc5d3fc56de12bbd6cd359ee739f21dffd11b52",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisControlPlaneAdapter.java": "db41120014282135730c077b12d012c5cda3d211a814600962553f7e86061800",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisTlsConfig.java": "b5374bda7bb21689b76613b0772a0a33f9b701db2f91fcb5f4daeabdb658ebd0",
-        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "2ef64b808bc65a2fe15f399ffdff79291a22c69a6c5283721b8be7d8425cec30",
+        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/X509MaintenanceTimeProofVerifier.java": "f12576925b552ea5aac7fbbeccf1a114ecafed44c3b1f77c323dd230a8a56093",
         "pom.xml": "29f30d60442993c8a4363abd78776ae9c291be99e2d37c5a0fcb9b975939880d"
       },
@@ -1582,7 +1582,7 @@
         ".mvn/magrathea-platform.xml": "a9d53145f16e77ea8f43c6d0e90d61ac65021f48dc1332e48ebda9b0a307a3a9",
         "cluster-control-ratis-infrastructure/pom.xml": "ae36dc4cb20bb3206b7071fab5a6bd7258dd20f2985a5ad77981f159ac494353",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/PersistedNodeIdentityStore.java": "32db6908dca0953bb055e22d0dc5d3fc56de12bbd6cd359ee739f21dffd11b52",
-        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "2ef64b808bc65a2fe15f399ffdff79291a22c69a6c5283721b8be7d8425cec30",
+        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
         "pom.xml": "29f30d60442993c8a4363abd78776ae9c291be99e2d37c5a0fcb9b975939880d",
         "storage-engine-cluster-application/pom.xml": "0d6646679c96223b78c44ddf5a65d441cb74da8d5d63e488a56e40d8fc17017f",
         "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/NodeIdentity.java": "e258aa1d224f1118e7c0a149708c0168701c55b9cce2a6a8b2e051ce45a0e294"
@@ -1653,7 +1653,7 @@
         "cluster-control-ratis-infrastructure/pom.xml": "ae36dc4cb20bb3206b7071fab5a6bd7258dd20f2985a5ad77981f159ac494353",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisPeerIdentity.java": "a9ac38fa121979174c9a360dc0848f8df7254c613ce2cfaa10f4fb4c2ae6aac3",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisTlsConfig.java": "b5374bda7bb21689b76613b0772a0a33f9b701db2f91fcb5f4daeabdb658ebd0",
-        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "2ef64b808bc65a2fe15f399ffdff79291a22c69a6c5283721b8be7d8425cec30",
+        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
         "pom.xml": "29f30d60442993c8a4363abd78776ae9c291be99e2d37c5a0fcb9b975939880d"
       },
       "callers": [
@@ -1791,7 +1791,7 @@
         "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterNodeRuntime.java": "f42d3f3666dee36be06ff2a44618e8978b34b258c32e03e65a7644f5e7e13e4a",
         "cluster-control-ratis-infrastructure/pom.xml": "ae36dc4cb20bb3206b7071fab5a6bd7258dd20f2985a5ad77981f159ac494353",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/ClusterControlStateMachine.java": "4d2c9d18dfc0030f0f0aa433caf48221d6ec901d74f10866b351736eacafbade",
-        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "2ef64b808bc65a2fe15f399ffdff79291a22c69a6c5283721b8be7d8425cec30",
+        "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/SingleNodeRatisVoter.java": "dca45606883adc704ce8c80c43ce6912931e864346fb8d6bc0147161f2c1a06d",
         "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/X509MaintenanceTimeProofVerifier.java": "f12576925b552ea5aac7fbbeccf1a114ecafed44c3b1f77c323dd230a8a56093",
         "cluster-data-grpc-infrastructure/pom.xml": "4499fa4ab831cf8dcfd98f5ae6f475119d33a5822719f9aa42714bd2222721fe",
         "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/GrpcReplicaClient.java": "60dfa793659443a6dccd29daebd466e21295d932b0ec31c7629661da424b17d6",

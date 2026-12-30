@@ -108,6 +108,52 @@ class Sb27OperationalReportsAndJvmTelemetryTest {
         assertThat(coordinator.status().get("cyclesCompleted")).isEqualTo(cyclesBefore);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void clusterProfileRegistersAllSixOperationalReportsWithLiveJvmTelemetry() {
+        org.springframework.context.annotation.AnnotationConfigApplicationContext ctx =
+                new org.springframework.context.annotation.AnnotationConfigApplicationContext();
+        try {
+            ctx.getEnvironment().setActiveProfiles("storage-engine", "cluster");
+            ClusterNodeRuntime mockRuntime = org.mockito.Mockito.mock(ClusterNodeRuntime.class,
+                    org.mockito.Mockito.RETURNS_DEEP_STUBS);
+            org.mockito.Mockito.when(mockRuntime.antiEntropyStatus()).thenReturn(
+                    new com.example.magrathea.storageengine.cluster.application.ClusterAntiEntropyTask.Status(
+                            1L, 1L, 1L, 10L, 10L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L,
+                            false, false, false,
+                            com.example.magrathea.storageengine.cluster.application.ClusterAntiEntropyTask.FailureStage.NONE));
+            org.mockito.Mockito.when(mockRuntime.ecReadStatus()).thenReturn(
+                    new com.example.magrathea.storageengine.cluster.application.ClusterEcReadMetrics.Status(
+                            5L, 3L, 1L, 1L, 0L, 0L, 0L));
+            org.mockito.Mockito.when(mockRuntime.ecRebalanceStatus()).thenReturn(
+                    new com.example.magrathea.storageengine.cluster.application.EcRebalanceMetrics.Status(
+                            2L, 1L, 1L, 1L, 0L, 0L, 0L));
+            ctx.registerBean(ClusterNodeRuntime.class, () -> mockRuntime);
+            ctx.registerBean(SystemHealthMaintenanceCoordinator.class, () -> coordinator);
+            ctx.register(ClusterOperationalReportsConfig.class);
+            ctx.refresh();
+
+            Map<String, com.example.magrathea.admin.application.port.AdminOperationalReportProvider> beans =
+                    ctx.getBeansOfType(com.example.magrathea.admin.application.port.AdminOperationalReportProvider.class);
+            assertThat(beans.values().stream()
+                    .map(com.example.magrathea.admin.application.port.AdminOperationalReportProvider::reportType)
+                    .toList())
+                    .containsExactlyInAnyOrder("recovery", "garbage-collection", "scrub", "audit", "metrics", "traces");
+
+            Map<String, Object> metricsReport = beans.values().stream()
+                    .filter(p -> "metrics".equals(p.reportType()))
+                    .findFirst().orElseThrow()
+                    .report().block();
+            assertThat(metricsReport).containsEntry("availability", "available");
+            Map<String, Object> jvm = (Map<String, Object>) metricsReport.get("jvmMemoryAndThreads");
+            assertThat(jvm).isNotNull();
+            assertThat(((Number) jvm.get("heapUsedBytes")).longValue()).isPositive();
+            assertThat(((Number) jvm.get("liveThreadCount")).intValue()).isPositive();
+        } finally {
+            ctx.close();
+        }
+    }
+
     private static Path createStorageRoot() {
         try {
             return Files.createTempDirectory("magrathea-sb27-root-");
