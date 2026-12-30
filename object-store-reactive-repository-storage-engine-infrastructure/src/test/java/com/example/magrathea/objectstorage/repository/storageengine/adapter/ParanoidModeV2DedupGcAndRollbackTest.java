@@ -562,7 +562,7 @@ class ParanoidModeV2DedupGcAndRollbackTest {
                 Optional.empty(),
                 Optional.of(CompressionConfig.of(CompressionAlgorithm.ZSTD, 3)),
                 Optional.of(EncryptionPolicy.of(
-                        EncryptionAlgorithm.AES_GCM,
+                        EncryptionAlgorithm.ML_KEM_1024_AES_256_GCM,
                         Optional.of(KeyReference.of(KEY_ID)))),
                 Optional.of(ErasureCodingConfig.of(4, 2)),
                 ReplicationConfig.of(1));
@@ -578,7 +578,7 @@ class ParanoidModeV2DedupGcAndRollbackTest {
                         ChunkAlignment.NONE)),
                 Optional.of(CompressionConfig.of(CompressionAlgorithm.ZSTD, 3)),
                 Optional.of(EncryptionPolicy.of(
-                        EncryptionAlgorithm.AES_GCM,
+                        EncryptionAlgorithm.ML_KEM_1024_AES_256_GCM,
                         Optional.of(KeyReference.of(KEY_ID)))),
                 Optional.of(ErasureCodingConfig.of(4, 2)),
                 ReplicationConfig.of(1));

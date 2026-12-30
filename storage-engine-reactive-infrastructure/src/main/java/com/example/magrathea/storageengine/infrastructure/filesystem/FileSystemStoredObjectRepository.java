@@ -82,6 +82,11 @@ public class FileSystemStoredObjectRepository implements StoredObjectRepository 
         if (obj.manifestId() != null) {
             appendJsonField(sb, "manifestId", obj.manifestId().value().toString(), true);
         }
+        extractEncryptionPolicy(obj.targetDevice()).ifPresent(enc -> {
+            appendJsonField(sb, "encryptionAlgorithm", enc.algorithm().name(), true);
+            enc.defaultKeyReference().ifPresent(kr ->
+                    appendJsonField(sb, "encryptionKeyId", kr.keyId(), true));
+        });
         appendJsonField(sb, "state", obj.state().name(), true);
         appendJsonField(sb, "createdAt", obj.createdAt().toString(), true);
         appendJsonField(sb, "lastModified", obj.lastModified().toString(), false);
@@ -108,19 +113,40 @@ public class FileSystemStoredObjectRepository implements StoredObjectRepository 
                 bucketRef,
                 storageClassId,
                 manifestId,
-                reconstructTargetDevice(bucketRef, storageClassId),
+                reconstructTargetDevice(bucketRef, storageClassId, json),
                 state,
                 createdAt,
                 lastModified);
     }
 
-    private VirtualDevice reconstructTargetDevice(BucketRef bucketRef, StorageClassId storageClassId) {
+    private static Optional<com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy>
+            extractEncryptionPolicy(VirtualDevice device) {
+        if (device instanceof VirtualDevice.BucketDevice bd) {
+            return bd.effectivePolicy().encryption();
+        }
+        if (device instanceof VirtualDevice.DedupDevice dd) {
+            return dd.workflowKey().encryption().map(c ->
+                    new com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy(
+                            c.algorithm(), c.keyReference()));
+        }
+        return Optional.empty();
+    }
+
+    private VirtualDevice reconstructTargetDevice(
+            BucketRef bucketRef, StorageClassId storageClassId, String json) {
+        Optional<com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy> restoredEncryption =
+                optionalJsonString(json, "encryptionAlgorithm").map(rawAlg -> {
+                    var alg = com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorithm.valueOf(rawAlg);
+                    var keyRef = optionalJsonString(json, "encryptionKeyId")
+                            .map(com.example.magrathea.storageengine.domain.valueobject.KeyReference::of);
+                    return new com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy(alg, keyRef);
+                });
         EffectiveStoragePolicy policy = EffectiveStoragePolicy.of(
                 storageClassId,
                 bucketRef,
                 Optional.empty(),
                 Optional.empty(),
-                Optional.empty(),
+                restoredEncryption,
                 Optional.empty(),
                 ReplicationConfig.of(1));
         return new VirtualDevice.BucketDevice(bucketRef, policy);

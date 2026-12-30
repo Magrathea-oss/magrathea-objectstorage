@@ -304,8 +304,8 @@ public final class StoragePolicyTransformCompositionSteps {
         EncryptionDescriptor enc = reloadedSnapshot.encryptionDescriptor().orElseThrow();
         assertEquals(KEY_ID, enc.keyId());
         assertEquals(1, enc.generation());
-        assertEquals("AES_GCM", enc.algorithm());
-        assertTrue(enc.envelopeVersion() >= 1);
+        assertEquals("ML_KEM_1024_AES_256_GCM", enc.algorithm());
+        assertEquals(2, enc.envelopeVersion());
         assertEquals(128, enc.tagSize());
         assertFalse(enc.framing().isBlank());
         assertFalse(enc.binding().isBlank());
@@ -896,7 +896,7 @@ public final class StoragePolicyTransformCompositionSteps {
             PARANOID_CLASS,
             Optional.empty(),
             Optional.of(CompressionConfig.of(CompressionAlgorithm.GZIP, 6)),
-            Optional.of(EncryptionPolicy.of(EncryptionAlgorithm.AES_GCM, Optional.of(KeyReference.of(KEY_ID)))),
+            Optional.of(EncryptionPolicy.of(EncryptionAlgorithm.ML_KEM_1024_AES_256_GCM, Optional.of(KeyReference.of(KEY_ID)))),
             Optional.of(ErasureCodingConfig.of(4, 2)),
             ReplicationConfig.of(1));
     }
@@ -906,7 +906,7 @@ public final class StoragePolicyTransformCompositionSteps {
             PARANOID_CLASS,
             Optional.of(DedupConfig.of(DedupScope.GLOBAL_LEVEL, FingerprintAlgorithm.SHA256, 65_536L, ChunkAlignment.NONE)),
             Optional.of(CompressionConfig.of(CompressionAlgorithm.GZIP, 6)),
-            Optional.of(EncryptionPolicy.of(EncryptionAlgorithm.AES_GCM, Optional.of(KeyReference.of(KEY_ID)))),
+            Optional.of(EncryptionPolicy.of(EncryptionAlgorithm.ML_KEM_1024_AES_256_GCM, Optional.of(KeyReference.of(KEY_ID)))),
             Optional.of(ErasureCodingConfig.of(4, 2)),
             ReplicationConfig.of(1));
     }

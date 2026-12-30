@@ -91,15 +91,22 @@ public class EffectivePolicyResolver {
         // 3. Encryption: resolve from request vs policy
         Optional<EncryptionPolicy> encryption = policy.encryption();
         EncryptionMode requestMode = context.encryptionRequest().mode();
+        boolean isParanoidMode = "PARANOID_MODE".equalsIgnoreCase(policy.id().value());
+
+        if (isParanoidMode && requestMode != EncryptionMode.NONE) {
+            throw new IllegalArgumentException(
+                    "PARANOID_MODE admits only post-quantum storage-policy encryption and rejects "
+                    + "non-post-quantum S3 SSE request override '" + requestMode + "'.");
+        }
 
         if (requestMode == EncryptionMode.NONE) {
             // A request with no S3 SSE must not erase a policy-declared storage-policy
-            // CRYPT: authenticated encryption (AES_GCM) that carries a key reference is
-            // preserved as effective encryption, distinguishing storage-policy CRYPT
-            // from S3 SSE request semantics. S3 SSE declarations (SSE_S3/SSE_KMS/SSE_C)
-            // remain request-driven and are dropped when no SSE is requested.
+            // CRYPT: authenticated encryption (AES_GCM or Post-Quantum ML_KEM_*_AES_256_GCM)
+            // that carries a key reference is preserved as effective encryption, distinguishing
+            // storage-policy CRYPT from S3 SSE request semantics. S3 SSE declarations
+            // (SSE_S3/SSE_KMS/SSE_C) remain request-driven and are dropped when no SSE is requested.
             boolean policyCrypt = encryption.isPresent()
-                    && encryption.get().algorithm() == com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorithm.AES_GCM
+                    && encryption.get().algorithm().isStoragePolicyCrypt()
                     && encryption.get().defaultKeyReference().isPresent();
             if (!policyCrypt) {
                 encryption = Optional.empty(); // no S3 SSE requested

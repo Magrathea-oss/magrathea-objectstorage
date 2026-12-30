@@ -17,3 +17,4 @@ documentation pages. Ephemeral secret keys are masked per `arc42-docs` Rule 5.
 7. `07-admin-access-keys.png` — Scoped Access Key & per-bucket permissions wizard (`/admin/security/access-keys`).
 8. `08-admin-bucket-quota.png` — Bucket space usage and quota configuration (`/admin/capacity/macbook-backup`).
 9. `09-admin-data-hygiene.png` — Automated integrity scrub, garbage collection, and recovery status (`/admin/data-hygiene`).
+10. `10-admin-storage-policies.png` — Modular 4-stage Storage Policy pipeline inspection (`DEDUP → COMPRESS → Post-Quantum ML-KEM-1024 CRYPT → Reed-Solomon EC`) on `/admin/storage-policies/paranoid-mode-v2`.

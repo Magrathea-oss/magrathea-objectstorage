@@ -558,4 +558,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Native pure-Java Apple Time Machine adapter closure (`timemachine-reactive-api-adapter`) — wire-level RFC 6762/6763 UDP mDNS/Bonjour responder (`_adisk._tcp.local.` `adVF=0x82`), SMB3 Durable Handle v2 (`DH2Q`/`DH2C`) mid-band Wi-Fi drop recovery, bounded `timemachine-stage-io` pool, untouched S3 reactive application boundary, and cross-adapter Samba↔Native `.sparsebundle` backup/restore (`REQ-WAVE4-001..008`, `SB-44`)
 |✅ Accepted (2026-12-30)
 
+|link:../../adr/0139-post-quantum-only-paranoid-mode-mlkem-mldsa-and-modular-pipeline-manual.md[0139]
+|Post-Quantum-only `PARANOID_MODE` (`ML-KEM-1024`/`ML-KEM-768` FIPS 203 + `ML-DSA-87`/`ML-DSA-65` FIPS 204 hybrid `MAGPQC01` envelope over `AES-256-GCM`, fail-closed rejection of all non-PQC algorithms) and Modular Storage Pipeline User Manual (`10-admin-storage-policies.png`)
+|✅ Accepted (2026-12-30)
+
 |===

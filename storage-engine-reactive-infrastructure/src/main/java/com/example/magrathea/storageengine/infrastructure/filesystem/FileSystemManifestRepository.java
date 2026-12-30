@@ -977,7 +977,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                 objectId,
                 versionId,
                 storageClassId,
-                reconstructTargetDevice(objectId, storageClassId),
+                reconstructTargetDevice(objectId, storageClassId, properties),
                 deviceHash,
                 uploadTrace,
                 policyDecisions,
@@ -1134,19 +1134,40 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                 Long.parseLong(required(properties, prefix + "ecLayout.stripeLogicalLength"))));
     }
 
-    private VirtualDevice reconstructTargetDevice(ObjectId objectId, StorageClassId storageClassId) {
+    private VirtualDevice reconstructTargetDevice(
+            ObjectId objectId, StorageClassId storageClassId, Properties properties) {
         String objectValue = objectId.value();
         String bucketName = objectValue.contains("/") ? objectValue.substring(0, objectValue.indexOf('/')) : "restored";
         BucketRef bucketRef = BucketRef.of(BucketId.of(bucketName), bucketName);
+        Optional<com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy> restoredEncryption =
+                reconstructCommittedEncryptionPolicy(properties);
         EffectiveStoragePolicy policy = EffectiveStoragePolicy.of(
                 storageClassId,
                 bucketRef,
                 Optional.empty(),
                 Optional.empty(),
-                Optional.empty(),
+                restoredEncryption,
                 Optional.empty(),
                 ReplicationConfig.of(1));
         return new VirtualDevice.BucketDevice(bucketRef, policy);
+    }
+
+    private Optional<com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy>
+            reconstructCommittedEncryptionPolicy(Properties properties) {
+        String prefix = "";
+        if (Boolean.parseBoolean(properties.getProperty("encryption.present", "false"))) {
+            prefix = "encryption.";
+        } else if (Boolean.parseBoolean(properties.getProperty("dedupWindow.0.encryption.present", "false"))) {
+            prefix = "dedupWindow.0.encryption.";
+        } else {
+            return Optional.empty();
+        }
+        String rawAlgorithm = required(properties, prefix + "algorithm");
+        String keyId = required(properties, prefix + "keyId");
+        com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorithm alg =
+                com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorithm.valueOf(rawAlgorithm);
+        return Optional.of(com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy.of(
+                alg, Optional.of(com.example.magrathea.storageengine.domain.valueobject.KeyReference.of(keyId))));
     }
 
     private int readSchemaVersion(Properties properties, ManifestId manifestId) {

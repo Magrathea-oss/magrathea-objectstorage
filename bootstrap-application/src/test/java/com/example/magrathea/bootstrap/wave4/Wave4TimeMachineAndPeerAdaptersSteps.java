@@ -1845,7 +1845,7 @@ public final class Wave4TimeMachineAndPeerAdaptersSteps {
                       level: 3
                     encryption:
                       enabled: true
-                      mode: "AES_GCM"
+                      mode: "ML_KEM_1024_AES_256_GCM"
                       keyReference: "wave4-crypt-key"
                     replication:
                       factor: 1

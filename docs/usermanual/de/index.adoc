@@ -132,6 +132,18 @@ Klicken Sie unter **Buckets & Protection** bei einem Bucket (z. B. `macbook-back
 .Konfiguration von 50-GiB-Quote, SSE-S3-Verschlüsselung, 30-Tage-WORM-Schutz und Lifecycle für macbook-backup
 image::08-admin-bucket-quota.png[Browserfenster unter http://127.0.0.1:8081/workspace?section=buckets mit geöffnetem Configure-Bucket-Panel für macbook-backup]
 
+=== Modulare Speicher-Pipeline & Storage Policies (`DEDUP → COMPRESS → CRYPT → Reed-Solomon EC`)
+
+Jeder über **S3**, **WebDAV**, **SMB** oder **Apple Time Machine** geschriebene Datenstrom durchläuft eine **komponierbare, reversible 4-Stufen-Pipeline** auf Basis von YAML-**Storage-Policies** (`storage-policies/*.yaml`):
+
+. **`DEDUP` (SHA-256-Fenster-Deduplizierung)** mit nebenläufiger Garbage-Collection-Sperre.
+. **`COMPRESS` (`ZSTD`, `LZ4` oder `GZIP`)** im begrenzten Streaming-Modus.
+. **`CRYPT` (Authentifizierte Verschlüsselung):** klassisches `AES-256-GCM` (`AES_GCM`) oder — **zwingend für `PARANOID_MODE`** — hybride **NIST-Post-Quantum-Kryptographie** (`ML_KEM_1024_AES_256_GCM` / `ML_KEM_768_AES_256_GCM`, FIPS 203 `ML-KEM` + FIPS 204 `ML-DSA` über `AES-256-GCM`; nicht-post-quantensichere Algorithmen werden fail-closed abgewiesen).
+. **`ERASURE_CODING` (Systematischer Reed-Solomon-Code über `GF(2^8)`, `k + m`, z. B. `4+2` = `1,5×` Speicherbedarf *nach* Dedup & Kompression)** oder **`PLAIN`** ohne Overhead, abgesichert durch selbstbeschreibende **Schema-4-Manifeste** sowie `/admin/storage-policies` und `/admin/storage-policies/validate`.
+
+.Detailansicht der 4-stufigen PARANOID_MODE-Pipeline (DEDUP, ZSTD, Post-Quantum ML-KEM-1024 und Reed-Solomon 4+2)
+image::10-admin-storage-policies.png[Browserfenster unter http://127.0.0.1:8081/admin/storage-policies/paranoid-mode-v2 mit den Pipeline-Stufen ML_KEM_1024_AES_256_GCM und Reed-Solomon 4+2]
+
 === Webhook-Benachrichtigungen, Tag-basierter Zugriff (ABAC) & Bucket-Inventar
 
 Über den S3-Endpunkt (`:8080`) unterstützt jeder Bucket zudem lokale Echtzeit-Ereignisse per `http://`/`https://`-Webhook oder Event-Sink-Bucket (`?notification`), dynamische Tag-Autorisierung (**ABAC**, `?abac`) sowie `CSV`/`JSON`-Inventarberichte inklusive MD5-geprüfter `manifest.json`/`manifest.checksum` und lokaler `journal`-/`inventory`-Metadatentabellen (`?inventory`, `?metadataTable`).

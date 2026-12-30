@@ -9,6 +9,7 @@ import com.example.magrathea.storageengine.application.port.ResolvedKey;
 import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
 import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ContentHash;
+import com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.EncryptionConfig;
 import com.example.magrathea.storageengine.domain.valueobject.KeyReference;
 import com.example.magrathea.storageengine.domain.valueobject.StorageUnitInfo;
@@ -69,20 +70,28 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class AesGcmEncryptionStep implements EncryptionStep {
 
-    /** Versioned envelope magic for storage-policy CRYPT (distinct from the SSE-S3 MAGSSE1). */
+    /** Versioned envelope magic for classical storage-policy CRYPT (distinct from SSE-S3 MAGSSE1). */
     public static final byte[] ENVELOPE_MAGIC =
             "MAGCRYP1".getBytes(StandardCharsets.US_ASCII);
-    /** Envelope version bound in associated data and recorded in the descriptor. */
+    /** Versioned envelope magic for Post-Quantum storage-policy CRYPT (ML-KEM + ML-DSA + AES-256-GCM). */
+    public static final byte[] PQC_ENVELOPE_MAGIC =
+            "MAGPQC01".getBytes(StandardCharsets.US_ASCII);
+    /** Envelope version bound in associated data for classical AES_GCM. */
     public static final int ENVELOPE_VERSION = 1;
+    /** Envelope version bound in associated data for Post-Quantum ML_KEM_*_AES_256_GCM. */
+    public static final int PQC_ENVELOPE_VERSION = 2;
     /** GCM nonce length (96 bits = 12 bytes). */
     public static final int NONCE_BYTES = 12;
     /** GCM authentication tag length in bits (128). */
     public static final int TAG_BITS = 128;
-    /** Wire-level CRYPT algorithm label recorded in the descriptor. */
+    /** Wire-level CRYPT algorithm label recorded in the descriptor for classical AES-256-GCM. */
     public static final String ALGORITHM_LABEL = "AES_GCM";
-    /** Framing description recorded in the descriptor (non-secret, no key material). */
+    /** Framing description recorded in the descriptor for classical AES-256-GCM. */
     public static final String FRAMING_LABEL =
             "MAGCRYP1|nonce(12)|ciphertext-and-tag;uint32-BE-length-prefix";
+    /** Framing description recorded in the descriptor for Post-Quantum ML-KEM + ML-DSA + AES-256-GCM. */
+    public static final String PQC_FRAMING_LABEL =
+            "MAGPQC01|alg(1)|kemLen(2)|kemCt|sigLen(2)|mldsaSig|nonce(12)|ciphertext-and-tag;uint32-BE-length-prefix";
     /** Default decoded frame bound (bounded workspace). */
     static final int FRAME_DECODED_LIMIT_DEFAULT = 64 * 1024;
 
@@ -156,11 +165,23 @@ public class AesGcmEncryptionStep implements EncryptionStep {
                 framed, unit.info(), encodeRef));
     }
 
+    private String algorithmLabel() {
+        return config.algorithm().isPostQuantum() ? config.algorithm().name() : ALGORITHM_LABEL;
+    }
+
+    private int envelopeVersion() {
+        return config.algorithm().isPostQuantum() ? PQC_ENVELOPE_VERSION : ENVELOPE_VERSION;
+    }
+
+    private String framingLabel() {
+        return config.algorithm().isPostQuantum() ? PQC_FRAMING_LABEL : FRAMING_LABEL;
+    }
+
     private String bindingOf(StorageUnitInfo info) {
         var ctx = info.uploadContext();
         String objectIdentity = ctx.bucket().bucketName() + "/" + ctx.objectKey().key();
-        String binding = "envelopeVersion=" + ENVELOPE_VERSION
-                + ";algorithm=" + ALGORITHM_LABEL
+        String binding = "envelopeVersion=" + envelopeVersion()
+                + ";algorithm=" + algorithmLabel()
                 + ";tagSize=" + TAG_BITS
                 + ";object=" + objectIdentity
                 + ";storageClass=" + ctx.storageClassId().value()
@@ -185,6 +206,8 @@ public class AesGcmEncryptionStep implements EncryptionStep {
             // reconstructs the same 1-based ordinal per parsed frame.
             AtomicInteger frameOrdinal = new AtomicInteger(0);
             AtomicLong encodedLength = new AtomicLong(0);
+            AtomicReference<PostQuantumKemSealSupport.EncapsulatedObjectKey> pqcStreamKey =
+                    new AtomicReference<>();
             MessageDigest digest = sha256();
             MessageDigest encodedDigest = sha256();
             FrameAccumulator accumulator = new FrameAccumulator(
@@ -193,19 +216,21 @@ public class AesGcmEncryptionStep implements EncryptionStep {
             return input
                     .concatMap(buffer -> Flux.fromIterable(accumulator.append(buffer))
                             .concatMap(frame -> encryptFrame(
-                                    frame, key, binding, encodedLength, frameOrdinal, encodedDigest), 1), 1)
+                                    frame, key, binding, encodedLength, frameOrdinal,
+                                    encodedDigest, pqcStreamKey), 1), 1)
                     .concatWith(Mono.defer(() -> accumulator.finish()
                             .flatMap(frame -> encryptFrame(
-                                    frame, key, binding, encodedLength, frameOrdinal, encodedDigest))))
+                                    frame, key, binding, encodedLength, frameOrdinal,
+                                    encodedDigest, pqcStreamKey))))
                     .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
                     .doOnComplete(() -> {
                         EncryptionEncode encode = new EncryptionEncode(
                                 key.keyId(),
                                 key.generation(),
-                                ALGORITHM_LABEL,
-                                ENVELOPE_VERSION,
+                                algorithmLabel(),
+                                envelopeVersion(),
                                 TAG_BITS,
-                                FRAMING_LABEL,
+                                framingLabel(),
                                 binding,
                                 frameDecodedLimit,
                                 decodedLength.get(),
@@ -254,21 +279,74 @@ public class AesGcmEncryptionStep implements EncryptionStep {
             String binding,
             AtomicLong encodedLength,
             AtomicInteger frameOrdinal,
-            MessageDigest encodedDigest) {
+            MessageDigest encodedDigest,
+            AtomicReference<PostQuantumKemSealSupport.EncapsulatedObjectKey> pqcStreamKey) {
         return Mono.fromCallable(() -> {
             int ordinal = frameOrdinal.incrementAndGet();
             byte[] nonce = new byte[NONCE_BYTES];
             secureRandom.nextBytes(nonce);
-            byte[] aad = associatedData(ENVELOPE_VERSION, ordinal, binding);
-            byte[] ciphertextAndTag = aesGcm(true, key.keyBytes(), nonce, aad, frame);
-            byte[] envelope = envelope(nonce, ciphertextAndTag);
+            byte[] envelope;
+            if (config.algorithm().isPostQuantum()) {
+                PostQuantumKemSealSupport.EncapsulatedObjectKey pqcKey = pqcStreamKey.get();
+                boolean includeKemHeader = false;
+                if (pqcKey == null) {
+                    pqcKey = PostQuantumKemSealSupport.encapsulateAndSign(
+                            config.algorithm(),
+                            key.keyId(),
+                            key.generation(),
+                            key.keyBytes(),
+                            binding,
+                            secureRandom);
+                    pqcStreamKey.set(pqcKey);
+                    includeKemHeader = true;
+                }
+                byte[] aad = associatedData(
+                        PQC_ENVELOPE_VERSION,
+                        ordinal,
+                        binding + "|pqcKemSha384=" + pqcKey.kemCiphertextSha384Hex());
+                byte[] ciphertextAndTag = aesGcm(true, pqcKey.objectDek32(), nonce, aad, frame);
+                envelope = pqcEnvelope(
+                        pqcKey.algId(),
+                        includeKemHeader ? pqcKey.kemCiphertext() : new byte[0],
+                        includeKemHeader ? pqcKey.mldsaSignature() : new byte[0],
+                        nonce,
+                        ciphertextAndTag);
+            } else {
+                byte[] aad = associatedData(ENVELOPE_VERSION, ordinal, binding);
+                byte[] ciphertextAndTag = aesGcm(true, key.keyBytes(), nonce, aad, frame);
+                envelope = envelope(nonce, ciphertextAndTag);
+            }
             byte[] framed = lengthPrefix(envelope);
             encodedLength.addAndGet(framed.length);
-            // Track the encoded-side SHA-256 over the exact ciphertext stream emitted, so the
-            // CRYPT boundary can complete the encoded-checksum fact from the bytes it produces.
             encodedDigest.update(framed);
             return BUF_FACTORY.wrap(framed);
         });
+    }
+
+    private byte[] pqcEnvelope(
+            byte algId, byte[] kemCt, byte[] mldsaSig, byte[] nonce, byte[] ciphertextAndTag) {
+        int headerLen = PQC_ENVELOPE_MAGIC.length + 1 + 2 + kemCt.length + 2 + mldsaSig.length;
+        byte[] out = new byte[headerLen + NONCE_BYTES + ciphertextAndTag.length];
+        int pos = 0;
+        System.arraycopy(PQC_ENVELOPE_MAGIC, 0, out, pos, PQC_ENVELOPE_MAGIC.length);
+        pos += PQC_ENVELOPE_MAGIC.length;
+        out[pos++] = algId;
+        out[pos++] = (byte) ((kemCt.length >>> 8) & 0xff);
+        out[pos++] = (byte) (kemCt.length & 0xff);
+        if (kemCt.length > 0) {
+            System.arraycopy(kemCt, 0, out, pos, kemCt.length);
+            pos += kemCt.length;
+        }
+        out[pos++] = (byte) ((mldsaSig.length >>> 8) & 0xff);
+        out[pos++] = (byte) (mldsaSig.length & 0xff);
+        if (mldsaSig.length > 0) {
+            System.arraycopy(mldsaSig, 0, out, pos, mldsaSig.length);
+            pos += mldsaSig.length;
+        }
+        System.arraycopy(nonce, 0, out, pos, NONCE_BYTES);
+        pos += NONCE_BYTES;
+        System.arraycopy(ciphertextAndTag, 0, out, pos, ciphertextAndTag.length);
+        return out;
     }
 
     private byte[] envelope(byte[] nonce, byte[] ciphertextAndTag) {

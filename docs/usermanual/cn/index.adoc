@@ -132,6 +132,18 @@ image::07-admin-access-keys.png[浏览器访问 http://127.0.0.1:8081/workspace?
 .为 macbook-backup 配置 50 GiB 容量配额、SSE-S3 加密、30 天 WORM 锁定与 Lifecycle 自动清理
 image::08-admin-bucket-quota.png[浏览器访问 http://127.0.0.1:8081/workspace?section=buckets 展示 macbook-backup 的 Configure Bucket 配置面板]
 
+=== 模块化存储流水线与存储策略 (`DEDUP → COMPRESS → CRYPT → Reed-Solomon EC`)
+
+无论是通过 **S3**、**WebDAV**、**SMB** 还是 **Apple Time Machine** 写入的数据流，Magrathea 均按 YAML **Storage Policies** (`storage-policies/*.yaml`) 执行**可组合的四阶段可逆存储流水线**：
+
+. **`DEDUP`（SHA-256 滑动窗口去重）：** 配合并发垃圾回收固定锁，避免重复备份块占用空间。
+. **`COMPRESS`（`ZSTD`、`LZ4` 或 `GZIP` 流式压缩）：** 在加密与纠删码分片前实时压缩有界数据帧。
+. **`CRYPT`（认证流式加密）：** 支持传统 `AES-256-GCM` (`AES_GCM`)，而在 **`PARANOID_MODE`** 下**强制仅允许 NIST 后量子密码算法**（`ML_KEM_1024_AES_256_GCM` / `ML_KEM_768_AES_256_GCM`，结合 FIPS 203 `ML-KEM` 密钥封装与 FIPS 204 `ML-DSA` 格签名封装 `AES-256-GCM`，任何非后量子算法均会被严格拒绝）。
+. **`ERASURE_CODING`（`GF(2^8)` 系统 Reed-Solomon 纠删码 `k + m`，如 `4+2` 仅需去重压缩后 `1.5×` 空间即可容忍任意 2 个分片损坏）**，也可选择零开销 **`PLAIN`** 模式；每个对象的逆向解码计划均固化在不可变 **Schema-4 清单**中，并可在 `/admin/storage-policies` 与 `/admin/storage-policies/validate` 中只读查看与预校验。
+
+.查看 PARANOID_MODE 四阶段存储策略流水线（DEDUP、ZSTD 压缩、后量子 ML-KEM-1024 加密与 Reed-Solomon 4+2 纠删码）
+image::10-admin-storage-policies.png[浏览器访问 http://127.0.0.1:8081/admin/storage-policies/paranoid-mode-v2 展示包含 ML_KEM_1024_AES_256_GCM 与 4+2 纠删码的只读流水线详情]
+
 === Webhook 事件通知、基于标签的访问控制 (ABAC) 与存储桶清单报表
 
 通过标准 S3 端口 (`:8080`)，每个存储桶还原生支持本地实时 `http://`/`https://` Webhook 或事件接收存储桶通知 (`?notification`)、基于项目/部门标签的动态访问授权 (**ABAC**, `?abac`)，以及附带 MD5 校验 `manifest.json`/`manifest.checksum` 的 `CSV`/`JSON` 清单报表与本地 `journal`/`inventory` 元数据表 (`?inventory`, `?metadataTable`)。

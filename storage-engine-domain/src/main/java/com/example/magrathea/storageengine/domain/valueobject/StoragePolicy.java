@@ -39,6 +39,23 @@ public record StoragePolicy(
                     + replication.factor() + ") cannot both be active. "
                     + "Use either erasure coding OR replication factor > 1, not both.");
         }
+        // PARANOID_MODE invariant: PARANOID_MODE admits strictly Post-Quantum cryptography
+        // (NIST FIPS 203 ML-KEM + FIPS 204 ML-DSA wrapping AES-256-GCM) and fails closed on
+        // any classical or missing encryption configuration.
+        if ("PARANOID_MODE".equalsIgnoreCase(id.value())) {
+            if (encryption.isEmpty() || !encryption.get().algorithm().isPostQuantum()) {
+                String found = encryption.map(e -> e.algorithm().name()).orElse("NONE");
+                throw new IllegalArgumentException(
+                        "Invalid PARANOID_MODE policy: PARANOID_MODE admits only post-quantum "
+                        + "encryption algorithms (ML_KEM_768_AES_256_GCM, ML_KEM_1024_AES_256_GCM); "
+                        + "rejected non-post-quantum mode '" + found + "'.");
+            }
+            if (encryption.get().defaultKeyReference().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Invalid PARANOID_MODE policy: post-quantum encryption requires a "
+                        + "non-secret keyReference.");
+            }
+        }
     }
 
     /**

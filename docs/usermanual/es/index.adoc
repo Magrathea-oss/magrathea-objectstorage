@@ -132,6 +132,18 @@ Pulse **Configure** en cualquier tarjeta de **Buckets & Protection** (p. ej. `ma
 .Configuración de cuota de 50 GiB, cifrado SSE-S3, WORM Object Lock de 30 días y Lifecycle en macbook-backup
 image::08-admin-bucket-quota.png[Ventana del navegador en http://127.0.0.1:8081/workspace?section=buckets mostrando el panel Configure Bucket para macbook-backup]
 
+=== Pipeline Modular de Guardado y Políticas de Almacenamiento (`DEDUP → COMPRESS → CRYPT → Reed-Solomon EC`)
+
+Cada flujo escrito por **S3**, **WebDAV**, **SMB** o **Apple Time Machine** atraviesa un **pipeline reversible de 4 etapas componibles** definido mediante **Storage Policies** YAML (`storage-policies/*.yaml`):
+
+. **`DEDUP` (Deduplicación por ventanas SHA-256)** con bloqueo concurrente frente al recolector de basura.
+. **`COMPRESS` (`ZSTD`, `LZ4` o `GZIP`)** en streaming por tramas acotadas.
+. **`CRYPT` (Cifrado autenticado):** `AES-256-GCM` clásico (`AES_GCM`) o — **obligatorio en `PARANOID_MODE`** — criptografía híbrida **Post-Quantum NIST** (`ML_KEM_1024_AES_256_GCM` / `ML_KEM_768_AES_256_GCM`, FIPS 203 `ML-KEM` + firma FIPS 204 `ML-DSA` sobre `AES-256-GCM`, rechazando cualquier algoritmo no post-cuántico).
+. **`ERASURE_CODING` (Reed-Solomon sistemático en `GF(2^8)`, `k + m`, p. ej. `4+2` = `1,5×` espacio *después* de dedup y compresión)** o modo directo **`PLAIN`** sin sobrecoste, con plan inverso autodescrito en **Manifest Schema-4** e inspección/validación en `/admin/storage-policies` y `/admin/storage-policies/validate`.
+
+.Inspección del pipeline modular PARANOID_MODE (DEDUP, ZSTD, cifrado Post-Quantum ML-KEM-1024 y Reed-Solomon 4+2)
+image::10-admin-storage-policies.png[Ventana del navegador en http://127.0.0.1:8081/admin/storage-policies/paranoid-mode-v2 mostrando las etapas del pipeline con ML_KEM_1024_AES_256_GCM y Reed-Solomon 4+2]
+
 === Notificaciones Webhook, Acceso Basado en Etiquetas (ABAC) e Inventario
 
 A través del endpoint S3 (`:8080`), cada bucket admite también notificaciones JSON en tiempo real hacia webhooks `http://`/`https://` o buckets locales (`?notification`), autorización dinámica por etiquetas (**ABAC**, `?abac`) e informes de inventario `CSV`/`JSON` con `manifest.json` y `manifest.checksum` verificados por MD5 junto con tablas locales `journal` e `inventory` (`?inventory`, `?metadataTable`).

@@ -507,7 +507,7 @@ public final class Wave3ParanoidAndClusterParitySteps {
                       level: 3
                     encryption:
                       enabled: true
-                      mode: "AES_GCM"
+                      mode: "ML_KEM_1024_AES_256_GCM"
                       keyReference: "wave3-crypt-key"
                     erasureCoding:
                       enabled: true
@@ -527,7 +527,7 @@ public final class Wave3ParanoidAndClusterParitySteps {
                       level: 3
                     encryption:
                       enabled: true
-                      mode: "AES_GCM"
+                      mode: "ML_KEM_1024_AES_256_GCM"
                       keyReference: "wave3-crypt-key"
                     erasureCoding:
                       enabled: true

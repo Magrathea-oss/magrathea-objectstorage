@@ -56,7 +56,7 @@ public class TransformParanoidAwsCliSteps {
     private static final int EXPECTED_ARTIFACT_COUNT = 6;
     private static final String CRYPT_KEY_ID = "crypt-key-001";
     private static final int CRYPT_GENERATION = 1;
-    private static final byte[] ENVELOPE_MAGIC = "MAGCRYP1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ENVELOPE_MAGIC = "MAGPQC01".getBytes(StandardCharsets.US_ASCII);
     private static final long AWS_CLI_TIMEOUT_SECONDS = 120;
 
     private static final AwsCliPreflight AWS_CLI_PREFLIGHT = checkAwsCliPreflight();

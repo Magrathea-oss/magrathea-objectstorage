@@ -366,10 +366,12 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
     }
 
     private static EncryptionPolicy mapEncryption(StoragePolicyYaml.EncryptionYaml yaml, String source) {
-        EncryptionAlgorithm algorithm = switch (yaml.mode == null ? "SSE_S3" : yaml.mode.toUpperCase()) {
+        EncryptionAlgorithm algorithm = switch (yaml.mode == null ? "SSE_S3" : yaml.mode.trim().toUpperCase(java.util.Locale.ROOT)) {
             case "SSE_S3"  -> EncryptionAlgorithm.SSE_S3;
             case "SSE_KMS" -> EncryptionAlgorithm.SSE_KMS;
-            case "AES_GCM" -> EncryptionAlgorithm.AES_GCM; // storage-policy CRYPT (ADR 0095 §5)
+            case "AES_GCM" -> EncryptionAlgorithm.AES_GCM; // classical storage-policy CRYPT (ADR 0095 §5)
+            case "ML_KEM_768_AES_256_GCM", "ML_KEM_768" -> EncryptionAlgorithm.ML_KEM_768_AES_256_GCM;
+            case "ML_KEM_1024_AES_256_GCM", "ML_KEM_1024" -> EncryptionAlgorithm.ML_KEM_1024_AES_256_GCM;
             default -> throw new IllegalStateException(
                     "Unknown encryption mode '" + yaml.mode + "' in " + source);
         };

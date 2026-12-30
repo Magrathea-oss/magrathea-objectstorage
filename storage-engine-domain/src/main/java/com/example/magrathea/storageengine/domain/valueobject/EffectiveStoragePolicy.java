@@ -37,6 +37,19 @@ public record EffectiveStoragePolicy(
         java.util.Objects.requireNonNull(erasureCoding, "erasureCoding must not be null");
         java.util.Objects.requireNonNull(replication, "replication must not be null");
         durabilityProfile = durabilityProfile == null ? DurabilityProfile.ASYNC_VERIFIED : durabilityProfile;
+        if ("PARANOID_MODE".equalsIgnoreCase(storageClassId.value())) {
+            if (encryption.isEmpty() || !encryption.get().algorithm().isPostQuantum()) {
+                String found = encryption.map(e -> e.algorithm().name()).orElse("NONE");
+                throw new IllegalArgumentException(
+                        "Invalid PARANOID_MODE effective policy: PARANOID_MODE admits only "
+                        + "post-quantum encryption algorithms; rejected '" + found + "'.");
+            }
+            if (encryption.get().defaultKeyReference().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Invalid PARANOID_MODE effective policy: post-quantum encryption "
+                        + "requires a non-secret keyReference.");
+            }
+        }
     }
 
     public static EffectiveStoragePolicy of(

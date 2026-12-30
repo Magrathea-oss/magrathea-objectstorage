@@ -222,7 +222,10 @@ public final class TransformPerformancePreflightSteps {
         }
         if (hasCrypt) {
             EncryptionDescriptor enc = committedSnapshot.encryptionDescriptor().orElseThrow();
-            assertEquals("AES_GCM", enc.algorithm());
+            String expectedAlg = "PARANOID_MODE".equalsIgnoreCase(modeName)
+                ? "ML_KEM_1024_AES_256_GCM"
+                : "AES_GCM";
+            assertEquals(expectedAlg, enc.algorithm());
             assertEquals(KEY_ID, enc.keyId());
             assertTrue(enc.encodedLength() > enc.decodedLength());
             byte[] markerBytes = PLAINTEXT_MARKER.getBytes(StandardCharsets.UTF_8);
@@ -317,7 +320,11 @@ public final class TransformPerformancePreflightSteps {
             ? Optional.of(CompressionConfig.of(CompressionAlgorithm.GZIP, 6))
             : Optional.empty();
         Optional<EncryptionPolicy> crypt = forwardChain.contains("CRYPT")
-            ? Optional.of(EncryptionPolicy.of(EncryptionAlgorithm.AES_GCM, Optional.of(KeyReference.of(KEY_ID))))
+            ? Optional.of(EncryptionPolicy.of(
+                "PARANOID_MODE".equalsIgnoreCase(mode)
+                    ? EncryptionAlgorithm.ML_KEM_1024_AES_256_GCM
+                    : EncryptionAlgorithm.AES_GCM,
+                Optional.of(KeyReference.of(KEY_ID))))
             : Optional.empty();
         Optional<ErasureCodingConfig> ec = forwardChain.contains("ERASURE_CODING")
             ? Optional.of(ErasureCodingConfig.of(4, 2))

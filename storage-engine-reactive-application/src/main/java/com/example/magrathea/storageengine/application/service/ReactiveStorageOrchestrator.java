@@ -527,12 +527,13 @@ public class ReactiveStorageOrchestrator {
                     // than silently composing double encryption or substituting SSE for CRYPT.
                     EncryptionMode requestMode = command.context().encryptionRequest().mode();
                     boolean policyCrypt = policy.encryption().isPresent()
-                            && policy.encryption().get().algorithm() == EncryptionAlgorithm.AES_GCM
+                            && policy.encryption().get().algorithm().isStoragePolicyCrypt()
                             && policy.encryption().get().defaultKeyReference().isPresent();
                     if (policyCrypt && requestMode != EncryptionMode.NONE) {
                         throw new UnsupportedTransformCompositionException(
                                 "S3 SSE request (mode=" + requestMode
-                                    + ") combined with storage-policy CRYPT (AES_GCM) is unsupported");
+                                    + ") combined with storage-policy CRYPT ("
+                                    + policy.encryption().get().algorithm() + ") is unsupported");
                     }
                     var effectivePolicy = effectivePolicyResolver.resolve(policy, command.context());
                     VirtualDevice device = virtualDeviceResolver.resolve(effectivePolicy, command.context().bucket());
@@ -905,7 +906,7 @@ public class ReactiveStorageOrchestrator {
                 .map(c -> c.algorithm().name() + ":" + c.level())
                 .orElse("NONE");
         String cryptPart = policy.encryption()
-                .filter(ep -> ep.algorithm() == EncryptionAlgorithm.AES_GCM
+                .filter(ep -> ep.algorithm().isStoragePolicyCrypt()
                         && ep.defaultKeyReference().isPresent())
                 .map(ep -> {
                     String keyId = ep.defaultKeyReference().orElseThrow().keyId();
@@ -930,11 +931,17 @@ public class ReactiveStorageOrchestrator {
             String workflowKey,
             Fingerprint plainFp,
             EffectiveStoragePolicy policy) {
+        EncryptionAlgorithm alg = policy.encryption()
+                .map(EncryptionPolicy::algorithm)
+                .orElse(EncryptionAlgorithm.AES_GCM);
+        int envelopeVersion = alg.isPostQuantum() ? 2 : 1;
         String keyId = policy.encryption()
                 .flatMap(EncryptionPolicy::defaultKeyReference)
                 .map(com.example.magrathea.storageengine.domain.valueobject.KeyReference::keyId)
                 .orElse("");
-        return "envelopeVersion=1;algorithm=AES_GCM;tagSize=128;workflow="
+        return "envelopeVersion=" + envelopeVersion
+                + ";algorithm=" + alg.name()
+                + ";tagSize=128;workflow="
                 + workflowKey
                 + ";windowSha256=" + plainFp.value()
                 + ";unit=dedup-window;keyId=" + keyId;
@@ -945,7 +952,7 @@ public class ReactiveStorageOrchestrator {
         List<StepSpec> steps = new ArrayList<>(3);
         effectivePolicy.compression().ifPresent(c -> steps.add(new StepSpec.Compress(c)));
         effectivePolicy.encryption().ifPresent(ep -> {
-            if (ep.algorithm() == EncryptionAlgorithm.AES_GCM
+            if (ep.algorithm().isStoragePolicyCrypt()
                     && ep.defaultKeyReference().isPresent()) {
                 steps.add(new StepSpec.Encrypt(
                         new EncryptionConfig(ep.algorithm(), ep.defaultKeyReference())));
@@ -1202,7 +1209,7 @@ public class ReactiveStorageOrchestrator {
         effectivePolicy.compression().ifPresent(c ->
                 steps.add(new StepSpec.Compress(c)));
         effectivePolicy.encryption().ifPresent(ep -> {
-            if (ep.algorithm() == EncryptionAlgorithm.AES_GCM && ep.defaultKeyReference().isPresent()) {
+            if (ep.algorithm().isStoragePolicyCrypt() && ep.defaultKeyReference().isPresent()) {
                 steps.add(new StepSpec.Encrypt(
                         new EncryptionConfig(ep.algorithm(), ep.defaultKeyReference())));
             }
@@ -2336,7 +2343,7 @@ public class ReactiveStorageOrchestrator {
                             && step.config()
                                     .filter(StepConfig.CryptStepConfig.class::isInstance)
                                     .map(StepConfig.CryptStepConfig.class::cast)
-                                    .map(c -> c.config().algorithm() != EncryptionAlgorithm.AES_GCM
+                                    .map(c -> !c.config().algorithm().isStoragePolicyCrypt()
                                             || c.config().keyReference().isEmpty())
                                     .orElse(false);
                     reason = s3EnvelopeSseOnly

@@ -165,7 +165,8 @@ public final class TransformPolicyHistorySteps {
         assertEquals("true", m.getProperty("compression.present"));
         assertEquals("GZIP", m.getProperty("compression.algorithm"));
         assertEquals("true", m.getProperty("encryption.present"));
-        assertEquals("AES_GCM", m.getProperty("encryption.algorithm"));
+        assertEquals("ML_KEM_1024_AES_256_GCM", m.getProperty("encryption.algorithm"));
+        assertEquals("2", m.getProperty("encryption.envelopeVersion"));
         assertEquals("crypt-key-001", m.getProperty("encryption.keyId"));
         assertEquals("1", m.getProperty("encryption.generation"));
         assertNotNull(m.getProperty("compression.encodedChecksum.value"));
@@ -264,7 +265,7 @@ public final class TransformPolicyHistorySteps {
                   level: 6
                 encryption:
                   enabled: true
-                  mode: AES_GCM
+                  mode: ML_KEM_1024_AES_256_GCM
                   keyReference: crypt-key-001
                 replication:
                   factor: 1
@@ -284,7 +285,7 @@ public final class TransformPolicyHistorySteps {
                   level: 6
                 encryption:
                   enabled: true
-                  mode: AES_GCM
+                  mode: ML_KEM_1024_AES_256_GCM
                   keyReference: crypt-key-001
                 replication:
                   factor: 1

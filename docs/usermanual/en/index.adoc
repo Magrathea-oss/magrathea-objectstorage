@@ -162,6 +162,48 @@ Click **Configure** on any bucket in **Buckets & Protection** to set or update i
 .Configuring a 50 GiB quota, SSE-S3 encryption, 30-day WORM Object Lock, and Lifecycle cleanup on macbook-backup
 image::08-admin-bucket-quota.png[Browser window at http://127.0.0.1:8081/workspace?section=buckets showing Configure Bucket panel for macbook-backup]
 
+=== Modular Saving Pipeline & Storage Policies (`DEDUP → COMPRESS → CRYPT → Reed-Solomon EC`)
+
+Behind every bucket—whether accessed over **S3**, **WebDAV**, **SMB**, or **Apple Time Machine**—Magrathea processes incoming streams through a **composable 4-stage reversible saving pipeline** controlled by YAML **Storage Policies** (`storage-policies/*.yaml`):
+
+. **`DEDUP` (Windowed Content-Addressed Deduplication):** splits incoming data into bounded SHA-256 windows (`GLOBAL` or `BUCKET` scope) protected by concurrent garbage-collection pins so identical backup blocks are stored once.
+. **`COMPRESS` (`ZSTD`, `LZ4`, or `GZIP`):** compresses each bounded frame on the fly before encryption or parity splitting.
+. **`CRYPT` (Authenticated Streaming Encryption):** encrypts bounded 64 KiB frames either with classical **`AES-256-GCM`** (`AES_GCM`) or—mandatory on **`PARANOID_MODE`**—hybrid **NIST Post-Quantum Cryptography** (`ML_KEM_1024_AES_256_GCM` / `ML_KEM_768_AES_256_GCM`, combining FIPS 203 `ML-KEM` encapsulation + FIPS 204 `ML-DSA` lattice signatures over `AES-256-GCM`).
+. **`ERASURE_CODING` (Systematic Reed-Solomon over `GF(2^8)`, `k + m`):** encodes data into `k` data shards plus `m` parity shards (e.g., `4+2` = `1.5×` storage overhead tolerating any 2 lost shards, or `3+4`). Unlike systems that only deduplicate with `3×` whole-block replication (`300%` footprint) or run Reed-Solomon without deduplication/compression, Magrathea applies **Reed-Solomon *after* deduplication and compression**, or lets you choose zero-overhead **`PLAIN`** on latency-first scratch buckets.
+
+IMPORTANT: **`PARANOID_MODE` Post-Quantum Rule:** `PARANOID_MODE` enables all four physical stages (`DEDUP → COMPRESS → CRYPT → Reed-Solomon EC`) and **strictly rejects any non-Post-Quantum algorithm** (`NONE`, `AES_GCM`, `SSE_S3`, `SSE_KMS` fail closed at startup and validation). Every written object records its exact inverse plan inside an immutable **Schema-4 manifest**, remaining readable even if the YAML catalog changes later.
+
+[source,yaml]
+----
+policyId: paranoid-mode-v2
+version: "2"
+storageClassId: PARANOID_MODE
+dedup:
+  enabled: true
+  scope: GLOBAL
+  chunkSizeBytes: 65536
+  algorithm: SHA256
+compression:
+  enabled: true
+  algorithm: ZSTD
+  level: 3
+encryption:
+  enabled: true
+  mode: ML_KEM_1024_AES_256_GCM
+  keyReference: crypt-key-001
+replication:
+  factor: 1
+erasureCoding:
+  enabled: true
+  dataBlocks: 4
+  parityBlocks: 2
+----
+
+Open **Storage policies** (`/admin/storage-policies`) to inspect the active 4-stage pipeline of any class in read-only configuration-as-code mode, or open **Validate policy** (`/admin/storage-policies/validate`) to dry-run a proposed `k+m` / replication / class configuration without modifying the running server.
+
+.Inspecting the 4-stage PARANOID_MODE Storage Policy pipeline (DEDUP, ZSTD Compression, Post-Quantum ML-KEM-1024 Encryption, and Reed-Solomon 4+2 Erasure Coding)
+image::10-admin-storage-policies.png[Browser window at http://127.0.0.1:8081/admin/storage-policies/paranoid-mode-v2 showing the read-only 5-card pipeline breakdown with ML_KEM_1024_AES_256_GCM and 4+2 erasure coding]
+
 === Webhook Notifications, Tag-Based Access (ABAC), and Bucket Inventory
 
 Over the standard S3 endpoint (`:8080`), every bucket also supports three local automation and governance features with zero external cloud dependencies:

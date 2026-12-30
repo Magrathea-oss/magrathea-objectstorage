@@ -60,7 +60,7 @@ public class TransformParanoidSteps {
     private static final int EXPECTED_ARTIFACT_COUNT = 6;
     private static final String CRYPT_KEY_ID = "crypt-key-001";
     private static final int CRYPT_GENERATION = 1;
-    private static final byte[] ENVELOPE_MAGIC = "MAGCRYP1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ENVELOPE_MAGIC = "MAGPQC01".getBytes(StandardCharsets.US_ASCII);
     private static final String EMPTY_PAYLOAD_HASH =
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     private static final String ACCESS_KEY = "AKIAMAGRATHEATEST1";
@@ -203,12 +203,12 @@ public class TransformParanoidSteps {
         assertTrue(compressedLen > 0 && compressedLen < EXPECTED_LENGTH,
             "compressed length must be strictly smaller than plaintext, got " + compressedLen);
 
-        // 2. CRYPT descriptor: input is compressed stream -> authenticated ciphertext envelope
+        // 2. CRYPT descriptor: input is compressed stream -> Post-Quantum ML-KEM-1024 + ML-DSA-87 + AES-256-GCM envelope
         assertEquals("true", manifest.getProperty("encryption.present"));
         assertEquals(CRYPT_KEY_ID, manifest.getProperty("encryption.keyId"));
         assertEquals(String.valueOf(CRYPT_GENERATION), manifest.getProperty("encryption.generation"));
-        assertEquals("AES_GCM", manifest.getProperty("encryption.algorithm"));
-        assertEquals("1", manifest.getProperty("encryption.envelopeVersion"));
+        assertEquals("ML_KEM_1024_AES_256_GCM", manifest.getProperty("encryption.algorithm"));
+        assertEquals("2", manifest.getProperty("encryption.envelopeVersion"));
         assertEquals("128", manifest.getProperty("encryption.tagSize"));
         assertEquals(String.valueOf(compressedLen), manifest.getProperty("encryption.decodedLength"),
             "CRYPT decodedLength must equal COMPRESS encodedLength");
@@ -262,7 +262,7 @@ public class TransformParanoidSteps {
         assertFalse(Arrays.equals(ciphertextBytes, fixtureBytes));
         assertTrue(ciphertextBytes.length >= 4 + ENVELOPE_MAGIC.length
                 && Arrays.equals(Arrays.copyOfRange(ciphertextBytes, 4, 4 + ENVELOPE_MAGIC.length), ENVELOPE_MAGIC),
-            "reassembled EC payload frame must begin with 4-byte length prefix + MAGCRYP1 magic");
+            "reassembled EC payload frame must begin with 4-byte length prefix + MAGPQC01 magic");
         assertEquals(manifest.getProperty("encryption.encodedChecksum.value"), sha256Hex(ciphertextBytes),
             "reassembled EC data shards SHA-256 must match encryption.encodedChecksum.value");
         assertNoDiagnosticContainsPlaintext(storageRoot, fixtureBytes);

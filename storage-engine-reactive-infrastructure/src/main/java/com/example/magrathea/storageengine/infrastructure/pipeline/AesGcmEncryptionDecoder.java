@@ -4,6 +4,7 @@ import com.example.magrathea.storageengine.application.pipeline.EncryptionDecode
 import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
 import com.example.magrathea.storageengine.application.port.KeyProvider;
 import com.example.magrathea.storageengine.application.port.ResolvedKey;
+import com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorithm;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferFactory;
 import org.springframework.core.io.buffer.DataBufferUtils;
@@ -23,6 +24,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Inverse DECRYPT implementation for the length-prefixed authenticated-ciphertext framing
@@ -51,8 +53,8 @@ public class AesGcmEncryptionDecoder implements EncryptionDecoderPort {
 
     private static final DataBufferFactory BUF_FACTORY = new DefaultDataBufferFactory();
     private static final int LENGTH_PREFIX_BYTES = 4;
-    /** Encoded-frame bound: decoded limit plus envelope overhead margin. */
-    private static final int ENCODED_MARGIN_BYTES = 4096;
+    /** Encoded-frame bound: decoded limit plus bounded PQC ML-KEM-1024 + ML-DSA-87 header margin. */
+    private static final int ENCODED_MARGIN_BYTES = 16_384;
 
     private final KeyProvider keyProvider;
 
@@ -73,15 +75,17 @@ public class AesGcmEncryptionDecoder implements EncryptionDecoderPort {
             AtomicLong decodedTotal = new AtomicLong(0);
             AtomicLong committedTotal = new AtomicLong(descriptor.decodedLength());
             AtomicInteger frameOrdinal = new AtomicInteger(0);
+            AtomicReference<PostQuantumKemSealSupport.DecapsulatedObjectKey> pqcStreamKey =
+                    new AtomicReference<>();
             MessageDigest digest = sha256();
 
             return ciphertext
                     .concatMap(buffer -> Flux.fromIterable(parser.append(buffer))
                             .concatMap(frame -> decryptFrame(frame, descriptor, digest,
-                                    decodedTotal, committedTotal, frameOrdinal), 1), 1)
+                                    decodedTotal, committedTotal, frameOrdinal, pqcStreamKey), 1), 1)
                     .concatWith(Mono.defer(() -> parser.finish()
                             .flatMap(frame -> decryptFrame(frame, descriptor, digest,
-                                    decodedTotal, committedTotal, frameOrdinal))))
+                                    decodedTotal, committedTotal, frameOrdinal, pqcStreamKey))))
                     .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
                     .doOnComplete(() -> verifyCommitted(descriptor, decodedTotal, digest));
         });
@@ -93,12 +97,13 @@ public class AesGcmEncryptionDecoder implements EncryptionDecoderPort {
             MessageDigest digest,
             AtomicLong decodedTotal,
             AtomicLong committedTotal,
-            AtomicInteger frameOrdinal) {
+            AtomicInteger frameOrdinal,
+            AtomicReference<PostQuantumKemSealSupport.DecapsulatedObjectKey> pqcStreamKey) {
         return Mono.fromCallable(() -> {
-            // The encoder binds each frame's ordinal as the 1-based running frame count
-            // (incremented when a decoded frame completes, before its ciphertext is emitted),
-            // so the decoder must reconstruct the same 1-based ordinal for the AAD.
-            byte[] plaintext = decryptEnvelope(encoded, descriptor, frameOrdinal.incrementAndGet());
+            int ordinal = frameOrdinal.incrementAndGet();
+            byte[] plaintext = isPostQuantumDescriptor(descriptor)
+                    ? decryptPostQuantumEnvelope(encoded, descriptor, ordinal, pqcStreamKey)
+                    : decryptClassicalEnvelope(encoded, descriptor, ordinal);
             long total = decodedTotal.addAndGet(plaintext.length);
             if (total > committedTotal.get()) {
                 throw new IllegalStateException(
@@ -109,7 +114,103 @@ public class AesGcmEncryptionDecoder implements EncryptionDecoderPort {
         });
     }
 
-    private byte[] decryptEnvelope(byte[] encoded, EncryptionDescriptor descriptor, int ordinal) {
+    private static boolean isPostQuantumDescriptor(EncryptionDescriptor descriptor) {
+        String alg = descriptor.algorithm();
+        if (EncryptionAlgorithm.ML_KEM_768_AES_256_GCM.name().equals(alg)
+                || EncryptionAlgorithm.ML_KEM_1024_AES_256_GCM.name().equals(alg)) {
+            return true;
+        }
+        if (AesGcmEncryptionStep.ALGORITHM_LABEL.equals(alg)) {
+            return false;
+        }
+        throw new IllegalStateException(
+                "DECRYPT unsupported encryption algorithm in descriptor: " + alg + "; fail-closed");
+    }
+
+    private byte[] decryptPostQuantumEnvelope(
+            byte[] encoded,
+            EncryptionDescriptor descriptor,
+            int ordinal,
+            AtomicReference<PostQuantumKemSealSupport.DecapsulatedObjectKey> pqcStreamKey) {
+        int minHeader = AesGcmEncryptionStep.PQC_ENVELOPE_MAGIC.length + 1 + 2 + 2;
+        if (encoded.length < minHeader + AesGcmEncryptionStep.NONCE_BYTES + 16) {
+            throw new IllegalStateException(
+                    "DECRYPT PQC frame is shorter than minimum MAGPQC01 layout; no plaintext released");
+        }
+        for (int i = 0; i < AesGcmEncryptionStep.PQC_ENVELOPE_MAGIC.length; i++) {
+            if (encoded[i] != AesGcmEncryptionStep.PQC_ENVELOPE_MAGIC[i]) {
+                throw new IllegalStateException(
+                        "DECRYPT PQC envelope magic mismatch; malformed MAGPQC01 envelope (fail-closed)");
+            }
+        }
+        int pos = AesGcmEncryptionStep.PQC_ENVELOPE_MAGIC.length;
+        byte algId = encoded[pos++];
+        int kemLen = ((encoded[pos] & 0xff) << 8) | (encoded[pos + 1] & 0xff);
+        pos += 2;
+        if (pos + kemLen + 2 > encoded.length) {
+            throw new IllegalStateException("DECRYPT truncated ML-KEM ciphertext in MAGPQC01 frame");
+        }
+        byte[] kemCt = Arrays.copyOfRange(encoded, pos, pos + kemLen);
+        pos += kemLen;
+        int sigLen = ((encoded[pos] & 0xff) << 8) | (encoded[pos + 1] & 0xff);
+        pos += 2;
+        if (pos + sigLen + AesGcmEncryptionStep.NONCE_BYTES + 16 > encoded.length) {
+            throw new IllegalStateException("DECRYPT truncated ML-DSA signature in MAGPQC01 frame");
+        }
+        byte[] mldsaSig = Arrays.copyOfRange(encoded, pos, pos + sigLen);
+        pos += sigLen;
+
+        EncryptionAlgorithm expectedAlg = EncryptionAlgorithm.valueOf(descriptor.algorithm());
+        PostQuantumKemSealSupport.DecapsulatedObjectKey decKey;
+        if (ordinal == 1) {
+            if (kemLen == 0 || sigLen == 0) {
+                throw new IllegalStateException(
+                        "DECRYPT first MAGPQC01 frame missing ML-KEM encapsulation or ML-DSA seal");
+            }
+            byte[] masterSeed = resolveKeyBytes(descriptor);
+            decKey = PostQuantumKemSealSupport.verifyAndDecapsulate(
+                    expectedAlg,
+                    algId,
+                    descriptor.keyId(),
+                    descriptor.generation(),
+                    masterSeed,
+                    descriptor.binding(),
+                    kemCt,
+                    mldsaSig);
+            pqcStreamKey.set(decKey);
+        } else {
+            if (kemLen != 0 || sigLen != 0) {
+                throw new IllegalStateException(
+                        "DECRYPT unexpected extra KEM/signature header on continuation MAGPQC01 frame");
+            }
+            if (PostQuantumKemSealSupport.algorithmForId(algId) != expectedAlg) {
+                throw new IllegalStateException(
+                        "DECRYPT continuation MAGPQC01 algorithm mismatch; fail-closed");
+            }
+            decKey = pqcStreamKey.get();
+            if (decKey == null) {
+                throw new IllegalStateException("DECRYPT missing decapsulated PQC stream key");
+            }
+        }
+
+        byte[] nonce = Arrays.copyOfRange(encoded, pos, pos + AesGcmEncryptionStep.NONCE_BYTES);
+        pos += AesGcmEncryptionStep.NONCE_BYTES;
+        byte[] ciphertextAndTag = Arrays.copyOfRange(encoded, pos, encoded.length);
+        byte[] aad = associatedData(
+                descriptor.envelopeVersion(),
+                ordinal,
+                descriptor.binding() + "|pqcKemSha384=" + decKey.kemCiphertextSha384Hex());
+        byte[] plaintext = AesGcmEncryptionStep.aesGcm(
+                false, decKey.objectDek32(), nonce, aad, ciphertextAndTag);
+        if (plaintext.length == 0) {
+            throw new IllegalStateException(
+                    "DECRYPT produced an empty PQC frame; layout contradiction (fail-closed)");
+        }
+        return plaintext;
+    }
+
+    private byte[] decryptClassicalEnvelope(
+            byte[] encoded, EncryptionDescriptor descriptor, int ordinal) {
         if (encoded.length < AesGcmEncryptionStep.ENVELOPE_MAGIC.length
                 + AesGcmEncryptionStep.NONCE_BYTES + 16) {
             throw new IllegalStateException(
