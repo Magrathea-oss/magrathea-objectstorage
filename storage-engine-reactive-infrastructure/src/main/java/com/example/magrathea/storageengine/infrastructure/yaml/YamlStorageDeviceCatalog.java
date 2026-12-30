@@ -302,7 +302,9 @@ public class YamlStorageDeviceCatalog implements StorageDeviceCatalog {
         long available = dto.availableCapacityBytes < 0
                 ? dto.totalCapacityBytes
                 : dto.availableCapacityBytes;
+        int weight = dto.capacityWeight > 0 ? dto.capacityWeight : StorageDevice.DEFAULT_CAPACITY_WEIGHT;
 
-        return StorageDevice.restore(id, dto.storagePath, dto.totalCapacityBytes, available, health);
+        return StorageDevice.restore(id, dto.storagePath, dto.totalCapacityBytes, available, health)
+                .withCapacityWeight(weight);
     }
 }

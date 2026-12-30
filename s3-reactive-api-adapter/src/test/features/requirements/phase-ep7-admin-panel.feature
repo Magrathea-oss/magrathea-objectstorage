@@ -214,6 +214,7 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
         | POST              | /admin/security/session                   | console session authentication or unavailable |
         | GET               | /admin/expiry-policy                      | consensus expiry policy status or unavailable |
         | POST              | /admin/expiry-policy                      | commit consensus expiry policy or unavailable |
+        | GET, POST         | /admin/cluster/membership                 | cluster membership administration or unavailable |
       And no route creates, lists, reads, writes, or deletes buckets or objects
       And no route exposes multipart, metadata, tagging, ACL, versioning, or other S3 object semantics
       And no route exposes a storage-engine object, chunk, manifest, filesystem, or private repository API

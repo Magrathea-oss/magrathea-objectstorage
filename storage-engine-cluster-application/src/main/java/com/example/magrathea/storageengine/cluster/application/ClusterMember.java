@@ -11,7 +11,11 @@ public record ClusterMember(
         int controlPort,
         String dataHost,
         int dataPort,
-        String failureDomain) {
+        String failureDomain,
+        int capacityWeight) {
+
+    public static final int DEFAULT_CAPACITY_WEIGHT = 100;
+
     public ClusterMember {
         if (name == null || name.isBlank()) throw new IllegalArgumentException("name is required");
         Objects.requireNonNull(identity, "identity");
@@ -22,11 +26,30 @@ public record ClusterMember(
         if (failureDomain == null || failureDomain.isBlank()) {
             throw new IllegalArgumentException("failure domain is required");
         }
+        if (capacityWeight <= 0) {
+            throw new IllegalArgumentException("capacity weight must be positive");
+        }
+    }
+
+    public ClusterMember(
+            String name,
+            NodeIdentity identity,
+            String host,
+            int controlPort,
+            String dataHost,
+            int dataPort,
+            String failureDomain) {
+        this(name, identity, host, controlPort, dataHost, dataPort, failureDomain, DEFAULT_CAPACITY_WEIGHT);
     }
 
     /** Preserves the fixed A/B/C bootstrap constructor and its 19801/19901 port convention. */
     public ClusterMember(String name, NodeIdentity identity, String host, int controlPort) {
-        this(name, identity, host, controlPort, host, controlPort + 100, name);
+        this(name, identity, host, controlPort, host, controlPort + 100, name, DEFAULT_CAPACITY_WEIGHT);
+    }
+
+    public ClusterMember withCapacityWeight(int newWeight) {
+        return new ClusterMember(
+            name, identity, host, controlPort, dataHost, dataPort, failureDomain, newWeight);
     }
 
     public InetSocketAddress controlAddress() {

@@ -23,12 +23,12 @@ import java.util.Set;
  * Real OpenSSL X.509 mTLS PKI and dynamic localhost port allocator for 3-voter Ratis + gRPC
  * cluster verification suites (ADR 0135).
  */
-final class Wave3ClusterTestSupport {
+public final class Wave3ClusterTestSupport {
 
-    static final NodeIdentity NODE_A = NodeIdentity.parse("11111111-1111-4111-8111-111111111111");
-    static final NodeIdentity NODE_B = NodeIdentity.parse("22222222-2222-4222-8222-222222222222");
-    static final NodeIdentity NODE_C = NodeIdentity.parse("33333333-3333-4333-8333-333333333333");
-    static final NodeIdentity NODE_D = NodeIdentity.parse("44444444-4444-4444-8444-444444444444");
+    public static final NodeIdentity NODE_A = NodeIdentity.parse("11111111-1111-4111-8111-111111111111");
+    public static final NodeIdentity NODE_B = NodeIdentity.parse("22222222-2222-4222-8222-222222222222");
+    public static final NodeIdentity NODE_C = NodeIdentity.parse("33333333-3333-4333-8333-333333333333");
+    public static final NodeIdentity NODE_D = NodeIdentity.parse("44444444-4444-4444-8444-444444444444");
 
     private static final DateTimeFormatter OPENSSL_TIME = DateTimeFormatter
             .ofPattern("yyyyMMddHHmmss'Z'").withZone(ZoneOffset.UTC);
@@ -36,10 +36,10 @@ final class Wave3ClusterTestSupport {
     private Wave3ClusterTestSupport() {
     }
 
-    record CertMaterial(Path certificate, Path privateKey, Path caCertificate) {
+    public record CertMaterial(Path certificate, Path privateKey, Path caCertificate) {
     }
 
-    record NodeSpec(
+    public record NodeSpec(
             String name,
             NodeIdentity identity,
             int controlPort,
@@ -48,7 +48,7 @@ final class Wave3ClusterTestSupport {
             CertMaterial tls) {
     }
 
-    record ClusterFixture(
+    public record ClusterFixture(
             Path root,
             Map<String, NodeSpec> nodes,
             Map<String, ClusterProfileProperties> propertiesByName) {
@@ -124,7 +124,7 @@ final class Wave3ClusterTestSupport {
         }
     }
 
-    static ClusterFixture createThreeNodeFixture(Path root) throws Exception {
+    public static ClusterFixture createThreeNodeFixture(Path root) throws Exception {
         Path pkiRoot = root.resolve("pki");
         CertMaterial certA = issueCertificate(pkiRoot, "A", NODE_A);
         CertMaterial certB = issueCertificate(pkiRoot, "B", NODE_B);
@@ -150,7 +150,7 @@ final class Wave3ClusterTestSupport {
         return new ClusterFixture(root, specs, propsMap);
     }
 
-    static ClusterNodeRuntime startRuntime(ClusterProfileProperties props) throws IOException {
+    public static ClusterNodeRuntime startRuntime(ClusterProfileProperties props) throws IOException {
         ClusterNodeRuntime runtime = new ClusterNodeRuntime(props);
         runtime.start();
         return runtime;
@@ -215,7 +215,7 @@ final class Wave3ClusterTestSupport {
         throw new IOException("Unable to allocate free Ratis server/client/admin port triplet");
     }
 
-    private static int allocateSinglePort(Set<Integer> reserved) throws IOException {
+    public static int allocateSinglePort(Set<Integer> reserved) throws IOException {
         for (int attempt = 0; attempt < 100; attempt++) {
             try (ServerSocket socket = new ServerSocket()) {
                 socket.setReuseAddress(true);
@@ -239,7 +239,7 @@ final class Wave3ClusterTestSupport {
         }
     }
 
-    private static CertMaterial issueCertificate(
+    public static CertMaterial issueCertificate(
             Path pkiRoot, String name, NodeIdentity identity) throws Exception {
         Instant notBefore = Instant.parse("2020-01-01T00:00:00Z");
         Instant notAfter = Instant.parse("2099-01-01T00:00:00Z");

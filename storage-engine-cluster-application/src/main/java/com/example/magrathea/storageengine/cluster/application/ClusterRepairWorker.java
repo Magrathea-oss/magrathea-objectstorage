@@ -227,7 +227,19 @@ public final class ClusterRepairWorker {
 
     private Mono<ObjectReferenceGeneration> exactCurrent(RepairSpecification specification) {
         return controlPlane.objectReference(specification.bucket(), specification.objectKey())
-                .filter(reference -> exact(reference, specification))
+                .flatMap(reference -> {
+                    if (!exactBase(reference, specification)) {
+                        return Mono.empty();
+                    }
+                    if (reference.replicas().contains(specification.target())
+                            || "replica-n3-w2-v1".equals(reference.policyEpoch())) {
+                        return Mono.just(reference);
+                    }
+                    return controlPlane.membership()
+                            .filter(m -> m.voterIdentities().contains(specification.target())
+                                    && !m.decommissioningVoters().contains(specification.target()))
+                            .map(ignored -> reference);
+                })
                 .switchIfEmpty(Mono.error(new ReferenceChanged()));
     }
 
@@ -253,16 +265,14 @@ public final class ClusterRepairWorker {
         }).subscribeOn(maintenanceScheduler).then();
     }
 
-    private static boolean exact(ObjectReferenceGeneration reference,
+    private static boolean exactBase(ObjectReferenceGeneration reference,
             RepairSpecification specification) {
         return reference.generation() == specification.referenceGeneration()
                 && reference.artifactId().equals(specification.artifactId())
                 && reference.length() == specification.length()
                 && reference.sha256().equalsIgnoreCase(specification.sha256())
                 && reference.topologyEpoch().equals(specification.topologyEpoch())
-                && reference.policyEpoch().equals(specification.policyEpoch())
-                && (reference.replicas().contains(specification.target())
-                    || "replica-n3-w2-v1".equals(reference.policyEpoch()));
+                && reference.policyEpoch().equals(specification.policyEpoch());
     }
 
     private static boolean terminal(RepairState state) {

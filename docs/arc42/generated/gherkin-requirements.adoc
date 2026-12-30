@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 68
-* Scenarios discovered: 1017
+* Feature files scanned: 69
+* Scenarios discovered: 1020
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -28,7 +28,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |15
-|`@implemented-and-validated` |853
+|`@implemented-and-validated` |856
 |`@implemented-not-e2e-validated` |16
 |`@not-implemented` |11
 |`@partial` |8
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |473
-|`unknown/not-tagged` |276
+|`unknown/not-tagged` |279
 |===
 
 ==== Classification tag counts
@@ -92,8 +92,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |792
-|`@non-functional-requirement` |565
+|`@functional-requirement` |795
+|`@non-functional-requirement` |568
 |`unknown/not-tagged` |116
 |===
 
@@ -8644,7 +8644,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:222`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:223`
 |Rule |Admin API contracts expose truthful control-plane evidence without a frontend
 |Requirement ID(s) |`REQ-ADMIN-045`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -8685,7 +8685,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:236`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:237`
 |Rule |Admin API contracts expose truthful control-plane evidence without a frontend
 |Requirement ID(s) |`REQ-ADMIN-045`
 |Classification |`@functional-requirement`
@@ -8731,7 +8731,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:256`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:257`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-038`
 |Classification |`@functional-requirement`
@@ -8767,7 +8767,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:264`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:265`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-041`
 |Classification |`@functional-requirement`
@@ -8803,7 +8803,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:272`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:273`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-043`
 |Classification |`@functional-requirement`
@@ -8839,7 +8839,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:280`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:281`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-044`
 |Classification |`@functional-requirement`
@@ -8877,7 +8877,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:290`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:291`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-039`
 |Classification |`@functional-requirement`
@@ -8916,7 +8916,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:301`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:302`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-040`
 |Classification |`@functional-requirement`
@@ -8960,7 +8960,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:317`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:318`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-046`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9002,7 +9002,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:331`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:332`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-042`
 |Classification |`@functional-requirement`
@@ -9038,7 +9038,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:341`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:342`
 |Rule |The dashboard reports only observable Admin Control Plane state
 |Requirement ID(s) |`REQ-ADMIN-001`
 |Classification |`@functional-requirement`
@@ -9068,7 +9068,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:351`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:352`
 |Rule |The dashboard reports only observable Admin Control Plane state
 |Requirement ID(s) |`REQ-ADMIN-002`
 |Classification |`@functional-requirement`
@@ -9098,7 +9098,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:363`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:364`
 |Rule |Storage policy administration preserves configuration-as-code semantics
 |Requirement ID(s) |`REQ-ADMIN-003`
 |Classification |`@functional-requirement`
@@ -9128,7 +9128,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:373`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:374`
 |Rule |Storage policy administration preserves configuration-as-code semantics
 |Requirement ID(s) |`REQ-ADMIN-004`
 |Classification |`@functional-requirement`
@@ -9158,7 +9158,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:383`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:384`
 |Rule |Storage policy administration preserves configuration-as-code semantics
 |Requirement ID(s) |`REQ-ADMIN-005`
 |Classification |`@functional-requirement`
@@ -9187,7 +9187,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:394`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:395`
 |Rule |Devices and disk-set topology are read-only operational catalogs
 |Requirement ID(s) |`REQ-ADMIN-006`
 |Classification |`@functional-requirement`
@@ -9216,7 +9216,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:403`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:404`
 |Rule |Devices and disk-set topology are read-only operational catalogs
 |Requirement ID(s) |`REQ-ADMIN-007`
 |Classification |`@functional-requirement`
@@ -9244,7 +9244,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:413`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:414`
 |Rule |Operational views never fabricate unsupported Admin API evidence
 |Requirement ID(s) |`REQ-ADMIN-008`
 |Classification |`@functional-requirement`
@@ -9272,7 +9272,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:421`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:422`
 |Rule |Operational views never fabricate unsupported Admin API evidence
 |Requirement ID(s) |`REQ-ADMIN-009`
 |Classification |`@functional-requirement`
@@ -9300,7 +9300,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:429`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:430`
 |Rule |Operational views never fabricate unsupported Admin API evidence
 |Requirement ID(s) |`REQ-ADMIN-010`
 |Classification |`@functional-requirement`
@@ -9328,7 +9328,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:439`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:440`
 |Rule |S3 diagnostics remain ordinary S3 Data Plane requests
 |Requirement ID(s) |`REQ-ADMIN-011`
 |Classification |`@functional-requirement`
@@ -9358,7 +9358,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:451`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:452`
 |Rule |Navigation remains usable across routes, input methods, and viewports
 |Requirement ID(s) |`REQ-ADMIN-012`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9396,7 +9396,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:466`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:467`
 |Rule |Navigation remains usable across routes, input methods, and viewports
 |Requirement ID(s) |`REQ-ADMIN-013`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9436,7 +9436,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:485`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:486`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-032`
 |Classification |`@functional-requirement`
@@ -9467,7 +9467,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:496`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:497`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9498,7 +9498,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:507`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:508`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9527,7 +9527,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:516`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:517`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-035`
 |Classification |`@non-functional-requirement`
@@ -9566,7 +9566,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:532`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:533`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-049`
 |Classification |`@non-functional-requirement`
@@ -9597,7 +9597,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:543`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:544`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9626,7 +9626,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:552`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:553`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9655,7 +9655,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:563`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:564`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9685,7 +9685,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:573`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:574`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9711,7 +9711,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:581`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:582`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9740,7 +9740,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:592`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:593`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -9768,7 +9768,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:602`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:603`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-048`
 |Classification |`@functional-requirement`
@@ -9795,7 +9795,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:609`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:610`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20895,6 +20895,100 @@ So that Magrathea delivers enterprise multi-tenant security and zero-dependency 
 === Specs — Ability
 
 Maintainer-facing internal mechanisms, architecture constraints, and operational contracts with no separate external S3 API equivalent.
+
+==== s3-reactive-api-adapter/src/test/features/requirements/wave2-lsm-range-and-dynamic-cluster.feature
+
+* Feature title: Ability: Wave 2 Core Scalability — O(1) RAM LSM Metadata Index, Sub-20ms Secondary Search, Stripe-Targeted Range GET, and Dynamic Weighted Cluster Membership
+* Feature tags: `@wave2`, `@scalability`, `@lsm`, `@range-get`, `@cluster-membership`
+* Feature description:
++
+----
+Magrathea Object Storage indexes 1,000,000+ object keys inside a strict -Xmx512m JVM heap
+using a pure-Java 21 NIO LSM-Tree with sub-20ms secondary metadata search, serves partial
+Range GET requests on 256 MiB Post-Quantum PARANOID_MODE objects by reading only the
+intersecting windows/shards from disk, and expands/shrinks live clusters (3 -> 4 -> 3)
+with heterogeneous disk capacity weights without downtime.
+----
+
+===== REQ-WAVE2-001
+
+====== Scenario: Indexing 1,000,000 keys inside a forked -Xmx512m JVM flushes prefix-compressed SSTables, survives restart, and answers secondary metadata searches in under 20 ms
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave2-lsm-range-and-dynamic-cluster.feature:10`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-WAVE2-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@wave2`, `@scalability`, `@lsm`, `@range-get`, `@cluster-membership`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@wave2`, `@scalability`, `@lsm`, `@range-get`, `@cluster-membership`, `@REQ-WAVE2-001`, `@functional-requirement`, `@non-functional-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a forked JVM hard-capped at "-Xmx512m" opening a pure-Java LSM reference and secondary index
+  When the forked JVM indexes 1000000 object keys across tags, Parquet content-types, storage classes, sizes, and timestamps and restarts the index from disk
+  Then the forked "-Xmx512m" JVM completes without OutOfMemoryError with retained heap below 320 MiB and compacted SSTables on disk
+  And secondary searches by exact tag, "application/parquet" content-type, byte-size range, and modified-time range each complete in under 20 ms with exact matching keys
+----
+
+===== REQ-WAVE2-002
+
+====== Scenario: Partial and suffix Range GET on a 256 MiB Post-Quantum PARANOID_MODE object reads proportional disk bytes rather than the entire file
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave2-lsm-range-and-dynamic-cluster.feature:17`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-WAVE2-002`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@wave2`, `@scalability`, `@lsm`, `@range-get`, `@cluster-membership`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@wave2`, `@scalability`, `@lsm`, `@range-get`, `@cluster-membership`, `@REQ-WAVE2-002`, `@functional-requirement`, `@non-functional-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a 268435456-byte multi-window object stored under Post-Quantum "PARANOID_MODE" with physical disk-read byte accounting
+  When an S3 client requests a 65536-byte Parquet footer suffix Range "bytes=-65536" and a 65536-byte cross-window interior Range "bytes=134184960-134250495"
+  Then both HTTP 206 Partial Content responses match the exact plaintext slices bit-for-bit
+  And the physical bytes read from disk for each 64 KiB Range GET are at most 12 MiB out of the 256 MiB logical object
+----
+
+===== REQ-WAVE2-003
+
+====== Scenario: Live cluster expands 3 to 4 voters with heterogeneous 1TB vs 4TB capacity weights and drains back to 3 voters via /admin/cluster/membership without downtime
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave2-lsm-range-and-dynamic-cluster.feature:24`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-WAVE2-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@wave2`, `@scalability`, `@lsm`, `@range-get`, `@cluster-membership`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@wave2`, `@scalability`, `@lsm`, `@range-get`, `@cluster-membership`, `@REQ-WAVE2-003`, `@functional-requirement`, `@non-functional-requirement`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live 3-voter Ratis and mTLS gRPC cluster "A,B,C" with weight 100 and a running 4th mTLS node "D" with weight 400
+  When the administrator joins voter "D" with capacityWeight 400 via POST "/admin/cluster/membership", writes live replicated objects, decommissions "D", drains obligations, and removes "D"
+  Then weighted placement assigns the 400-weight capacity tier at least 2.4x more placements than a 100-weight tier while keeping live objects 100% readable across the 3 -> 4 -> 3 transitions and SNAPSHOT_VERSION_12 restart
+----
 
 ==== s3-reactive-api-adapter/src/test/features/specs/bucket-policy-input-bounds.feature
 

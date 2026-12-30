@@ -1,6 +1,7 @@
 package com.example.magrathea.admin.web;
 
 import com.example.magrathea.admin.application.port.AdminBackendStatusProvider;
+import com.example.magrathea.admin.application.port.AdminClusterMembershipProvider;
 import com.example.magrathea.admin.application.port.AdminMultipartExpiryPolicyProvider;
 import com.example.magrathea.admin.application.port.AdminOperationalReportProvider;
 import com.example.magrathea.admin.application.port.AdminReadinessContributor;
@@ -52,6 +53,7 @@ public class AdminRouter {
     private final ObjectProvider<AdminReadinessContributor> readinessContributors;
     private final ObjectProvider<AdminMultipartExpiryPolicyProvider> expiryPolicyProvider;
     private final ObjectProvider<AdminS3AccessControlProvider> accessControlProvider;
+    private final ObjectProvider<AdminClusterMembershipProvider> clusterMembershipProvider;
 
     public AdminRouter(
             ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
@@ -122,7 +124,6 @@ public class AdminRouter {
             readinessContributors, expiryPolicyProvider, null);
     }
 
-    @Autowired
     public AdminRouter(
             ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
             ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
@@ -134,6 +135,24 @@ public class AdminRouter {
             ObjectProvider<AdminReadinessContributor> readinessContributors,
             ObjectProvider<AdminMultipartExpiryPolicyProvider> expiryPolicyProvider,
             ObjectProvider<AdminS3AccessControlProvider> accessControlProvider) {
+        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity,
+            backendStatusProvider, reportProviders, keyManagementProvider,
+            readinessContributors, expiryPolicyProvider, accessControlProvider, null);
+    }
+
+    @Autowired
+    public AdminRouter(
+            ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
+            ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
+            ObjectProvider<DiskSetCatalog> diskSetCatalog,
+            ObjectProvider<BucketCapacityPort> bucketCapacity,
+            ObjectProvider<AdminBackendStatusProvider> backendStatusProvider,
+            ObjectProvider<AdminOperationalReportProvider> reportProviders,
+            ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider,
+            ObjectProvider<AdminReadinessContributor> readinessContributors,
+            ObjectProvider<AdminMultipartExpiryPolicyProvider> expiryPolicyProvider,
+            ObjectProvider<AdminS3AccessControlProvider> accessControlProvider,
+            ObjectProvider<AdminClusterMembershipProvider> clusterMembershipProvider) {
         this.storagePolicyCatalog = storagePolicyCatalog;
         this.storageDeviceCatalog = storageDeviceCatalog;
         this.diskSetCatalog = diskSetCatalog;
@@ -144,6 +163,7 @@ public class AdminRouter {
         this.readinessContributors = readinessContributors;
         this.expiryPolicyProvider = expiryPolicyProvider;
         this.accessControlProvider = accessControlProvider;
+        this.clusterMembershipProvider = clusterMembershipProvider;
     }
 
     public RouterFunction<ServerResponse> adminRoutes() {
@@ -181,7 +201,9 @@ public class AdminRouter {
             .andRoute(DELETE("/admin/security/users/{username}"), this::revokeUser)
             .andRoute(POST("/admin/security/session"), this::authenticateSession)
             .andRoute(GET("/admin/expiry-policy"), this::expiryPolicyStatus)
-            .andRoute(POST("/admin/expiry-policy"), this::commitExpiryPolicy);
+            .andRoute(POST("/admin/expiry-policy"), this::commitExpiryPolicy)
+            .andRoute(GET("/admin/cluster/membership"), this::clusterMembershipStatus)
+            .andRoute(POST("/admin/cluster/membership"), this::applyClusterMembershipTransition);
     }
 
     /** The production Admin Control Plane route boundary, grouped by path family. */
@@ -216,7 +238,70 @@ public class AdminRouter {
             new AdminRoute("DELETE", "/admin/security/users/{username}", "human user revocation or unavailable"),
             new AdminRoute("POST", "/admin/security/session", "console session authentication or unavailable"),
             new AdminRoute("GET", "/admin/expiry-policy", "consensus expiry policy status or unavailable"),
-            new AdminRoute("POST", "/admin/expiry-policy", "commit consensus expiry policy or unavailable"));
+            new AdminRoute("POST", "/admin/expiry-policy", "commit consensus expiry policy or unavailable"),
+            new AdminRoute("GET, POST", "/admin/cluster/membership", "cluster membership administration or unavailable"));
+    }
+
+    private AdminClusterMembershipProvider clusterMembershipProviderIfConfigured() {
+        return clusterMembershipProvider == null ? null : clusterMembershipProvider.getIfAvailable();
+    }
+
+    private Mono<ServerResponse> clusterMembershipStatus(ServerRequest request) {
+        AdminClusterMembershipProvider provider = clusterMembershipProviderIfConfigured();
+        if (provider == null) {
+            return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                    "error", "report-unavailable",
+                    "surface", "cluster-membership",
+                    "message", "Cluster membership control plane is not configured on this single-node runtime",
+                    "path", request.path()));
+        }
+        return provider.status()
+            .flatMap(status -> ok(Map.of(
+                "topologyEpoch", status.topologyEpoch(),
+                "policyEpoch", status.policyEpoch(),
+                "totalVoters", status.totalVoters(),
+                "activePlacementVoters", status.activePlacementVoters(),
+                "decommissioningDrainObligations", status.decommissioningDrainObligations(),
+                "voters", status.voters(),
+                "_links", Map.of(
+                    "self", link("/admin/cluster/membership"),
+                    "transition", link("/admin/cluster/membership", "POST")))));
+    }
+
+    private Mono<ServerResponse> applyClusterMembershipTransition(ServerRequest request) {
+        AdminClusterMembershipProvider provider = clusterMembershipProviderIfConfigured();
+        if (provider == null) {
+            return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of(
+                    "error", "report-unavailable",
+                    "surface", "cluster-membership",
+                    "message", "Cluster membership control plane is not configured on this single-node runtime",
+                    "path", request.path()));
+        }
+        return request.bodyToMono(AdminClusterMembershipProvider.MembershipTransitionCommand.class)
+            .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body is required")))
+            .flatMap(provider::applyTransition)
+            .flatMap(outcome -> ok(Map.of(
+                "action", outcome.action(),
+                "topologyEpoch", outcome.topologyEpoch(),
+                "totalVoters", outcome.totalVoters(),
+                "activePlacementVoters", outcome.activePlacementVoters(),
+                "rebalancedObjects", outcome.rebalancedObjects(),
+                "remainingDecommissioningObligations", outcome.remainingDecommissioningObligations(),
+                "voters", outcome.voters(),
+                "_links", Map.of("self", link("/admin/cluster/membership")))))
+            .onErrorResume(IllegalArgumentException.class,
+                err -> badRequest("invalid-cluster-membership-request", err.getMessage(), request.path()))
+            .onErrorResume(IllegalStateException.class,
+                err -> ServerResponse.status(HttpStatus.CONFLICT)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(Map.of(
+                        "error", "cluster-membership-conflict",
+                        "message", err.getMessage() == null ? "Membership transition rejected" : err.getMessage(),
+                        "path", request.path())));
     }
 
     private AdminS3AccessControlProvider accessControlProviderIfConfigured() {

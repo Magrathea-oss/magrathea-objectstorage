@@ -35,6 +35,7 @@ import com.example.magrathea.storageengine.cluster.application.ClusterArtifactPr
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
 import com.example.magrathea.storageengine.cluster.application.ClusterDiscoveryCheckpoint;
 import com.example.magrathea.storageengine.cluster.application.ClusterDiscoveryLeaseCoordinator;
+import com.example.magrathea.storageengine.cluster.application.ClusterDynamicRebalanceService;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcCleanupTask;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcCleanupWorker;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcObjectReader;
@@ -74,6 +75,7 @@ import com.example.magrathea.storageengine.cluster.application.ReplicaReadPort;
 import com.example.magrathea.storageengine.cluster.application.ReplicaTransferPort;
 import com.example.magrathea.storageengine.cluster.application.TransferRequest;
 import com.example.magrathea.storageengine.cluster.application.TransferResult;
+import com.example.magrathea.storageengine.cluster.application.WeightedDynamicEcPlacement;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.SingleNodeRatisVoter;
 import com.example.magrathea.storageengine.infrastructure.pipeline.BoundedClusterShardReconstructionAdapter;
@@ -91,7 +93,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     private final ReplicaTlsConfig dataTls;
     private final ReplicaTransferFaultPlan transferFaultPlan;
     private final X509MaintenanceTimeAttestationSigner timeSigner;
-    private final Map<NodeIdentity, GrpcReplicaClient> clients = new HashMap<>();
+    private final Map<NodeIdentity, GrpcReplicaClient> clients = new java.util.concurrent.ConcurrentHashMap<>();
     private final ReplicaTransferPort transfers;
     private final ReplicaReadPort reads;
     private final ClusterWriteCoordinator coordinator;
@@ -109,6 +111,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     private final ClusterEcObjectReader ecObjectReader;
     private final EcRebalanceMetrics ecRebalanceMetrics;
     private final ClusterEcRebalanceCoordinator ecRebalanceCoordinator;
+    private final ClusterDynamicRebalanceService dynamicRebalanceService;
     private final EcCleanupMetrics ecCleanupMetrics;
     private final ClusterEcCleanupWorker ecCleanupWorker;
     private final ClusterEcCleanupTask ecCleanupTask;
@@ -230,11 +233,11 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                     throw new IllegalArgumentException(
                             "transfer target and committed member identity differ");
                 }
-                return client(target.identity()).stage(request, source);
+                return clientForMember(target).stage(request, source);
             }
         };
         this.reads = (source, request, sink) ->
-                client(source.identity()).read(request, sink);
+                clientForMember(source).read(request, sink);
         Duration transferDeadline = positive(
                 properties.getDeadlines().getTransfer(), "transfer deadline");
         this.coordinator = new ClusterWriteCoordinator(
@@ -243,7 +246,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                 Objects.requireNonNull(publicationBarrier, "publicationBarrier"));
         this.ecCoordinator = new ClusterEcWriteCoordinator(
                 localIdentity, controlPlane, artifacts, transfers,
-                new FixedEc42Placement(),
+                new WeightedDynamicEcPlacement(),
                 new EcReferencePublicationService(controlPlane),
                 publicationBarrier,
                 transferDeadline);
@@ -301,7 +304,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
         new ReferencePageQuery(null, antiEntropyPageSize);
         ClusterArtifactProbePort artifactProbes = (
                 target, artifactId, expectedLength, expectedSha256, deadline) ->
-                client(target.identity()).probe(
+                clientForMember(target).probe(
                         artifactId, expectedLength, expectedSha256, deadline);
         this.antiEntropyTask = new ClusterAntiEntropyTask(
                 localIdentity, controlPlane, artifacts, repairCoordinator,
@@ -333,6 +336,8 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
         this.ecRebalanceCoordinator = new ClusterEcRebalanceCoordinator(
                 localIdentity, controlPlane, artifacts, reads, transfers,
                 transferDeadline, ecRebalanceMetrics);
+        this.dynamicRebalanceService = new ClusterDynamicRebalanceService(
+                localIdentity, controlPlane, ecRebalanceCoordinator, Clock.systemUTC());
         this.ecCleanupMetrics = new EcCleanupMetrics();
         this.ecCleanupWorker = new ClusterEcCleanupWorker(localIdentity, processSession,
                 controlPlane, artifacts, EcCleanupExecutionGate.open(), ecCleanupMetrics,
@@ -529,28 +534,75 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
 
     private GrpcReplicaClient client(NodeIdentity identity) {
         GrpcReplicaClient client = clients.get(identity);
-        if (client == null) {
-            throw new IllegalArgumentException(
-                    "no remote replica client for fixed member " + identity);
+        if (client != null) {
+            return client;
         }
-        return client;
+        MembershipSnapshot live = controlPlane.membership().block(Duration.ofSeconds(5));
+        if (live != null && live.voterIdentities().contains(identity)) {
+            return clientForMember(live.member(identity));
+        }
+        throw new IllegalArgumentException(
+                "no remote replica client for fixed member " + identity);
+    }
+
+    public GrpcReplicaClient clientForMember(ClusterMember member) {
+        GrpcReplicaServer srv = this.dataServer;
+        if (srv != null) {
+            srv.admitPeer(member.identity());
+        }
+        return clients.computeIfAbsent(member.identity(), id -> {
+            try {
+                return new GrpcReplicaClient(member.dataAddress(), dataTls, id);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(
+                    "Failed to open dynamic gRPC replica client to " + member.name() + " (" + id + ")", e);
+            }
+        });
+    }
+
+    public void syncDynamicPeers(MembershipSnapshot snapshot) {
+        if (snapshot == null) {
+            return;
+        }
+        Set<NodeIdentity> remotePeers = new java.util.LinkedHashSet<>();
+        for (ClusterMember m : snapshot.voters()) {
+            if (!m.identity().equals(localIdentity)) {
+                remotePeers.add(m.identity());
+                clientForMember(m);
+            }
+        }
+        GrpcReplicaServer srv = this.dataServer;
+        if (srv != null && !remotePeers.isEmpty()) {
+            srv.updateAcceptedPeers(remotePeers);
+        }
+    }
+
+    public ClusterDynamicRebalanceService dynamicRebalanceService() {
+        return dynamicRebalanceService;
     }
 
     private static MembershipSnapshot membership(ClusterProfileProperties properties) {
         List<ClusterProfileProperties.Peer> configured = properties.getPeers();
-        if (configured == null || configured.size() != 3
-                || !configured.stream().map(ClusterProfileProperties.Peer::getName)
-                .collect(java.util.stream.Collectors.toSet()).equals(Set.of("A", "B", "C"))) {
+        if (configured == null || configured.size() < 3) {
+            throw new IllegalArgumentException("cluster peers must declare fixed A/B/C exactly once");
+        }
+        if (configured.size() == 3
+                && configured.stream().map(ClusterProfileProperties.Peer::getName)
+                    .anyMatch(n -> n == null || n.isBlank())) {
             throw new IllegalArgumentException("cluster peers must declare fixed A/B/C exactly once");
         }
         List<ClusterMember> members = configured.stream().map(peer -> {
             InetSocketAddress control = address(peer.getControlAddress(), "control address");
             InetSocketAddress data = address(peer.getDataAddress(), "data address");
+            int weight = peer.getCapacityWeight() > 0
+                ? peer.getCapacityWeight()
+                : ClusterMember.DEFAULT_CAPACITY_WEIGHT;
             return new ClusterMember(
-                    peer.getName(), NodeIdentity.parse(peer.getId()),
+                    requiredText(peer.getName(), "peer name"), NodeIdentity.parse(peer.getId()),
                     control.getHostString(), control.getPort(),
                     data.getHostString(), data.getPort(),
-                    requiredText(peer.getFailureDomain(), "failure domain"));
+                    requiredText(peer.getFailureDomain(), "failure domain"),
+                    weight);
         }).toList();
         return new MembershipSnapshot(
                 members,

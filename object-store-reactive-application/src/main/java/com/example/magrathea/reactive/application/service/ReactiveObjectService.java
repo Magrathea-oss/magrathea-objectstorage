@@ -907,4 +907,25 @@ public class ReactiveObjectService {
             return Mono.error(new NoSuchVersionException(key, versionId));
         });
     }
+
+    /**
+     * Executes an indexed secondary metadata search over {@code query.bucket()} without full
+     * {@code ListObjectsV2} scanning (Wave 2 {@code REQ-NEW-06}).
+     */
+    public Mono<com.example.magrathea.objectstore.reactive.repository.application.S3ObjectMetadataSearchResult>
+            searchObjects(
+                com.example.magrathea.objectstore.reactive.repository.application.S3ObjectMetadataSearchQuery query) {
+        java.util.Objects.requireNonNull(query, "query must not be null");
+        return verifyBucketExists(query.bucket())
+            .then(queryRepository.searchMetadata(query));
+    }
+
+    /**
+     * Prepares a stripe-targeted integrity-verified range read {@code [startInclusive, endInclusive]}
+     * when supported by the storage repository, falling back to full-stream slicing otherwise.
+     */
+    public Mono<S3ObjectQueryRepository.RangeStreamResult> prepareIntegrityVerifiedRangeContent(
+            ObjectKey objectKey, long startInclusive, long endInclusive) {
+        return queryRepository.prepareIntegrityVerifiedRangeContent(objectKey, startInclusive, endInclusive);
+    }
 }

@@ -566,4 +566,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Zero-waste per-request S3 hot-path optimization (`CPU-ms/req < MinIO` across 4/4 `minio/warp` workloads with `Errs: 0`: 64 KiB L1 `GF(2^8)` table + `VarHandle` SIMD XOR + sparse-prefix EC + healthy-`GET` zero-parity fast path, fault-disabled single-pass write verification + 512 KiB pooled off-heap write coalescing, 24h SigV4 signing-key cache + `ThreadLocal` digests, group-commit hash-chained audit, exchange-scoped `Bucket`/presence memoization, and nested fat-JAR YAML catalog loading)
 |✅ Accepted (2026-12-30)
 
+|link:../../adr/0141-lsm-sstable-metadata-index-stripe-range-get-and-dynamic-weighted-cluster.md[0141]
+|Pure-Java 21 NIO LSM/SSTable metadata index (`OrderedDiskReferenceIndex`, `O(1)` heap RAM for `1M+` objects under `-Xmx512m`), `< 20 ms` secondary metadata search (`SecondaryObjectMetadataIndex`, `GET /{bucket}?search`), stripe/window-targeted `Range GET` across EC and Post-Quantum `PARANOID_MODE`, and dynamic capacity-weighted cluster membership (`N >= 3`, `SNAPSHOT_VERSION_12`, `/admin/cluster/membership`)
+|✅ Accepted (2026-12-30)
+
 |===

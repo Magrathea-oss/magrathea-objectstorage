@@ -42,4 +42,10 @@ public class StorageDeviceYaml {
      * Informational only — not persisted in the domain record.
      */
     public String failureDomain = "DISK";
+
+    /**
+     * Relative placement capacity weight for heterogeneous disks (default {@code 100}).
+     * When {@code <= 0}, defaults to {@code 100} (or proportional to totalCapacityBytes).
+     */
+    public int capacityWeight = 100;
 }

@@ -12,7 +12,20 @@ public record DistributedNode(
         String diskSetId,
         String storageRoot,
         DistributedNodeHealth health,
-        Optional<String> healthReason) {
+        Optional<String> healthReason,
+        int capacityWeight) {
+
+    public static final int DEFAULT_CAPACITY_WEIGHT = 100;
+
+    public DistributedNode(
+            String nodeId,
+            String failureDomain,
+            String diskSetId,
+            String storageRoot,
+            DistributedNodeHealth health,
+            Optional<String> healthReason) {
+        this(nodeId, failureDomain, diskSetId, storageRoot, health, healthReason, DEFAULT_CAPACITY_WEIGHT);
+    }
 
     public DistributedNode {
         requireNonBlank(nodeId, "nodeId");
@@ -22,6 +35,20 @@ public record DistributedNode(
         Objects.requireNonNull(health, "health must not be null");
         Objects.requireNonNull(healthReason, "healthReason must not be null");
         healthReason = healthReason.filter(reason -> !reason.isBlank());
+        if (capacityWeight <= 0) {
+            throw new IllegalArgumentException("capacityWeight must be > 0");
+        }
+    }
+
+    public static DistributedNode weighted(
+            String nodeId,
+            String failureDomain,
+            String diskSetId,
+            String storageRoot,
+            DistributedNodeHealth health,
+            int capacityWeight) {
+        return new DistributedNode(
+            nodeId, failureDomain, diskSetId, storageRoot, health, Optional.empty(), capacityWeight);
     }
 
     public static DistributedNode of(

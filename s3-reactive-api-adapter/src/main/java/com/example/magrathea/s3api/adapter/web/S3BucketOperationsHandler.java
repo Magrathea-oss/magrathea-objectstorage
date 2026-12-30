@@ -339,4 +339,88 @@ public class S3BucketOperationsHandler {
                         .then(ServerResponse.noContent().build())))
             .switchIfEmpty(ServerResponse.notFound().build());
     }
+
+    /**
+     * GET /{bucket}?search — Indexed secondary metadata search over object tags, content-type,
+     * storage-class, size range, and modified timestamp without full ListObjectsV2 scanning.
+     */
+    public Mono<ServerResponse> searchObjectsMetadata(ServerRequest request) {
+        String bucket = request.pathVariable("bucket");
+        int maxKeys;
+        try {
+            maxKeys = Integer.parseInt(request.queryParam("max-keys").orElse("100"));
+        } catch (NumberFormatException ex) {
+            return listObjectsV2Error("InvalidArgument", "max-keys must be an integer between 1 and 1000");
+        }
+        if (maxKeys < 1 || maxKeys > 1000) {
+            return listObjectsV2Error("InvalidArgument", "max-keys must be between 1 and 1000");
+        }
+        java.util.OptionalLong minSize;
+        java.util.OptionalLong maxSize;
+        java.util.OptionalLong modifiedAfter;
+        java.util.OptionalLong modifiedBefore;
+        try {
+            minSize = parseOptionalLong(request, "min-size");
+            maxSize = parseOptionalLong(request, "max-size");
+            modifiedAfter = parseOptionalLong(request, "modified-after");
+            modifiedBefore = parseOptionalLong(request, "modified-before");
+        } catch (NumberFormatException ex) {
+            return listObjectsV2Error("InvalidArgument", "Numeric search bounds must be valid integers");
+        }
+        var searchQuery = new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectMetadataSearchQuery(
+            bucket,
+            request.queryParam("prefix"),
+            request.queryParam("tag-key"),
+            request.queryParam("tag-value"),
+            request.queryParam("content-type"),
+            request.queryParam("storage-class"),
+            minSize,
+            maxSize,
+            modifiedAfter,
+            modifiedBefore,
+            maxKeys);
+
+        return bucketService.findByName(bucket)
+            .flatMap(b -> S3WebSupport.validateDataPlaneAccess(request, b)
+                .switchIfEmpty(Mono.defer(() -> objectService.searchObjects(searchQuery)
+                    .flatMap(result -> {
+                        var items = result.objects().stream()
+                            .map(obj -> {
+                                var item = new java.util.LinkedHashMap<String, Object>();
+                                item.put("key", obj.key().key());
+                                item.put("size", obj.size());
+                                item.put("etag", obj.etag());
+                                item.put("storageClass", obj.storageClass() == null ? "STANDARD" : obj.storageClass());
+                                item.put("lastModified", obj.createdAt() == null ? "" : obj.createdAt().toInstant().toString());
+                                item.put("contentType", obj.userMetadata().getOrDefault(
+                                    "x-magrathea-internal-content-type",
+                                    obj.userMetadata().getOrDefault(
+                                        "content-type",
+                                        obj.userMetadata().getOrDefault("Content-Type", "application/octet-stream"))));
+                                item.put("tags", obj.objectTags());
+                                return item;
+                            })
+                            .toList();
+                        var payload = new java.util.LinkedHashMap<String, Object>();
+                        payload.put("bucket", bucket);
+                        payload.put("count", items.size());
+                        payload.put("truncated", result.truncated());
+                        payload.put("drivingIndex", result.drivingIndex());
+                        payload.put("indexEntriesExamined", result.indexEntriesExamined());
+                        payload.put("durationMicros", result.durationMicros());
+                        payload.put("items", items);
+                        return ServerResponse.ok()
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .bodyValue(payload);
+                    }))))
+            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
+                .contentType(MediaType.APPLICATION_XML)
+                .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
+    }
+
+    private static java.util.OptionalLong parseOptionalLong(ServerRequest request, String param) {
+        var opt = request.queryParam(param).map(String::trim).filter(s -> !s.isEmpty());
+        return opt.map(s -> java.util.OptionalLong.of(Long.parseLong(s)))
+            .orElseGet(java.util.OptionalLong::empty);
+    }
 }

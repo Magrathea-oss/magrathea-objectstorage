@@ -167,6 +167,8 @@ public class S3PathRouter {
                 iam("s3:ListBucketVersions", BUCKET, bucketOperations::listObjectVersions))
             .GET(bp, queryParam("list-type", "2"),
                 iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsV2Xml))
+            .GET(bp, queryParam("search", v -> true),
+                iam("s3:ListBucket", BUCKET, bucketOperations::searchObjectsMetadata))
             .GET(bp, queryParam("cors", v -> true),
                 iam("s3:GetBucketCORS", BUCKET, bucketConfig::getBucketCors))
             .GET(bp, queryParam("lifecycle", v -> true), bucketConfig::getBucketLifecycle)

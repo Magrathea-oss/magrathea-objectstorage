@@ -32,6 +32,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private static final int SNAPSHOT_VERSION_9 = 9;
     private static final int SNAPSHOT_VERSION_10 = 10;
     private static final int SNAPSHOT_VERSION_11 = 11;
+    private static final int SNAPSHOT_VERSION_12 = 12;
     private final MembershipSnapshot initialBootstrapMembership;
     private MembershipSnapshot membership;
     private boolean dynamicMembershipCommitted;
@@ -523,9 +524,14 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private String query(ControlPlaneCodec.Command command) {
         if (command instanceof ControlPlaneCodec.QueryMembership) {
             String base = "OK\tM\t" + membership.topologyEpoch() + "\t" + membership.policyEpoch() + "\t"
-                    + membership.voters().stream().map(v -> String.join(",",
-                            v.name(), v.identity().toString(), v.host(), Integer.toString(v.controlPort()),
-                            v.dataHost(), Integer.toString(v.dataPort()), v.failureDomain()))
+                    + membership.voters().stream().map(v -> v.capacityWeight() == ClusterMember.DEFAULT_CAPACITY_WEIGHT
+                            ? String.join(",",
+                                    v.name(), v.identity().toString(), v.host(), Integer.toString(v.controlPort()),
+                                    v.dataHost(), Integer.toString(v.dataPort()), v.failureDomain())
+                            : String.join(",",
+                                    v.name(), v.identity().toString(), v.host(), Integer.toString(v.controlPort()),
+                                    v.dataHost(), Integer.toString(v.dataPort()), v.failureDomain(),
+                                    Integer.toString(v.capacityWeight())))
                     .reduce((a,b) -> a + ";" + b).orElse("");
             if (membership.decommissioningVoters().isEmpty()) {
                 return base;
@@ -1053,6 +1059,11 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         boolean hasV1ExpiryReplay = multipartExpiryResults.values().stream()
                 .anyMatch(replay -> replay.command()
                         instanceof MultipartExpiryCommands.Expire);
+        boolean hasCustomVoterWeights = membership.voters().stream()
+                .anyMatch(v -> v.capacityWeight() != ClusterMember.DEFAULT_CAPACITY_WEIGHT)
+                || membershipChangeReplays.values().stream()
+                        .flatMap(s -> s.voters().stream())
+                        .anyMatch(v -> v.capacityWeight() != ClusterMember.DEFAULT_CAPACITY_WEIGHT);
         boolean hasWave3State = dynamicMembershipCommitted
                 || !versionStacks.isEmpty()
                 || !membershipChangeReplays.isEmpty()
@@ -1060,7 +1071,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 || buckets.values().stream().anyMatch(b -> !b.configJson().isEmpty())
                 || references.values().stream()
                         .anyMatch(r -> !r.metadata().objectConfigJson().isEmpty());
-        int snapshotVersion = hasWave3State ? SNAPSHOT_VERSION_11
+        int snapshotVersion = hasCustomVoterWeights ? SNAPSHOT_VERSION_12
+                : hasWave3State ? SNAPSHOT_VERSION_11
                 : multipartExpiryPolicy != null
                 || hasV2ExpiryReplay ? SNAPSHOT_VERSION_10
                 : !maintenanceCycleLeases.isEmpty()
@@ -1207,6 +1219,14 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     ControlPlaneCodec.writeRepairCompactionResult(out, result);
                 }
             }
+            if (snapshotVersion >= SNAPSHOT_VERSION_12) {
+                ControlPlaneCodec.writeWeightedMembershipSnapshot(out, membership);
+                out.writeInt(membershipChangeReplays.size());
+                for (Map.Entry<String, MembershipSnapshot> entry : membershipChangeReplays.entrySet()) {
+                    out.writeUTF(entry.getKey());
+                    ControlPlaneCodec.writeWeightedMembershipSnapshot(out, entry.getValue());
+                }
+            }
         }
         snapshotCheckpoint.versionedStateWritten(temporary.toPath());
         Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -1227,7 +1247,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     && version != SNAPSHOT_VERSION_8
                     && version != SNAPSHOT_VERSION_9
                     && version != SNAPSHOT_VERSION_10
-                    && version != SNAPSHOT_VERSION_11) {
+                    && version != SNAPSHOT_VERSION_11
+                    && version != SNAPSHOT_VERSION_12) {
                 throw new IOException("unsupported control snapshot version " + version);
             }
             if (!initialBootstrapMembership.topologyEpoch().equals(in.readUTF())
@@ -1504,6 +1525,15 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     RepairHistoryCompactionResult res =
                             ControlPlaneCodec.readRepairCompactionResult(in);
                     repairCompactionReplays.put(res.commandId(), res);
+                }
+            }
+            if (version >= SNAPSHOT_VERSION_12) {
+                membership = ControlPlaneCodec.readWeightedMembershipSnapshot(in);
+                int weightedReplayCount = readCount(in, "weighted membership change replay");
+                membershipChangeReplays.clear();
+                for (int i = 0; i < weightedReplayCount; i++) {
+                    membershipChangeReplays.put(
+                            in.readUTF(), ControlPlaneCodec.readWeightedMembershipSnapshot(in));
                 }
             }
             if (in.read() != -1) throw new IOException("trailing control snapshot data");
@@ -2539,7 +2569,10 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 && reference.sha256().equalsIgnoreCase(specification.sha256())
                 && (reference.replicas().contains(specification.target())
                     || ("replica-n3-w2-v1".equals(reference.policyEpoch())
-                        && membership.voterIdentities().contains(specification.target())));
+                        && membership.voterIdentities().contains(specification.target()))
+                    || (dynamicMembershipCommitted
+                        && membership.voterIdentities().contains(specification.target())
+                        && !membership.decommissioningVoters().contains(specification.target())));
     }
 
     private RepairHistoryEntry history(RepairCommands.Command command, String event, RepairState from, RepairState to,
@@ -3303,6 +3336,23 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                                 "arriving voter conflicts with existing voter");
                     }
                     nextVoters.add(arriving);
+                }
+                case UPDATE_VOTER_WEIGHT -> {
+                    NodeIdentity target = proposal.targetIdentity();
+                    int newWeight = proposal.newCapacityWeight();
+                    boolean found = false;
+                    for (int i = 0; i < nextVoters.size(); i++) {
+                        ClusterMember current = nextVoters.get(i);
+                        if (current.identity().equals(target)) {
+                            nextVoters.set(i, current.withCapacityWeight(newWeight));
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        return error(ControlPlaneException.Code.INVALID_MEMBERSHIP,
+                                "target voter for weight update is not in committed membership");
+                    }
                 }
             }
             MembershipSnapshot updated = new MembershipSnapshot(

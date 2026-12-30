@@ -170,11 +170,12 @@ final class ControlPlaneCodec {
             out.writeUTF(proposal.action().name());
             out.writeBoolean(proposal.member() != null);
             if (proposal.member() != null) {
-                writeClusterMember(out, proposal.member());
+                writeWeightedClusterMember(out, proposal.member());
             }
             writeNullableIdentity(out, proposal.targetIdentity());
             out.writeUTF(proposal.expectedTopologyEpoch());
             out.writeUTF(proposal.nextTopologyEpoch());
+            out.writeInt(proposal.newCapacityWeight() == null ? -1 : proposal.newCapacityWeight());
         });
     }
     static byte[] compactRepairHistory(RepairHistoryCompactionProposal proposal) {
@@ -960,10 +961,14 @@ final class ControlPlaneCodec {
                 String cmdId = in.readUTF();
                 MembershipChangeProposal.Action action =
                         MembershipChangeProposal.Action.valueOf(in.readUTF());
-                ClusterMember member = in.readBoolean() ? readClusterMember(in) : null;
+                ClusterMember member = in.readBoolean() ? readWeightedClusterMember(in) : null;
                 NodeIdentity target = readNullableIdentity(in);
+                String expectedEpoch = in.readUTF();
+                String nextEpoch = in.readUTF();
+                int rawWeight = in.available() >= 4 ? in.readInt() : -1;
+                Integer newWeight = rawWeight > 0 ? rawWeight : null;
                 return new ProposeMembershipChange(new MembershipChangeProposal(
-                        cmdId, action, member, target, in.readUTF(), in.readUTF()));
+                        cmdId, action, member, target, expectedEpoch, nextEpoch, newWeight));
             }
             if (type == 92) {
                 return new CompactRepairHistory(new RepairHistoryCompactionProposal(
@@ -1299,6 +1304,17 @@ final class ControlPlaneCodec {
                 in.readUTF());
     }
 
+    static void writeWeightedClusterMember(DataOutputStream out, ClusterMember member) throws IOException {
+        writeClusterMember(out, member);
+        out.writeInt(member.capacityWeight());
+    }
+
+    static ClusterMember readWeightedClusterMember(DataInputStream in) throws IOException {
+        ClusterMember base = readClusterMember(in);
+        int weight = in.readInt();
+        return base.withCapacityWeight(weight);
+    }
+
     static void writeMembershipSnapshot(
             DataOutputStream out, MembershipSnapshot snapshot) throws IOException {
         out.writeUTF(snapshot.topologyEpoch());
@@ -1306,6 +1322,21 @@ final class ControlPlaneCodec {
         out.writeInt(snapshot.voters().size());
         for (ClusterMember member : snapshot.voters()) {
             writeClusterMember(out, member);
+        }
+        List<NodeIdentity> decom = snapshot.decommissioningVoters().stream().sorted().toList();
+        out.writeInt(decom.size());
+        for (NodeIdentity id : decom) {
+            out.writeUTF(id.toString());
+        }
+    }
+
+    static void writeWeightedMembershipSnapshot(
+            DataOutputStream out, MembershipSnapshot snapshot) throws IOException {
+        out.writeUTF(snapshot.topologyEpoch());
+        out.writeUTF(snapshot.policyEpoch());
+        out.writeInt(snapshot.voters().size());
+        for (ClusterMember member : snapshot.voters()) {
+            writeWeightedClusterMember(out, member);
         }
         List<NodeIdentity> decom = snapshot.decommissioningVoters().stream().sorted().toList();
         out.writeInt(decom.size());
@@ -1330,12 +1361,28 @@ final class ControlPlaneCodec {
         return new MembershipSnapshot(voters, topologyEpoch, policyEpoch, decom);
     }
 
+    static MembershipSnapshot readWeightedMembershipSnapshot(DataInputStream in) throws IOException {
+        String topologyEpoch = in.readUTF();
+        String policyEpoch = in.readUTF();
+        int voterCount = readCount(in, "voter");
+        List<ClusterMember> voters = new ArrayList<>(voterCount);
+        for (int i = 0; i < voterCount; i++) {
+            voters.add(readWeightedClusterMember(in));
+        }
+        int decomCount = readCount(in, "decommissioning voter");
+        java.util.Set<NodeIdentity> decom = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < decomCount; i++) {
+            decom.add(NodeIdentity.parse(in.readUTF()));
+        }
+        return new MembershipSnapshot(voters, topologyEpoch, policyEpoch, decom);
+    }
+
     static String encodeMembershipSnapshot(MembershipSnapshot snapshot) {
-        return encodeBinary(out -> writeMembershipSnapshot(out, snapshot));
+        return encodeBinary(out -> writeWeightedMembershipSnapshot(out, snapshot));
     }
 
     static MembershipSnapshot decodeMembershipSnapshot(String encoded) {
-        return decodeBinary(encoded, ControlPlaneCodec::readMembershipSnapshot);
+        return decodeBinary(encoded, ControlPlaneCodec::readWeightedMembershipSnapshot);
     }
 
     static void writeRepairCompactionResult(

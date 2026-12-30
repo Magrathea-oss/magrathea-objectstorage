@@ -222,30 +222,37 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
             if (bucket.isEmpty() || key.isEmpty()) {
                 return Mono.error(Status.INVALID_ARGUMENT.withDescription("bucket and key are required").asRuntimeException());
             }
-            return objectService.getIntegrityVerifiedObjectWithContent(ObjectKey.of(bucket, key))
+            ObjectKey targetKey = ObjectKey.of(bucket, key);
+            return objectService.getObject(targetKey)
                     .switchIfEmpty(Mono.error(Status.NOT_FOUND.withDescription("Object not found").asRuntimeException()))
-                    .flatMap(owc -> {
-                        long total = owc.object().size();
-                        if (offset >= total) {
-                            owc.content().subscribe(DataBufferUtils::release);
+                    .flatMap(obj -> {
+                        long total = obj.size();
+                        if (offset >= total || effectiveLength == 0) {
                             return Mono.just(ReadRangeResponse.newBuilder()
                                     .setData(ByteString.EMPTY)
                                     .setTotalSizeBytes(total)
-                                    .setEof(true)
-                                    .setEtag(owc.object().etag() == null ? "" : owc.object().etag())
+                                    .setEof(offset >= total)
+                                    .setEtag(obj.etag() == null ? "" : obj.etag())
                                     .build());
                         }
-                        Flux<DataBuffer> ranged = SambaMultipartStagingSupport.sliceRange(
-                                owc.content(), offset, effectiveLength);
-                        return collectBoundedStream(ranged, effectiveLength)
-                                .map(slice -> {
-                                    boolean eof = offset + slice.length >= total;
-                                    return ReadRangeResponse.newBuilder()
-                                            .setData(ByteString.copyFrom(slice))
-                                            .setTotalSizeBytes(total)
-                                            .setEof(eof)
-                                            .setEtag(owc.object().etag() == null ? "" : owc.object().etag())
-                                            .build();
+                        long endInclusive = Math.min(total - 1L, offset + effectiveLength - 1L);
+                        int wantedBytes = Math.toIntExact(endInclusive - offset + 1L);
+                        return objectService.prepareIntegrityVerifiedRangeContent(targetKey, offset, endInclusive)
+                                .flatMap(rangeResult -> {
+                                    Flux<DataBuffer> ranged = rangeResult.preSliced()
+                                            ? rangeResult.stream()
+                                            : SambaMultipartStagingSupport.sliceRange(
+                                                    rangeResult.stream(), offset, wantedBytes);
+                                    return collectBoundedStream(ranged, wantedBytes)
+                                            .map(slice -> {
+                                                boolean eof = offset + slice.length >= total;
+                                                return ReadRangeResponse.newBuilder()
+                                                        .setData(ByteString.copyFrom(slice))
+                                                        .setTotalSizeBytes(total)
+                                                        .setEof(eof)
+                                                        .setEtag(obj.etag() == null ? "" : obj.etag())
+                                                        .build();
+                                            });
                                 });
                     });
         });

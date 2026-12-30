@@ -1,10 +1,14 @@
 package com.example.magrathea.objectstorage.repository.storageengine.adapter;
 
+import com.example.magrathea.objectstorage.repository.storageengine.adapter.lsm.OrderedDiskReferenceIndex;
 import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.S3ObjectKeyOrder;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectMetadataSearchQuery;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectMetadataSearchResult;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ReferenceIndexCompactionPort;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
 import com.example.magrathea.storageengine.domain.valueobject.ManifestId;
 import com.example.magrathea.storageengine.domain.valueobject.VersionId;
@@ -75,10 +79,15 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     private static final Comparator<String> INDEX_KEY_ORDER =
         S3ObjectManifestReferenceStore::compareIndexKeys;
 
+    private static final String LSM_PRIMARY_DIR = ".lsm-primary";
+    private static final String LSM_SECONDARY_DIR = ".lsm-secondary";
+
     private final Path referencesRoot;
-    private final ConcurrentSkipListMap<String, Reference> currentReferences;
+    private final boolean lsmOnlyAuthoritative;
+    private final OrderedDiskReferenceMap currentReferences;
+    private final SecondaryObjectMetadataIndex secondaryMetadataIndex;
     private final ConcurrentHashMap<UUID, Integer> liveManifestReferenceCounts;
-    private final ConcurrentHashMap<String, Long> committedSizesByKey;
+    private final OrderedDiskReferenceMap.BoundedCommittedSizeMap committedSizesByKey;
     private final ConcurrentHashMap<String, Integer>
         committedBucketReferenceCounts;
     private final AtomicReference<String> capacityAuditEpoch =
@@ -91,6 +100,18 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
 
     S3ObjectManifestReferenceStore(Path referencesRoot) {
         this(referencesRoot, ReferencePublication.atomicVisibility());
+    }
+
+    S3ObjectManifestReferenceStore(
+            Path referencesRoot,
+            OrderedDiskReferenceIndex.Config lsmConfig,
+            boolean lsmOnlyAuthoritative) {
+        this(referencesRoot,
+            ReferencePublication.atomicVisibility(),
+            S3ObjectManifestReferenceStore::openAsynchronousReferenceChannel,
+            new BoundedReactiveStripedLease(),
+            lsmConfig,
+            lsmOnlyAuthoritative);
     }
 
     S3ObjectManifestReferenceStore(
@@ -112,6 +133,17 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             ReferencePublication publication,
             ReferenceChannelFactory channelFactory,
             BoundedReactiveStripedLease mutationLeases) {
+        this(referencesRoot, publication, channelFactory, mutationLeases,
+            OrderedDiskReferenceIndex.Config.defaults(), false);
+    }
+
+    S3ObjectManifestReferenceStore(
+            Path referencesRoot,
+            ReferencePublication publication,
+            ReferenceChannelFactory channelFactory,
+            BoundedReactiveStripedLease mutationLeases,
+            OrderedDiskReferenceIndex.Config lsmConfig,
+            boolean lsmOnlyAuthoritative) {
         this.referencesRoot = java.util.Objects.requireNonNull(
             referencesRoot, "referencesRoot must not be null");
         this.publication = java.util.Objects.requireNonNull(
@@ -120,12 +152,19 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             channelFactory, "channelFactory must not be null");
         this.mutationLeases = java.util.Objects.requireNonNull(
             mutationLeases, "mutationLeases must not be null");
-        this.currentReferences = new ConcurrentSkipListMap<>(INDEX_KEY_ORDER);
-        this.liveManifestReferenceCounts = new ConcurrentHashMap<>();
-        this.committedSizesByKey = new ConcurrentHashMap<>();
-        this.committedBucketReferenceCounts = new ConcurrentHashMap<>();
+        this.lsmOnlyAuthoritative = lsmOnlyAuthoritative;
+        OrderedDiskReferenceIndex.Config effectiveConfig = lsmConfig == null
+            ? OrderedDiskReferenceIndex.Config.defaults() : lsmConfig;
         try {
             publication.createDirectories(referencesRoot);
+            this.currentReferences = new OrderedDiskReferenceMap(
+                referencesRoot.resolve(LSM_PRIMARY_DIR), effectiveConfig);
+            this.secondaryMetadataIndex = new SecondaryObjectMetadataIndex(
+                referencesRoot.resolve(LSM_SECONDARY_DIR), effectiveConfig);
+            this.liveManifestReferenceCounts = new ConcurrentHashMap<>();
+            this.committedSizesByKey = new OrderedDiskReferenceMap.BoundedCommittedSizeMap(
+                this.currentReferences);
+            this.committedBucketReferenceCounts = new ConcurrentHashMap<>();
             rebuildLiveManifestIndex();
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to initialize S3 object reference directory", e);
@@ -158,7 +197,9 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             }
 
             Mono<Void> persisted;
-            if (next.isEmpty()) {
+            if (lsmOnlyAuthoritative && next.map(r -> !r.inline()).orElse(true)) {
+                persisted = Mono.empty();
+            } else if (next.isEmpty()) {
                 persisted = deleteReferenceFile(bucket, key);
             } else {
                 Reference nextRef = next.orElseThrow();
@@ -192,10 +233,21 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     }
 
     Flux<Reference> findByBucket(String bucket) {
-        return Flux.defer(() -> Flux.fromIterable(currentReferences
-                .tailMap(indexKey(bucket, ""), true)
-                .values())
-            .takeWhile(reference -> reference.bucket().equals(bucket)));
+        return Flux.using(
+            () -> currentReferences.openCursor(indexKey(bucket, ""), true),
+            cursor -> Flux.generate(sink -> {
+                if (!cursor.hasNext()) {
+                    sink.complete();
+                    return;
+                }
+                Reference reference = ReferenceBinaryCodec.decode(cursor.next().value());
+                if (!reference.bucket().equals(bucket)) {
+                    sink.complete();
+                    return;
+                }
+                sink.next(reference);
+            }),
+            OrderedDiskReferenceIndex.Cursor::close);
     }
 
     /** Returns one bounded page and the number of index entries inspected to produce it. */
@@ -222,39 +274,38 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         }
         boolean prefixIsLowerBound = cursorToPrefix < 0;
         String lowerBound = prefixIsLowerBound ? prefix : afterExclusive;
-        var range = currentReferences.tailMap(
-            indexKey(bucket, lowerBound), prefixIsLowerBound);
-        var iterator = range.values().iterator();
         var page = new java.util.ArrayList<Reference>(Math.min(limit, 256));
         int examined = 0;
-        while (iterator.hasNext() && page.size() < limit) {
-            Reference reference = iterator.next();
-            examined++;
-            if (!reference.bucket().equals(bucket)) {
-                break;
-            }
-            String key = reference.key();
-            if (!key.startsWith(prefix)) {
-                break;
-            }
-            if (S3ObjectKeyOrder.compare(key, afterExclusive) <= 0) {
-                continue;
-            }
-            String excludedPrefix = excluded.stream()
-                .filter(key::startsWith)
-                .findFirst()
-                .orElse(null);
-            if (excludedPrefix != null) {
-                String successor = S3ObjectKeyOrder.prefixSuccessor(excludedPrefix);
-                if (successor != null) {
-                    iterator = currentReferences
-                        .tailMap(indexKey(bucket, successor), true)
-                        .values()
-                        .iterator();
+        try (OrderedDiskReferenceIndex.Cursor cursor = currentReferences.openCursor(
+                indexKey(bucket, lowerBound), prefixIsLowerBound)) {
+            while (cursor.hasNext() && page.size() < limit) {
+                Reference reference = ReferenceBinaryCodec.decode(cursor.next().value());
+                examined++;
+                if (!reference.bucket().equals(bucket)) {
+                    break;
                 }
-                continue;
+                String key = reference.key();
+                if (!key.startsWith(prefix)) {
+                    break;
+                }
+                if (S3ObjectKeyOrder.compare(key, afterExclusive) <= 0) {
+                    continue;
+                }
+                String excludedPrefix = excluded.stream()
+                    .filter(key::startsWith)
+                    .findFirst()
+                    .orElse(null);
+                if (excludedPrefix != null) {
+                    String successor = S3ObjectKeyOrder.prefixSuccessor(excludedPrefix);
+                    if (successor != null) {
+                        cursor.seekTo(
+                            ReferenceBinaryCodec.encodeKeyString(indexKey(bucket, successor)),
+                            true);
+                    }
+                    continue;
+                }
+                page.add(reference);
             }
-            page.add(reference);
         }
         return new BucketListingPage(page, examined);
     }
@@ -264,17 +315,20 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         if (limit <= 0) {
             throw new IllegalArgumentException("lifecycle reference page limit must be positive");
         }
-        var ordered = afterExclusive
-            .<java.util.NavigableMap<String, Reference>>map(coordinate ->
-                currentReferences.tailMap(
-                    indexKey(coordinate.bucket(), coordinate.objectKey()), false))
-            .orElse(currentReferences);
-        var iterator = ordered.values().iterator();
+        String startKey = afterExclusive
+            .map(coordinate -> indexKey(coordinate.bucket(), coordinate.objectKey()))
+            .orElse("");
+        boolean inclusive = afterExclusive.isEmpty();
         var candidates = new java.util.ArrayList<Reference>(limit);
-        while (iterator.hasNext() && candidates.size() < limit) {
-            candidates.add(iterator.next());
+        boolean hasMore;
+        try (OrderedDiskReferenceIndex.Cursor cursor =
+                currentReferences.openCursor(startKey, inclusive)) {
+            while (cursor.hasNext() && candidates.size() < limit) {
+                candidates.add(ReferenceBinaryCodec.decode(cursor.next().value()));
+            }
+            hasMore = cursor.hasNext();
         }
-        return new LifecyclePage(candidates, iterator.hasNext());
+        return new LifecyclePage(candidates, hasMore);
     }
 
     boolean isManifestLive(UUID manifestId) {
@@ -342,18 +396,20 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         String epochBefore = capacityAuditEpoch.get();
         long generationBefore = completedLogicalMutationGeneration.get();
         int activeBefore = activeLogicalMutations.get();
-        var source = afterExclusive
-            .map(after -> currentReferences.tailMap(
-                indexKey(after.bucket(), after.objectKey()), false))
-            .orElse(currentReferences);
+        String startKey = afterExclusive
+            .map(after -> indexKey(after.bucket(), after.objectKey()))
+            .orElse("");
+        boolean inclusive = afterExclusive.isEmpty();
         var records = new java.util.ArrayList<CapacityAuditLength>(
             (int) Math.min(maximumRecords, 256L));
-        var iterator = source.values().iterator();
-        while (iterator.hasNext() && records.size() < maximumRecords) {
-            Reference reference = iterator.next();
-            records.add(new CapacityAuditLength(
-                new CapacityAuditCoordinate(reference.bucket(), reference.key()),
-                reference.size()));
+        try (OrderedDiskReferenceIndex.Cursor cursor =
+                currentReferences.openCursor(startKey, inclusive)) {
+            while (cursor.hasNext() && records.size() < maximumRecords) {
+                Reference reference = ReferenceBinaryCodec.decode(cursor.next().value());
+                records.add(new CapacityAuditLength(
+                    new CapacityAuditCoordinate(reference.bucket(), reference.key()),
+                    reference.size()));
+            }
         }
         int activeAfter = activeLogicalMutations.get();
         long generationAfter = completedLogicalMutationGeneration.get();
@@ -377,9 +433,29 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     }
 
     private void rebuildLiveManifestIndex() throws IOException {
+        if (lsmOnlyAuthoritative && currentReferences.primaryIndex().hasPersistedState()) {
+            liveManifestReferenceCounts.clear();
+            committedSizesByKey.clear();
+            committedBucketReferenceCounts.clear();
+            try (OrderedDiskReferenceIndex.Cursor cursor = currentReferences.openCursor("", true)) {
+                while (cursor.hasNext()) {
+                    Reference ref = ReferenceBinaryCodec.decode(cursor.next().value());
+                    committedBucketReferenceCounts.merge(ref.bucket(), 1, Integer::sum);
+                    if (!ref.inline()) {
+                        liveManifestReferenceCounts.merge(ref.manifestId().value(), 1, Integer::sum);
+                    }
+                }
+            }
+            capacityAuditEpoch.set(UUID.randomUUID().toString());
+            completedLogicalMutationGeneration.set(0);
+            activeLogicalMutations.set(0);
+            return;
+        }
         ReferenceIndexSnapshot snapshot = scanReferenceIndex();
         currentReferences.clear();
         currentReferences.putAll(snapshot.references());
+        secondaryMetadataIndex.clearAll();
+        rebuildSecondaryIndexFromReferences(snapshot.references());
         liveManifestReferenceCounts.clear();
         liveManifestReferenceCounts.putAll(snapshot.liveManifestCounts());
         committedSizesByKey.clear();
@@ -392,6 +468,23 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         activeLogicalMutations.set(0);
     }
 
+    private void rebuildSecondaryIndexFromReferences(Map<String, Reference> references) {
+        if (references.isEmpty()) {
+            return;
+        }
+        List<OrderedDiskReferenceIndex.BatchMutation> batch = new java.util.ArrayList<>(4096);
+        for (Reference ref : references.values()) {
+            SecondaryObjectMetadataIndex.appendMutations(batch, ref, false);
+            if (batch.size() >= 4096) {
+                secondaryMetadataIndex.rawIndex().writeBatch(batch);
+                batch.clear();
+            }
+        }
+        if (!batch.isEmpty()) {
+            secondaryMetadataIndex.rawIndex().writeBatch(batch);
+        }
+    }
+
     private ReferenceIndexSnapshot scanReferenceIndex() {
         if (!Files.isDirectory(referencesRoot)) {
             return ReferenceIndexSnapshot.empty();
@@ -402,6 +495,18 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         Map<String, Integer> bucketCounts = new java.util.HashMap<>();
         try {
             Files.walkFileTree(referencesRoot, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                    Path name = dir.getFileName();
+                    if (name != null) {
+                        String n = name.toString();
+                        if (LSM_PRIMARY_DIR.equals(n) || LSM_SECONDARY_DIR.equals(n)) {
+                            return FileVisitResult.SKIP_SUBTREE;
+                        }
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
                 @Override
                 public FileVisitResult visitFile(Path path, BasicFileAttributes attributes)
                         throws IOException {
@@ -462,6 +567,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                 currentReferences.put(coordinate, committed);
                 committedSizesByKey.put(coordinate, committed.size());
             }
+            secondaryMetadataIndex.update(current, next);
             updateCommittedBucketReferenceCounts(current, next);
 
             UUID currentId = current
@@ -1113,9 +1219,62 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         }
     }
 
+    /**
+     * Batch-commits a list of references directly into the primary and secondary LSM indexes in
+     * {@code O(1)} heap memory (without writing individual {@code .properties} files), enabling
+     * high-density million-key indexing and instant secondary metadata queries.
+     */
+    void putBatchLsmAuthoritative(List<Reference> batch, boolean trackLiveManifestUuids) {
+        if (batch == null || batch.isEmpty()) {
+            return;
+        }
+        List<OrderedDiskReferenceIndex.BatchMutation> primaryBatch =
+            new java.util.ArrayList<>(batch.size());
+        List<OrderedDiskReferenceIndex.BatchMutation> secondaryBatch =
+            new java.util.ArrayList<>(batch.size() * 4);
+        for (Reference ref : batch) {
+            String coordinate = indexKey(ref.bucket(), ref.key());
+            primaryBatch.add(new OrderedDiskReferenceIndex.BatchPut(
+                ReferenceBinaryCodec.encodeKeyString(coordinate),
+                ReferenceBinaryCodec.encode(ref)));
+            SecondaryObjectMetadataIndex.appendMutations(secondaryBatch, ref, false);
+            committedBucketReferenceCounts.merge(ref.bucket(), 1, Integer::sum);
+            if (trackLiveManifestUuids && !ref.inline()) {
+                liveManifestReferenceCounts.merge(ref.manifestId().value(), 1, Integer::sum);
+            }
+        }
+        currentReferences.primaryIndex().writeBatch(primaryBatch);
+        secondaryMetadataIndex.rawIndex().writeBatch(secondaryBatch);
+    }
+
+    S3ObjectMetadataSearchResult searchSecondary(S3ObjectMetadataSearchQuery query) {
+        return secondaryMetadataIndex.search(
+            query,
+            (b, k) -> Optional.ofNullable(currentReferences.get(indexKey(b, k))),
+            currentReferences.primaryIndex());
+    }
+
+    S3ReferenceIndexCompactionPort.CompactionReport compactIndexes() {
+        long started = System.nanoTime();
+        int[] pri = currentReferences.primaryIndex().compactAll();
+        int[] sec = secondaryMetadataIndex.compactAll();
+        long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
+        return new S3ReferenceIndexCompactionPort.CompactionReport(
+            pri[0], pri[1], sec[0], sec[1], elapsedMs);
+    }
+
+    OrderedDiskReferenceIndex.IndexStats primaryLsmStats() {
+        return currentReferences.primaryIndex().stats();
+    }
+
+    OrderedDiskReferenceIndex.IndexStats secondaryLsmStats() {
+        return secondaryMetadataIndex.rawIndex().stats();
+    }
+
     @Override
     public void close() {
-        // The reactive chain owns each channel; there is no application executor lifecycle.
+        currentReferences.close();
+        secondaryMetadataIndex.close();
     }
 
     record BucketListingPage(List<Reference> candidates, int indexEntriesExamined) {

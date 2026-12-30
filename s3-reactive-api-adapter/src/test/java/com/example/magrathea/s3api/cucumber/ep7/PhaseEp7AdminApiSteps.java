@@ -255,7 +255,7 @@ public class PhaseEp7AdminApiSteps {
 
     @When("the Admin API contract runner inventories its HTTP methods and path predicates")
     public void inventoryRoutes() {
-        assertThat(AdminRouter.routeInventory()).hasSize(30);
+        assertThat(AdminRouter.routeInventory()).hasSize(31);
     }
 
     @Then("the Admin API response status is {int} with content type {string}")

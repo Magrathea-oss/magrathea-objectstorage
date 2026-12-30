@@ -35,6 +35,7 @@ public final class GrpcReplicaServer implements AutoCloseable {
     private final ScheduledExecutorService timer;
     private final ThreadPoolExecutor probeExecutor;
     private final ReplicaFrameFaultAdapter frameFaults;
+    private final PeerIdentityInterceptor identityInterceptor;
 
     public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
                              ReplicaTransferMetrics metrics, Duration slowAcceptance) throws IOException {
@@ -116,7 +117,7 @@ public final class GrpcReplicaServer implements AutoCloseable {
         probeExecutor.prestartAllCoreThreads();
         var ssl = GrpcSslContexts.forServer(tls.certificateChain().toFile(), tls.privateKey().toFile())
                 .trustManager(tls.trustCertificate().toFile()).clientAuth(ClientAuth.REQUIRE).build();
-        var identityInterceptor = new PeerIdentityInterceptor(tls.acceptedPeers());
+        this.identityInterceptor = new PeerIdentityInterceptor(tls.acceptedPeers());
         var transferService = ServerInterceptors.intercept(
                 new Service(tls.localIdentity(), artifacts, metrics, ioExecutor, timer,
                         slowAcceptance, limits, Objects.requireNonNull(faultPlan, "faultPlan"),
@@ -138,6 +139,12 @@ public final class GrpcReplicaServer implements AutoCloseable {
     }
     public GrpcReplicaServer start() throws IOException { server.start(); return this; }
     public int port() { return server.getPort(); }
+    public void updateAcceptedPeers(java.util.Set<NodeIdentity> peers) {
+        identityInterceptor.updateExpected(peers);
+    }
+    public void admitPeer(NodeIdentity peer) {
+        identityInterceptor.admitPeer(peer);
+    }
     public int terminalEvidenceFailureCount() {
         return frameFaults.terminalEvidenceFailureCount();
     }

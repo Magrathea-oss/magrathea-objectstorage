@@ -134,6 +134,10 @@ public class S3ObjectOperationsHandler {
         if (websiteRedirect != null && !websiteRedirect.isBlank()) {
             effectiveMetadata.put(S3Header.X_AMZ_WEBSITE_REDIRECT_LOCATION.headerName(), websiteRedirect);
         }
+        var requestContentType = S3RequestExtractor.extractContentType(request);
+        if (requestContentType != null && !requestContentType.isBlank()) {
+            effectiveMetadata.put("x-magrathea-internal-content-type", requestContentType);
+        }
         boolean encryptedAtRest = request.attribute(
                 S3ServerSideEncryptionWebFilter.ENCRYPTED_AT_REST_ATTRIBUTE)
             .filter(Boolean.TRUE::equals)
@@ -868,9 +872,89 @@ public class S3ObjectOperationsHandler {
         }
     }
 
+    private static void cancelUnusedDeferredStream(Flux<DataBuffer> content) {
+        if (content != null) {
+            content.take(0).subscribe(
+                org.springframework.core.io.buffer.DataBufferUtils::release,
+                ignored -> {});
+        }
+    }
+
+    private record ParsedByteRange(long start, long effectiveEnd, boolean validFormat, boolean satisfiable) {}
+
+    private static ParsedByteRange parseHttpByteRange(long total, String rangeHeader) {
+        if (rangeHeader == null || !rangeHeader.startsWith("bytes=")) {
+            return new ParsedByteRange(0, -1, false, false);
+        }
+        String spec = rangeHeader.substring("bytes=".length()).trim();
+        int dash = spec.indexOf('-');
+        if (dash < 0 || spec.indexOf(',', 0) >= 0) {
+            return new ParsedByteRange(0, -1, false, false);
+        }
+        String left = spec.substring(0, dash).trim();
+        String right = spec.substring(dash + 1).trim();
+        try {
+            if (left.isEmpty()) {
+                // Suffix range: bytes=-N (last N bytes, frequently used by Parquet/Iceberg readers)
+                if (right.isEmpty()) {
+                    return new ParsedByteRange(0, -1, false, false);
+                }
+                long suffixLen = Long.parseLong(right);
+                if (suffixLen <= 0 || total <= 0) {
+                    return new ParsedByteRange(0, -1, true, false);
+                }
+                long start = Math.max(0L, total - suffixLen);
+                return new ParsedByteRange(start, total - 1L, true, true);
+            }
+            long start = Long.parseLong(left);
+            long end = right.isEmpty() ? (total - 1L) : Long.parseLong(right);
+            if (start < 0 || (!right.isEmpty() && start > end) || start >= total || total <= 0) {
+                return new ParsedByteRange(0, -1, true, false);
+            }
+            return new ParsedByteRange(start, Math.min(end, total - 1L), true, true);
+        } catch (NumberFormatException ex) {
+            return new ParsedByteRange(0, -1, false, false);
+        }
+    }
+
     private Mono<ServerResponse> serveRange(S3Object obj,
             Flux<DataBuffer> content, String rangeHeader, String versionId) {
-        return serveRangeBytes(obj.size(), content, rangeHeader, versionId, obj.userMetadata());
+        Map<String, String> meta = obj.userMetadata() != null ? obj.userMetadata() : Map.of();
+        boolean httpFilterEncrypted = "1".equals(meta.get(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY))
+            || "1".equals(meta.get(S3CustomerEncryptionSupport.INTERNAL_SSEC_METADATA_KEY));
+        if (httpFilterEncrypted) {
+            return serveRangeBytes(obj.size(), content, rangeHeader, versionId, meta);
+        }
+        ParsedByteRange parsed = parseHttpByteRange(obj.size(), rangeHeader);
+        if (!parsed.validFormat()) {
+            cancelUnusedDeferredStream(content);
+            return S3WebSupport.xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
+                "InvalidRange", "Invalid range format");
+        }
+        if (!parsed.satisfiable()) {
+            cancelUnusedDeferredStream(content);
+            return S3WebSupport.xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
+                "InvalidRange", "Range not satisfiable");
+        }
+        long start = parsed.start();
+        long effectiveEnd = parsed.effectiveEnd();
+        long rangeLength = effectiveEnd - start + 1L;
+        return objectService.prepareIntegrityVerifiedRangeContent(obj.key(), start, effectiveEnd)
+            .flatMap(rangeResult -> {
+                if (rangeResult.preSliced()) {
+                    cancelUnusedDeferredStream(content);
+                    var builder = ServerResponse.status(HttpStatus.PARTIAL_CONTENT)
+                        .header("Content-Range", "bytes " + start + "-" + effectiveEnd + "/" + obj.size())
+                        .header("Content-Length", String.valueOf(rangeLength));
+                    S3ResponseBuilder.applyCustomerEncryptionHeadersIfPresent(builder, meta);
+                    if (versionId != null && !versionId.isBlank()) {
+                        builder.header("x-amz-version-id", versionId);
+                    }
+                    return builder.body(BodyInserters.fromDataBuffers(
+                        S3StreamingBody.bounded(rangeResult.stream())));
+                }
+                return serveRangeBytes(obj.size(), content, rangeHeader, versionId, meta);
+            });
     }
 
     private Mono<ServerResponse> serveVersionRange(ObjectVersionEntry entry,
@@ -880,19 +964,19 @@ public class S3ObjectOperationsHandler {
 
     private Mono<ServerResponse> serveRangeBytes(long total,
             Flux<DataBuffer> content, String rangeHeader, String versionId, Map<String, String> userMetadata) {
-        var matcher = RANGE_PATTERN.matcher(rangeHeader);
-        if (!matcher.matches()) {
+        ParsedByteRange parsed = parseHttpByteRange(total, rangeHeader);
+        if (!parsed.validFormat()) {
+            cancelUnusedDeferredStream(content);
             return S3WebSupport.xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
                 "InvalidRange", "Invalid range format");
         }
-        long start = Long.parseLong(matcher.group(1));
-        long end = Long.parseLong(matcher.group(2));
-
-        if (start > end || start >= total) {
+        if (!parsed.satisfiable()) {
+            cancelUnusedDeferredStream(content);
             return S3WebSupport.xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
                 "InvalidRange", "Range not satisfiable");
         }
-        long effectiveEnd = Math.min(end, total - 1);
+        long start = parsed.start();
+        long effectiveEnd = parsed.effectiveEnd();
         long rangeLength = effectiveEnd - start + 1;
 
         var builder = ServerResponse.status(HttpStatus.PARTIAL_CONTENT)

@@ -19,7 +19,19 @@ public record StorageDevice(
         String storagePath,
         long totalCapacityBytes,
         long availableCapacityBytes,
-        DeviceHealth health) {
+        DeviceHealth health,
+        int capacityWeight) {
+
+    public static final int DEFAULT_CAPACITY_WEIGHT = 100;
+
+    public StorageDevice(
+            StorageDeviceId id,
+            String storagePath,
+            long totalCapacityBytes,
+            long availableCapacityBytes,
+            DeviceHealth health) {
+        this(id, storagePath, totalCapacityBytes, availableCapacityBytes, health, DEFAULT_CAPACITY_WEIGHT);
+    }
 
     public StorageDevice {
         Objects.requireNonNull(id, "id must not be null");
@@ -43,6 +55,15 @@ public record StorageDevice(
                     + ") must not exceed totalCapacityBytes (" + totalCapacityBytes
                     + ") for device " + id);
         }
+        if (capacityWeight <= 0) {
+            throw new IllegalArgumentException(
+                    "capacityWeight must be > 0 for device " + id + ": " + capacityWeight);
+        }
+    }
+
+    public StorageDevice withCapacityWeight(int newWeight) {
+        return new StorageDevice(
+            id, storagePath, totalCapacityBytes, availableCapacityBytes, health, newWeight);
     }
 
     /**
@@ -93,7 +114,8 @@ public record StorageDevice(
                     "Invalid health transition for device " + id
                     + ": " + health + " → " + newHealth + " is not a permitted transition.");
         }
-        return new StorageDevice(id, storagePath, totalCapacityBytes, availableCapacityBytes, newHealth);
+        return new StorageDevice(
+            id, storagePath, totalCapacityBytes, availableCapacityBytes, newHealth, capacityWeight);
     }
 
     /**

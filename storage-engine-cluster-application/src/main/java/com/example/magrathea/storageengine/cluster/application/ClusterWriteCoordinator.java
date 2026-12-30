@@ -183,12 +183,13 @@ public final class ClusterWriteCoordinator {
             MembershipSnapshot snapshot) {
         List<ClusterMember> placementCandidates = snapshot.activePlacementVoters();
         List<DistributedNode> nodes = placementCandidates.stream()
-                .map(member -> DistributedNode.of(
+                .map(member -> DistributedNode.weighted(
                         member.identity().toString(),
                         member.failureDomain(),
                         "fixed-" + member.name(),
                         member.dataHost() + ":" + member.dataPort(),
-                        DistributedNodeHealth.HEALTHY))
+                        DistributedNodeHealth.HEALTHY,
+                        member.capacityWeight()))
                 .toList();
         PlacementDecision placement = placementPlanner.plan(
                 bucket, objectKey, REPLICATION_FACTOR,

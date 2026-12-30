@@ -424,6 +424,303 @@ public class ReactiveStorageOrchestrator {
     }
 
     /**
+     * Prepares a stripe/window-targeted byte-range read {@code [startInclusive, endInclusive]}
+     * across Schema-4 windowed transforms ({@code PARANOID_MODE} Post-Quantum {@code DEDUP +
+     * COMPRESS + ML-KEM/ML-DSA CRYPT + EC}), multi-stripe Reed-Solomon {@code ERASURE_CODING},
+     * and multi-chunk / stitched-multipart objects, reading from disk only the windows, stripes,
+     * or shards that intersect the requested byte range.
+     *
+     * <p>Returns {@link Optional#empty()} when the committed object uses a single monolithic
+     * non-windowed stream transform so the caller can fall back to full-stream prefix slicing.</p>
+     */
+    public Mono<Optional<Flux<DataBuffer>>> prepareTargetedRangeReadBuffers(
+            ManifestId manifestId,
+            String bucketName,
+            String objectKey,
+            long startInclusive,
+            long endInclusive,
+            DataBufferFactory responseBufferFactory) {
+        java.util.Objects.requireNonNull(manifestId, "manifestId must not be null");
+        java.util.Objects.requireNonNull(
+            responseBufferFactory, "responseBufferFactory must not be null");
+        if (startInclusive < 0 || endInclusive < startInclusive) {
+            return Mono.error(new IllegalArgumentException(
+                "Invalid byte range [" + startInclusive + ", " + endInclusive + "]"));
+        }
+        long wantedLength = endInclusive - startInclusive + 1L;
+        StorageContext readContext = StorageContext.read(manifestId, bucketName, objectKey);
+        return objectManifestRepository.findCommittedSnapshot(manifestId)
+            .map(snapshot -> {
+                if (hasPhysicalTransformDecoders() || !snapshot.dedupWindows().isEmpty()) {
+                    ManifestTransformPlanValidator.validateSnapshot(snapshot, null);
+                }
+                ObjectManifest manifest = snapshot.manifest();
+                StorageContext planned = readContext
+                    .withManifest(manifest)
+                    .withChunkDescriptors(manifest.chunks())
+                    .withCompressionDescriptor(snapshot.compressionDescriptor())
+                    .withEncryptionDescriptor(snapshot.encryptionDescriptor())
+                    .withDedupWindows(snapshot.dedupWindows(), List.of());
+
+                // 1. Schema-4 Windowed Transforms (PARANOID_MODE PQC, DEDUP+COMPRESS/CRYPT/EC):
+                //    Decode and verify ONLY the windows intersecting [startInclusive, endInclusive].
+                if (!snapshot.dedupWindows().isEmpty()) {
+                    List<DedupTransformWindowDescriptor> intersecting = new ArrayList<>();
+                    long cursor = 0L;
+                    long firstWindowStart = -1L;
+                    for (DedupTransformWindowDescriptor win : snapshot.dedupWindows()) {
+                        long winLen = win.logicalLength();
+                        if (winLen <= 0L) {
+                            continue;
+                        }
+                        long winStart = cursor;
+                        long winEnd = cursor + winLen - 1L;
+                        cursor += winLen;
+                        if (winEnd >= startInclusive && winStart <= endInclusive) {
+                            if (firstWindowStart < 0L) {
+                                firstWindowStart = winStart;
+                            }
+                            intersecting.add(win);
+                        } else if (winStart > endInclusive) {
+                            break;
+                        }
+                    }
+                    if (intersecting.isEmpty()) {
+                        return Optional.of(Flux.<DataBuffer>empty());
+                    }
+                    long relativeOffset = startInclusive - firstWindowStart;
+                    List<StorageArtifactReferenceDescriptor> allArtifacts = manifest.chunks();
+                    Flux<DataBuffer> windowFlux = Flux.fromIterable(intersecting)
+                        .concatMap(window -> Flux.defer(() -> {
+                            List<StorageArtifactReferenceDescriptor> windowArtifacts =
+                                allArtifacts.subList(
+                                    window.artifactStartOrdinal(),
+                                    window.artifactStartOrdinal() + window.artifactCount());
+                            Flux<DataBuffer> ws = isEcManifest(windowArtifacts)
+                                ? buildEcStripeStream(planned, windowArtifacts, responseBufferFactory)
+                                : buildOrdinaryArtifactStream(
+                                    planned, windowArtifacts, responseBufferFactory);
+                            if (window.encryptionDescriptor().isPresent()) {
+                                if (encryptionDecoderPort == null) {
+                                    return Flux.error(new IllegalStateException(
+                                        "Committed windowed CRYPT descriptor requires an encryption decoder"));
+                                }
+                                ws = encryptionDecoderPort.decode(
+                                    ws, window.encryptionDescriptor().get());
+                            }
+                            if (window.compressionDescriptor().isPresent()) {
+                                if (compressionDecoderPort == null) {
+                                    return Flux.error(new IllegalStateException(
+                                        "Committed windowed COMPRESS descriptor requires a compression decoder"));
+                                }
+                                FramedCompressionDescriptor comp = window.compressionDescriptor().get();
+                                ws = compressionDecoderPort.decode(
+                                    ws, comp.algorithm(), comp.decodedLength(),
+                                    comp.maxExpansionBytes(), comp.frameDecodedLimit());
+                            }
+                            return verifyReassembledWindowStream(window, ws);
+                        }), 1);
+                    return Optional.of(sliceBufferRange(windowFlux, relativeOffset, wantedLength));
+                }
+
+                // 2. Non-windowed outer COMPRESS or CRYPT: fall back to full stream + prefix cancellation
+                if (snapshot.compressionDescriptor().isPresent()
+                        || snapshot.encryptionDescriptor().isPresent()) {
+                    return Optional.<Flux<DataBuffer>>empty();
+                }
+
+                // 3. Multi-Stripe Reed-Solomon ERASURE_CODING (e.g. STANDARD 4+2):
+                //    Read ONLY intersecting stripes, and on healthy stripes read ONLY intersecting
+                //    data shards (falling back to full k-survivor reconstruction if a shard fails).
+                List<StorageArtifactReferenceDescriptor> descriptors = manifest.chunks();
+                if (isEcManifest(descriptors)) {
+                    Map<Long, List<StorageArtifactReferenceDescriptor>> byStripe = new LinkedHashMap<>();
+                    for (StorageArtifactReferenceDescriptor artifact : descriptors) {
+                        EcShardLayout layout = artifact.ecShardLayout().orElseThrow(() ->
+                            new IllegalStateException("EC read requires explicit layout"));
+                        byStripe.computeIfAbsent(layout.stripeIndex(), ignored -> new ArrayList<>())
+                            .add(artifact);
+                    }
+                    List<Long> orderedStripes = byStripe.keySet().stream().sorted().toList();
+                    record StripeSliceSpec(
+                        long stripeIndex,
+                        List<StorageArtifactReferenceDescriptor> artifacts,
+                        long sliceOffsetInStripe,
+                        long sliceLengthInStripe) {}
+                    List<StripeSliceSpec> targets = new ArrayList<>();
+                    long cursor = 0L;
+                    for (Long stripeIdx : orderedStripes) {
+                        List<StorageArtifactReferenceDescriptor> stripeArts = byStripe.get(stripeIdx);
+                        long stripeLen = stripeArts.get(0).ecShardLayout().orElseThrow()
+                            .stripeLogicalLength();
+                        if (stripeLen <= 0L) {
+                            continue;
+                        }
+                        long stripeStart = cursor;
+                        long stripeEnd = cursor + stripeLen - 1L;
+                        cursor += stripeLen;
+                        if (stripeEnd >= startInclusive && stripeStart <= endInclusive) {
+                            long localStart = Math.max(0L, startInclusive - stripeStart);
+                            long localEnd = Math.min(stripeLen - 1L, endInclusive - stripeStart);
+                            targets.add(new StripeSliceSpec(
+                                stripeIdx, stripeArts, localStart, localEnd - localStart + 1L));
+                        } else if (stripeStart > endInclusive) {
+                            break;
+                        }
+                    }
+                    if (targets.isEmpty()) {
+                        return Optional.of(Flux.<DataBuffer>empty());
+                    }
+                    Flux<DataBuffer> ecSliceFlux = Flux.fromIterable(targets)
+                        .concatMap(spec -> readTargetedEcStripeSlice(
+                            planned,
+                            spec.stripeIndex(),
+                            spec.artifacts(),
+                            spec.sliceOffsetInStripe(),
+                            spec.sliceLengthInStripe(),
+                            responseBufferFactory), 1);
+                    return Optional.of(ecSliceFlux);
+                }
+
+                // 4. Multi-Chunk / Stitched-Multipart PLAIN or DEDUP-only:
+                //    Open and stream ONLY the intersecting chunks/parts.
+                List<StorageArtifactReferenceDescriptor> intersectingArtifacts = new ArrayList<>();
+                long cursor = 0L;
+                long firstArtStart = -1L;
+                for (StorageArtifactReferenceDescriptor art : descriptors) {
+                    if (art.artifactKind() == StorageArtifactKind.EC_PARITY_SHARD) {
+                        continue;
+                    }
+                    long artLen = art.originalSize();
+                    if (artLen <= 0L) {
+                        continue;
+                    }
+                    long artStart = cursor;
+                    long artEnd = cursor + artLen - 1L;
+                    cursor += artLen;
+                    if (artEnd >= startInclusive && artStart <= endInclusive) {
+                        if (firstArtStart < 0L) {
+                            firstArtStart = artStart;
+                        }
+                        intersectingArtifacts.add(art);
+                    } else if (artStart > endInclusive) {
+                        break;
+                    }
+                }
+                if (intersectingArtifacts.isEmpty()) {
+                    return Optional.of(Flux.<DataBuffer>empty());
+                }
+                long relativeOffset = startInclusive - firstArtStart;
+                Flux<DataBuffer> artStream = buildOrdinaryArtifactStream(
+                    planned, intersectingArtifacts, responseBufferFactory);
+                return Optional.of(sliceBufferRange(artStream, relativeOffset, wantedLength));
+            });
+    }
+
+    private Mono<DataBuffer> readTargetedEcStripeSlice(
+            StorageContext context,
+            long stripeIndex,
+            List<StorageArtifactReferenceDescriptor> stripeArtifacts,
+            long sliceOffsetInStripe,
+            long sliceLengthInStripe,
+            DataBufferFactory responseBufferFactory) {
+        int shardSize = Math.toIntExact(EcShardLayout.SHARD_SIZE_BYTES);
+        long sliceEndInStripe = sliceOffsetInStripe + sliceLengthInStripe - 1L;
+        int firstShardIdx = Math.toIntExact(sliceOffsetInStripe / shardSize);
+        int lastShardIdx = Math.toIntExact(sliceEndInStripe / shardSize);
+
+        Map<Integer, StorageArtifactReferenceDescriptor> dataShardByIdx = new LinkedHashMap<>();
+        for (StorageArtifactReferenceDescriptor art : stripeArtifacts) {
+            EcShardLayout layout = art.ecShardLayout().orElseThrow();
+            if (!layout.parity()) {
+                dataShardByIdx.put(layout.shardIndex(), art);
+            }
+        }
+        List<StorageArtifactReferenceDescriptor> neededShards = new ArrayList<>();
+        boolean allPresent = true;
+        for (int s = firstShardIdx; s <= lastShardIdx; s++) {
+            StorageArtifactReferenceDescriptor desc = dataShardByIdx.get(s);
+            if (desc == null || desc.storedSize() != EcShardLayout.SHARD_SIZE_BYTES) {
+                allPresent = false;
+                break;
+            }
+            neededShards.add(desc);
+        }
+        if (!allPresent) {
+            return reconstructStripe(context, stripeIndex, stripeArtifacts)
+                .map(verified -> responseBufferFactory.wrap(Arrays.copyOfRange(
+                    verified.logicalBytes(),
+                    Math.toIntExact(sliceOffsetInStripe),
+                    Math.toIntExact(sliceOffsetInStripe + sliceLengthInStripe))));
+        }
+
+        return Flux.fromIterable(neededShards)
+            .concatMap(art -> chunkStorePort.read(art)
+                .map(bytes -> Map.entry(art.ecShardLayout().orElseThrow().shardIndex(), bytes)), 1)
+            .collectList()
+            .map(readShards -> {
+                byte[] out = new byte[Math.toIntExact(sliceLengthInStripe)];
+                int written = 0;
+                for (Map.Entry<Integer, byte[]> entry : readShards) {
+                    int sIdx = entry.getKey();
+                    byte[] shardBytes = entry.getValue();
+                    long shardLogicalStart = (long) sIdx * shardSize;
+                    int copyFrom = Math.toIntExact(Math.max(0L, sliceOffsetInStripe - shardLogicalStart));
+                    int copyToExclusive = Math.toIntExact(
+                        Math.min((long) shardSize, sliceEndInStripe - shardLogicalStart + 1L));
+                    int copyLen = copyToExclusive - copyFrom;
+                    if (copyLen > 0) {
+                        System.arraycopy(shardBytes, copyFrom, out, written, copyLen);
+                        written += copyLen;
+                    }
+                }
+                return responseBufferFactory.wrap(out);
+            })
+            .onErrorResume(degradedReadFailure ->
+                // Healthy single-shard shortcut hit missing/corrupt shard: fall back to full
+                // k-survivor Reed-Solomon reconstruction so degraded durability still holds!
+                reconstructStripe(context, stripeIndex, stripeArtifacts)
+                    .map(verified -> responseBufferFactory.wrap(Arrays.copyOfRange(
+                        verified.logicalBytes(),
+                        Math.toIntExact(sliceOffsetInStripe),
+                        Math.toIntExact(sliceOffsetInStripe + sliceLengthInStripe)))));
+    }
+
+    private static Flux<DataBuffer> sliceBufferRange(
+            Flux<DataBuffer> source, long skipBytes, long takeBytes) {
+        if (takeBytes <= 0L) {
+            return source.take(0).doOnNext(DataBufferUtils::release);
+        }
+        return Flux.defer(() -> {
+            java.util.concurrent.atomic.AtomicLong position =
+                new java.util.concurrent.atomic.AtomicLong(0L);
+            long endExclusive = skipBytes + takeBytes;
+            return source
+                .<DataBuffer>handle((buf, sink) -> {
+                    int readable = buf.readableByteCount();
+                    long chunkStart = position.getAndAdd(readable);
+                    long chunkEndExclusive = chunkStart + readable;
+                    if (chunkEndExclusive <= skipBytes || chunkStart >= endExclusive) {
+                        DataBufferUtils.release(buf);
+                        return;
+                    }
+                    int from = Math.toIntExact(Math.max(0L, skipBytes - chunkStart));
+                    int to = Math.toIntExact(Math.min((long) readable, endExclusive - chunkStart));
+                    int sliceLen = to - from;
+                    if (sliceLen == readable) {
+                        sink.next(buf);
+                    } else {
+                        DataBuffer slice = buf.retainedSlice(buf.readPosition() + from, sliceLen);
+                        DataBufferUtils.release(buf);
+                        sink.next(slice);
+                    }
+                })
+                .takeUntil(ignored -> position.get() >= endExclusive)
+                .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+        });
+    }
+
+    /**
      * Verifies a committed manifest and every referenced chunk before an HTTP adapter
      * commits a response. This bounded preflight supports the REQ-FS-003 and REQ-FS-004
      * XML error contract without recording a second staged read operation.

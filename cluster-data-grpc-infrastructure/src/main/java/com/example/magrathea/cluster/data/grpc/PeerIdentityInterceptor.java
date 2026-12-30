@@ -10,8 +10,19 @@ import java.util.Set;
 final class PeerIdentityInterceptor implements ServerInterceptor {
     static final Context.Key<NodeIdentity> PEER_IDENTITY = Context.key("verified-cluster-peer");
     private static final String PREFIX = "urn:magrathea:node:";
-    private final Set<NodeIdentity> expected;
-    PeerIdentityInterceptor(Set<NodeIdentity> expected) { this.expected = expected; }
+    private volatile Set<NodeIdentity> expected;
+    PeerIdentityInterceptor(Set<NodeIdentity> expected) { this.expected = Set.copyOf(expected); }
+
+    void updateExpected(Set<NodeIdentity> nextPeers) {
+        this.expected = Set.copyOf(nextPeers);
+    }
+
+    void admitPeer(NodeIdentity peer) {
+        java.util.LinkedHashSet<NodeIdentity> next = new java.util.LinkedHashSet<>(this.expected);
+        if (next.add(peer)) {
+            this.expected = Set.copyOf(next);
+        }
+    }
 
     @Override public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(
             ServerCall<ReqT, RespT> call, Metadata headers, ServerCallHandler<ReqT, RespT> next) {

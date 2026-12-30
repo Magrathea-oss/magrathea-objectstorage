@@ -42,6 +42,7 @@ public class ClusterProfileProperties {
         private String controlAddress;
         private String dataAddress;
         private String failureDomain;
+        private int capacityWeight = 100;
 
         public String getName() { return name; }
         public void setName(String name) { this.name = name; }
@@ -53,6 +54,8 @@ public class ClusterProfileProperties {
         public void setDataAddress(String dataAddress) { this.dataAddress = dataAddress; }
         public String getFailureDomain() { return failureDomain; }
         public void setFailureDomain(String failureDomain) { this.failureDomain = failureDomain; }
+        public int getCapacityWeight() { return capacityWeight; }
+        public void setCapacityWeight(int capacityWeight) { this.capacityWeight = capacityWeight; }
     }
 
     public static class Roots {

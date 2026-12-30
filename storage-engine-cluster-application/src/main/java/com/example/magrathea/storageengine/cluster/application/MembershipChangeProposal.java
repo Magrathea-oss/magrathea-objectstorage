@@ -15,13 +15,25 @@ public record MembershipChangeProposal(
         ClusterMember member,
         NodeIdentity targetIdentity,
         String expectedTopologyEpoch,
-        String nextTopologyEpoch) {
+        String nextTopologyEpoch,
+        Integer newCapacityWeight) {
 
     public enum Action {
         JOIN_VOTER,
         DECOMMISSION_VOTER,
         REMOVE_VOTER,
-        REPLACE_VOTER
+        REPLACE_VOTER,
+        UPDATE_VOTER_WEIGHT
+    }
+
+    public MembershipChangeProposal(
+            String commandId,
+            Action action,
+            ClusterMember member,
+            NodeIdentity targetIdentity,
+            String expectedTopologyEpoch,
+            String nextTopologyEpoch) {
+        this(commandId, action, member, targetIdentity, expectedTopologyEpoch, nextTopologyEpoch, null);
     }
 
     public MembershipChangeProposal {
@@ -33,7 +45,7 @@ public record MembershipChangeProposal(
             throw new IllegalArgumentException("expectedTopologyEpoch is required");
         }
         if (nextTopologyEpoch == null || nextTopologyEpoch.isBlank()) {
-            throw new IllegalArgumentException("nextTopologyEpoch is required");
+            throw new IllegalArgumentException("nextTopologyEpoch must advance beyond expectedTopologyEpoch");
         }
         if (expectedTopologyEpoch.equals(nextTopologyEpoch)) {
             throw new IllegalArgumentException("nextTopologyEpoch must advance beyond expectedTopologyEpoch");
@@ -46,7 +58,24 @@ public record MembershipChangeProposal(
                 Objects.requireNonNull(targetIdentity, "REPLACE_VOTER requires departing targetIdentity");
                 Objects.requireNonNull(member, "REPLACE_VOTER requires arriving ClusterMember");
             }
+            case UPDATE_VOTER_WEIGHT -> {
+                Objects.requireNonNull(targetIdentity, "UPDATE_VOTER_WEIGHT requires targetIdentity");
+                if (newCapacityWeight == null || newCapacityWeight <= 0) {
+                    throw new IllegalArgumentException("UPDATE_VOTER_WEIGHT requires positive newCapacityWeight");
+                }
+            }
         }
+    }
+
+    public static MembershipChangeProposal updateVoterWeight(
+            String commandId,
+            NodeIdentity targetVoter,
+            int newCapacityWeight,
+            String expectedTopologyEpoch,
+            String nextTopologyEpoch) {
+        return new MembershipChangeProposal(
+                commandId, Action.UPDATE_VOTER_WEIGHT, null, targetVoter,
+                expectedTopologyEpoch, nextTopologyEpoch, newCapacityWeight);
     }
 
     public static MembershipChangeProposal joinVoter(

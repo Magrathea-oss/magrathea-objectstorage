@@ -424,6 +424,10 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
             if (f.length == 4) {
                 return new ClusterMember(f[0], NodeIdentity.parse(f[1]), f[2], Integer.parseInt(f[3]));
             }
+            if (f.length == 8) {
+                return new ClusterMember(f[0], NodeIdentity.parse(f[1]), f[2], Integer.parseInt(f[3]),
+                        f[4], Integer.parseInt(f[5]), f[6], Integer.parseInt(f[7]));
+            }
             if (f.length != 7) {
                 throw new ControlPlaneException(ControlPlaneException.Code.INTERNAL_FAILURE,
                         "invalid committed member declaration");

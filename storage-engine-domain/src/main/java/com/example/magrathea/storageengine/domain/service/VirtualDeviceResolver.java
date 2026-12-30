@@ -51,6 +51,57 @@ public class VirtualDeviceResolver {
     }
 
     /**
+     * Selects a write-eligible {@link StorageDevice} using deterministic Weighted Rendezvous
+     * Hashing (HRW) weighted by {@code capacityWeight * max(1, availableCapacityBytes / 1 MiB)}
+     * so heterogeneous disks (e.g. {@code 1 TB} + {@code 4 TB}) receive writes proportional to
+     * their effective capacity weight without starving or overfilling smaller disks.
+     */
+    public StorageDevice selectWeightedDevice(
+            StoragePolicy policy, List<StorageDevice> available, String placementKey) {
+        Objects.requireNonNull(policy, "policy must not be null");
+        Objects.requireNonNull(available, "available must not be null");
+        Objects.requireNonNull(placementKey, "placementKey must not be null");
+
+        StorageDevice winner = null;
+        double bestScore = Double.POSITIVE_INFINITY;
+        for (StorageDevice device : available) {
+            if (!device.isWriteEligible() || device.availableCapacityBytes() <= 0L) {
+                continue;
+            }
+            double availUnits = Math.max(1.0d, device.availableCapacityBytes() / (1024.0d * 1024.0d));
+            double weight = Math.max(1.0d, device.capacityWeight() * (device.totalCapacityBytes() > 0
+                ? (double) device.availableCapacityBytes() / Math.max(1.0d, (double) device.totalCapacityBytes()) * availUnits
+                : (double) device.capacityWeight()));
+            double score = hrwExponentialScore(placementKey, device.id().value(), weight);
+            if (winner == null || score < bestScore) {
+                winner = device;
+                bestScore = score;
+            }
+        }
+        if (winner == null) {
+            return selectDevice(policy, available);
+        }
+        return winner;
+    }
+
+    private static double hrwExponentialScore(String key, String nodeId, double weight) {
+        long h = 0x9E3779B97F4A7C15L;
+        for (int i = 0; i < key.length(); i++) {
+            h = (h ^ key.charAt(i)) * 0xBF58476D1CE4E5B9L;
+        }
+        h ^= 0xFF51AFD7ED558CCDL;
+        for (int i = 0; i < nodeId.length(); i++) {
+            h = (h ^ nodeId.charAt(i)) * 0x94D049BB133111EBL;
+        }
+        h ^= (h >>> 33);
+        h *= 0xFF51AFD7ED558CCDL;
+        h ^= (h >>> 33);
+        // Map unsigned 53 bits into (0, 1) strictly avoiding 0
+        double u = ((h >>> 11) + 1.0d) / ((1L << 53) + 2.0d);
+        return -Math.log(u) / weight;
+    }
+
+    /**
      * Resolves a VirtualDevice from an EffectiveStoragePolicy and BucketRef.
      *
      * @param effectivePolicy the resolved effective storage policy

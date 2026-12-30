@@ -93,4 +93,91 @@ public interface S3ObjectQueryRepository {
 
     /** Find torrent content for an object by bucket name and key. */
     Flux<DataBuffer> findTorrent(String bucketName, ObjectKey key);
+
+    /**
+     * Prepares a stripe-targeted integrity-verified content stream for an inclusive HTTP byte range
+     * {@code [startInclusive, endInclusive]}, returning already-sliced bytes when the underlying
+     * storage adapter supports window/stripe projection, or {@link RangeStreamResult#fullStream(Flux)}
+     * when the caller should slice the full object stream.
+     */
+    record RangeStreamResult(Flux<DataBuffer> stream, boolean preSliced) {
+        public static RangeStreamResult preSliced(Flux<DataBuffer> sliced) {
+            return new RangeStreamResult(sliced, true);
+        }
+
+        public static RangeStreamResult fullStream(Flux<DataBuffer> full) {
+            return new RangeStreamResult(full, false);
+        }
+    }
+
+    default Mono<RangeStreamResult> prepareIntegrityVerifiedRangeContent(
+            ObjectKey key, long startInclusive, long endInclusive) {
+        return prepareIntegrityVerifiedContent(key).map(RangeStreamResult::fullStream);
+    }
+
+    /**
+     * Executes a secondary metadata search over {@code query.bucket()}. Storage adapters backed by
+     * {@code SecondaryObjectMetadataIndex} override this fallback with sub-20ms indexed seeks.
+     */
+    default Mono<S3ObjectMetadataSearchResult> searchMetadata(S3ObjectMetadataSearchQuery query) {
+        java.util.Objects.requireNonNull(query, "query must not be null");
+        long startedNanos = System.nanoTime();
+        java.util.concurrent.atomic.AtomicInteger examined = new java.util.concurrent.atomic.AtomicInteger();
+        return findByBucket(query.bucket())
+            .filter(obj -> {
+                examined.incrementAndGet();
+                if (obj.key().key().startsWith(".magrathea-internal/")) {
+                    return false;
+                }
+                if (query.keyPrefix().isPresent() && !obj.key().key().startsWith(query.keyPrefix().get())) {
+                    return false;
+                }
+                if (query.storageClass().isPresent()
+                        && !query.storageClass().get().equalsIgnoreCase(
+                            obj.storageClass() == null ? "STANDARD" : obj.storageClass())) {
+                    return false;
+                }
+                if (query.minSizeBytes().isPresent() && obj.size() < query.minSizeBytes().getAsLong()) {
+                    return false;
+                }
+                if (query.maxSizeBytes().isPresent() && obj.size() > query.maxSizeBytes().getAsLong()) {
+                    return false;
+                }
+                if (query.modifiedAfterEpochMillis().isPresent()
+                        && obj.createdAt().toInstant().toEpochMilli() < query.modifiedAfterEpochMillis().getAsLong()) {
+                    return false;
+                }
+                if (query.modifiedBeforeEpochMillis().isPresent()
+                        && obj.createdAt().toInstant().toEpochMilli() > query.modifiedBeforeEpochMillis().getAsLong()) {
+                    return false;
+                }
+                if (query.contentTypePrefix().isPresent()) {
+                    String ct = obj.userMetadata().getOrDefault(
+                        "content-type",
+                        obj.userMetadata().getOrDefault("Content-Type", "application/octet-stream"));
+                    if (!ct.toLowerCase(java.util.Locale.ROOT).startsWith(query.contentTypePrefix().get())) {
+                        return false;
+                    }
+                }
+                if (query.tagKey().isPresent()) {
+                    String actualVal = obj.objectTags().get(query.tagKey().get());
+                    if (actualVal == null) {
+                        return false;
+                    }
+                    if (query.tagValue().isPresent() && !query.tagValue().get().equals(actualVal)) {
+                        return false;
+                    }
+                }
+                return true;
+            })
+            .take(query.limit() + 1L)
+            .collectList()
+            .map(matches -> {
+                boolean truncated = matches.size() > query.limit();
+                java.util.List<S3Object> page = truncated ? matches.subList(0, query.limit()) : matches;
+                long micros = (System.nanoTime() - startedNanos) / 1_000L;
+                return new S3ObjectMetadataSearchResult(
+                    page, examined.get(), micros, truncated, "SCAN_FALLBACK");
+            });
+    }
 }
