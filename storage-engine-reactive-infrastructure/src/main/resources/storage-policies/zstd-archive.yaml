@@ -1,0 +1,27 @@
+policyId: zstd-archive
+version: "1.0"
+storageClassId: ZSTD_ARCHIVE
+durabilityProfile: ASYNC_VERIFIED
+
+# Standalone YAML pipeline definition for cold/log archival workloads:
+# Bounded 64 KiB Zstandard compression (level 3) followed by 4+2 Reed-Solomon erasure coding.
+
+dedup:
+  enabled: false
+
+compression:
+  enabled: true
+  algorithm: ZSTD
+  level: 3
+
+encryption:
+  enabled: false
+  mode: NONE
+
+replication:
+  factor: 1
+
+erasureCoding:
+  enabled: true
+  dataBlocks: 4
+  parityBlocks: 2

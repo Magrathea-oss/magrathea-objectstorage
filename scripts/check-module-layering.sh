@@ -255,8 +255,8 @@ check_source_contains() {
 # Legacy in-memory repositories are isolated behind a test-only profile so they cannot
 # compete with durable repository beans or silently create a non-durable deployment.
 check_source_contains \
-  bootstrap-application/src/main/resources/application.properties \
-  'spring.profiles.default=storage-engine'
+  bootstrap-application/src/main/resources/application.yml \
+  'default: storage-engine'
 for in_memory_repo in \
   bootstrap-application/src/test/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveS3ObjectRepository.java \
   bootstrap-application/src/test/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveBucketRepository.java \

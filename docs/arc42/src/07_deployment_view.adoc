@@ -12,7 +12,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Element |Description
 
 |Runtime JAR
-|`bootstrap-application-0.1.0-SNAPSHOT.jar` running on the configured HTTP port
+|`bootstrap-application-0.2.0-SNAPSHOT.jar` running on the configured HTTP port
 
 |Object Storage Admin Browser Application
 |Independently built static distribution executed in the operator's browser. It composes the Product Shell, Object Storage Product Extension, application-owned browser adapters, and documentation viewer.

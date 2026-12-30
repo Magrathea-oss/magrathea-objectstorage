@@ -423,13 +423,16 @@ public class S3ObjectMetadataHandler {
     public Mono<ServerResponse> getObjectLegalHold(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
-        return objectService.getObjectLegalHold(bucketName, ObjectKey.of(bucketName, key))
-            .flatMap(hold -> ServerResponse.ok()
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(LegalHoldQuery.from(hold.status())))
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")));
+        var objectKey = ObjectKey.of(bucketName, key);
+        return findBucketOptional(bucketName)
+            .flatMap(bucketOpt -> S3WebSupport.validateDataPlaneAccess(request, bucketOpt.orElse(null))
+                .switchIfEmpty(Mono.defer(() -> objectService.getObjectLegalHold(bucketName, objectKey)
+                    .flatMap(hold -> ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(LegalHoldQuery.from(hold.status())))
+                    .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found"))))));
     }
 
     /** PUT /{bucket}/{key}?legal-hold — PutObjectLegalHold */
@@ -438,16 +441,27 @@ public class S3ObjectMetadataHandler {
         var key = S3RequestExtractor.extractObjectKeyValue(request);
         var objectKey = ObjectKey.of(bucketName, key);
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
-        return objectService.getObject(objectKey)
-            .flatMap(obj -> xmlRequest.bodyToMono(LegalHoldCommand.class)
-                .flatMap(cmd -> objectService.putObjectLegalHold(bucketName, objectKey,
-                    cmd.isActive()
-                        ? com.example.magrathea.objectstore.domain.valueobject.LegalHold.apply()
-                        : com.example.magrathea.objectstore.domain.valueobject.LegalHold.remove(java.time.Instant.now())))
-                .then(ServerResponse.ok().build()))
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")))
+        return findBucketOptional(bucketName)
+            .flatMap(bucketOpt -> S3WebSupport.validateDataPlaneAccess(request, bucketOpt.orElse(null))
+                .switchIfEmpty(Mono.defer(() -> objectService.getObject(objectKey)
+                    .flatMap(obj -> xmlRequest.bodyToMono(LegalHoldCommand.class)
+                        .switchIfEmpty(Mono.error(new IllegalArgumentException("LegalHold XML body is required")))
+                        .flatMap(cmd -> {
+                            if (!cmd.isValid()) {
+                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                    "The XML you provided was not well-formed or did not validate against our published schema: Status must be ON or OFF");
+                            }
+                            return objectService.putObjectLegalHold(bucketName, objectKey,
+                                    cmd.isActive()
+                                        ? com.example.magrathea.objectstore.domain.valueobject.LegalHold.apply()
+                                        : com.example.magrathea.objectstore.domain.valueobject.LegalHold.remove(java.time.Instant.now()))
+                                .then(ServerResponse.ok().build());
+                        }))
+                    .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found"))))))
+            .onErrorResume(IllegalArgumentException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML", e.getMessage()))
             .onErrorResume(BucketNotFoundException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }

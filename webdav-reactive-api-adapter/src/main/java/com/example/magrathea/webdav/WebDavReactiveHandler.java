@@ -71,7 +71,7 @@ import works.magrathea.security.ports.AuthorizationDecisionPort;
  *   <li>{@code COPY} &rarr; S3 {@code CopyObject}</li>
  *   <li>{@code MOVE} &rarr; S3 zero-copy {@code moveObject} (single object &amp; bounded cursor-paginated prefix)</li>
  *   <li>{@code DELETE} &rarr; S3 {@code DeleteBucket} / {@code DeleteObject} (single &amp; bounded prefix)</li>
- *   <li>{@code LOCK} / {@code UNLOCK} &rarr; S3 {@code PutObjectLegalHold} + {@code PutObjectRetention} + S3 metadata lease</li>
+ *   <li>{@code LOCK} / {@code UNLOCK} &rarr; cooperative S3 metadata lease ({@code x-amz-meta-magrathea-lock-*}) while honoring regulatory S3 WORM {@code LegalHold} &amp; {@code Retention} read-only</li>
  * </ul>
  */
 public final class WebDavReactiveHandler {
@@ -970,9 +970,6 @@ public final class WebDavReactiveHandler {
                             updated.put(LOCK_OWNER_META, owner);
                             updated.put(LOCK_EXPIRES_META, Long.toString(expiresAt.getEpochSecond()));
                             return replaceObjectUserMetadata(existing, updated)
-                                    .then(objectService.putObjectLegalHold(key.bucket(), key, LegalHold.apply()))
-                                    .then(objectService.putObjectRetention(
-                                            key.bucket(), key, ObjectLockConfiguration.RetentionPeriod.of(ttl, now)))
                                     .thenReturn(new LockAcquireOutcome(
                                             LockAcquireStatus.ACQUIRED,
                                             new S3LockLease(token, owner, now, expiresAt, false)));
@@ -995,9 +992,6 @@ public final class WebDavReactiveHandler {
                                     meta,
                                     Flux.empty(),
                                     new ConditionalWritePrecondition(null, "*"))
-                            .then(objectService.putObjectLegalHold(key.bucket(), key, LegalHold.apply()))
-                            .then(objectService.putObjectRetention(
-                                    key.bucket(), key, ObjectLockConfiguration.RetentionPeriod.of(ttl, now)))
                             .thenReturn(new LockAcquireOutcome(
                                     LockAcquireStatus.ACQUIRED,
                                     new S3LockLease(token, owner, now, expiresAt, true)))
@@ -1025,7 +1019,6 @@ public final class WebDavReactiveHandler {
                     cleaned.remove(LOCK_OWNER_META);
                     cleaned.remove(LOCK_EXPIRES_META);
                     return replaceObjectUserMetadata(existing, cleaned)
-                            .then(objectService.putObjectLegalHold(key.bucket(), key, LegalHold.remove(now)))
                             .thenReturn(LockReleaseStatus.RELEASED);
                 })
                 .defaultIfEmpty(LockReleaseStatus.NOT_LOCKED);
@@ -1034,16 +1027,29 @@ public final class WebDavReactiveHandler {
     private Mono<Boolean> checkS3ObjectLockAllowance(ObjectKey key, String presentedTokenHeader) {
         Instant now = Instant.now();
         return objectService.findByBucketAndKey(key)
-                .flatMap(existing -> {
-                    String activeToken = activeLockToken(existing.userMetadata(), now);
-                    if (activeToken != null) {
-                        return Mono.just(presentedTokenHeader != null && presentedTokenHeader.contains(activeToken));
-                    }
-                    return objectService.getObjectLegalHold(key.bucket(), key)
-                            .map(lh -> !lh.status())
-                            .defaultIfEmpty(true);
-                })
+                .flatMap(existing -> isProtectedByRegulatoryWorm(key, now)
+                        .flatMap(wormProtected -> {
+                            if (wormProtected) {
+                                return Mono.just(false);
+                            }
+                            String activeToken = activeLockToken(existing.userMetadata(), now);
+                            if (activeToken != null) {
+                                return Mono.just(presentedTokenHeader != null
+                                        && presentedTokenHeader.contains(activeToken));
+                            }
+                            return Mono.just(true);
+                        }))
                 .defaultIfEmpty(true);
+    }
+
+    private Mono<Boolean> isProtectedByRegulatoryWorm(ObjectKey key, Instant now) {
+        return objectService.getObjectLegalHold(key.bucket(), key)
+                .filter(LegalHold::status)
+                .map(ignored -> true)
+                .switchIfEmpty(Mono.defer(() -> objectService.getObjectLockConfiguration(key.bucket(), key)
+                        .map(cfg -> cfg.retention().appliedAt().plus(cfg.retention().duration()).isAfter(now))
+                        .defaultIfEmpty(false)))
+                .onErrorResume(Throwable.class, ignored -> Mono.just(false));
     }
 
     private Mono<Map<String, String>> mergeActiveLockLeaseMetadata(
@@ -1073,9 +1079,7 @@ public final class WebDavReactiveHandler {
         if (activeLockToken(existing.userMetadata(), now) != null) {
             return Mono.just(true);
         }
-        return objectService.getObjectLegalHold(key.bucket(), key)
-                .map(LegalHold::status)
-                .defaultIfEmpty(false);
+        return isProtectedByRegulatoryWorm(key, now);
     }
 
     private static String activeLockToken(Map<String, String> userMetadata, Instant now) {

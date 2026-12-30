@@ -149,6 +149,119 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
         return Flux.fromIterable(policyById.get().values());
     }
 
+    /**
+     * Finds all registered policies in this catalog (including other Storage Classes) that share
+     * the exact same canonical {@link StoragePolicy#parameterHash()} as {@code storageClassId} and
+     * are therefore parameter-interchangeable.
+     */
+    public Flux<StoragePolicy> findInterchangeableWith(StorageClassId storageClassId) {
+        StoragePolicy target = policyByStorageClassId.get().get(storageClassId.value());
+        if (target == null) {
+            return Flux.empty();
+        }
+        String hash = target.parameterHash();
+        return Flux.fromIterable(policyById.get().values())
+                .filter(candidate -> candidate.parameterHash().equals(hash));
+    }
+
+    /**
+     * Persists a single {@link StoragePolicy} into its own dedicated {@code <policyId>.yaml} file
+     * under {@code policyDirectory}, recording both {@code storageClassId} and the canonical
+     * {@code parameterHash} via atomic temp-file replacement.
+     */
+    public static Path savePolicyToSeparateYamlFile(
+            Path policyDirectory,
+            String policyId,
+            String version,
+            StoragePolicy policy) throws IOException {
+        java.util.Objects.requireNonNull(policyDirectory, "policyDirectory must not be null");
+        if (policyId == null || policyId.isBlank() || policyId.contains("/") || policyId.contains("\\") || policyId.contains("..")) {
+            throw new IllegalArgumentException("Invalid policyId for standalone YAML filename: " + policyId);
+        }
+        java.util.Objects.requireNonNull(policy, "policy must not be null");
+        Files.createDirectories(policyDirectory);
+
+        StoragePolicyYaml dto = toYamlDto(policyId.trim(), version == null || version.isBlank() ? "1.0" : version.trim(), policy);
+        Path target = policyDirectory.resolve(policyId.trim() + ".yaml");
+        Path temp = Files.createTempFile(policyDirectory, "." + policyId.trim() + "-", ".yaml.tmp");
+        try {
+            YAML_MAPPER.writeValue(temp.toFile(), dto);
+            Files.move(temp, target,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException fallback) {
+            Files.move(temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+        return target;
+    }
+
+    private static StoragePolicyYaml toYamlDto(String policyId, String version, StoragePolicy policy) {
+        StoragePolicyYaml dto = new StoragePolicyYaml();
+        dto.policyId = policyId;
+        dto.version = version;
+        dto.storageClassId = policy.id().value();
+        dto.parameterHash = policy.parameterHash();
+        dto.durabilityProfile = policy.durabilityProfile().name();
+
+        StoragePolicyYaml.DedupYaml dedupYaml = new StoragePolicyYaml.DedupYaml();
+        if (policy.dedup().isPresent()) {
+            var d = policy.dedup().get();
+            dedupYaml.enabled = true;
+            dedupYaml.scope = d.scope() == DedupScope.GLOBAL_LEVEL ? "GLOBAL" : "BUCKET";
+            dedupYaml.algorithm = d.algorithm().name();
+            dedupYaml.chunkSizeBytes = d.chunkSize();
+            dedupYaml.alignment = d.alignment().name();
+        } else {
+            dedupYaml.enabled = false;
+        }
+        dto.dedup = dedupYaml;
+
+        StoragePolicyYaml.CompressionYaml compYaml = new StoragePolicyYaml.CompressionYaml();
+        if (policy.compression().isPresent()) {
+            var c = policy.compression().get();
+            compYaml.enabled = true;
+            compYaml.algorithm = c.algorithm().name();
+            compYaml.level = c.level();
+        } else {
+            compYaml.enabled = false;
+            compYaml.algorithm = "ZSTD";
+            compYaml.level = 0;
+        }
+        dto.compression = compYaml;
+
+        StoragePolicyYaml.EncryptionYaml encYaml = new StoragePolicyYaml.EncryptionYaml();
+        if (policy.encryption().isPresent()) {
+            var e = policy.encryption().get();
+            encYaml.enabled = true;
+            encYaml.mode = e.algorithm().name();
+            encYaml.keyReference = e.defaultKeyReference().map(KeyReference::keyId).orElse(null);
+        } else {
+            encYaml.enabled = false;
+            encYaml.mode = "NONE";
+        }
+        dto.encryption = encYaml;
+
+        StoragePolicyYaml.ReplicationYaml replYaml = new StoragePolicyYaml.ReplicationYaml();
+        replYaml.factor = policy.replication().factor();
+        dto.replication = replYaml;
+
+        StoragePolicyYaml.ErasureCodingYaml ecYaml = new StoragePolicyYaml.ErasureCodingYaml();
+        if (policy.erasureCoding().isPresent()) {
+            var ec = policy.erasureCoding().get();
+            ecYaml.enabled = true;
+            ecYaml.dataBlocks = ec.dataBlocks();
+            ecYaml.parityBlocks = ec.parityBlocks();
+        } else {
+            ecYaml.enabled = false;
+            ecYaml.dataBlocks = 1;
+            ecYaml.parityBlocks = 0;
+        }
+        dto.erasureCoding = ecYaml;
+        return dto;
+    }
+
     // -------------------------------------------------------------------------
     // Loading helpers
     // -------------------------------------------------------------------------
@@ -302,6 +415,14 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
         }
 
         StoragePolicy policy = toDomain(dto, source);
+        if (dto.parameterHash != null && !dto.parameterHash.isBlank()) {
+            String expectedHash = policy.parameterHash();
+            if (!expectedHash.equalsIgnoreCase(dto.parameterHash.trim())) {
+                throw new IllegalStateException(
+                        "Policy YAML parameterHash mismatch in " + source
+                        + ": declared '" + dto.parameterHash.trim() + "' != computed '" + expectedHash + "'");
+            }
+        }
         byId.put(dto.policyId, policy);
         byClassId.put(dto.storageClassId, policy);
         identityByClassId.put(dto.storageClassId, PolicyIdentity.of(dto.policyId, dto.version));

@@ -98,7 +98,7 @@ public class PhaseEp5DeliverySteps {
     @Then("Maven release version, Git tag, OCI version label, and image version tag all equal {string}")
     public void releaseIdentityIsCoherent(String expectedVersion) throws IOException {
         assertThat(releaseVersion).isEqualTo(expectedVersion);
-        assertThat(read("pom.xml")).contains("<version>0.1.0-SNAPSHOT</version>");
+        assertThat(read("pom.xml")).containsPattern("<version>0\\.[0-9]+\\.[0-9]+-SNAPSHOT</version>");
         assertThat(releaseWorkflow).contains(
             "DECLARED_VERSION=\"$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)\"",
             "\"$DECLARED_VERSION\" != \"$VERSION-SNAPSHOT\"",

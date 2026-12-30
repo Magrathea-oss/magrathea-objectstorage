@@ -39,8 +39,9 @@ runbooks indexed in [arc42 Appendices](docs/arc42/src/13_appendices.adoc)).
 
 ## Documentation
 
-- **[User Manual](docs/usermanual/en/index.adoc)** — Scenario-driven Admin Control Plane and User Workspace guide with live UI screenshots ([IT](docs/usermanual/it/index.adoc) · [ES](docs/usermanual/es/index.adoc) · [DE](docs/usermanual/de/index.adoc) · [CN](docs/usermanual/cn/index.adoc); screenshots in `docs/usermanual/images/`).
-- **[Architecture (arc42)](docs/arc42/arc42-template.adoc)** — modular AsciiDoc architecture documentation, C4 views, ADRs, quality requirements, risks, glossary, and appendices (requirements, suite traceability, roadmap, API coverage, runbooks, audits, and test reports).
+- **[User Manual](docs/usermanual/en/index.adoc)** — Scenario-driven Admin Control Plane, Modular Saving Pipeline (`storageClassId` + `parameterHash` YAML policies), S3 Tables / Apache Iceberg Lakehouse, ACLs & Post-Quantum Cryptography, and User Workspace guide with live UI screenshots ([IT](docs/usermanual/it/index.adoc) · [ES](docs/usermanual/es/index.adoc) · [DE](docs/usermanual/de/index.adoc) · [CN](docs/usermanual/cn/index.adoc); screenshots in `docs/usermanual/images/`).
+- **[API, S3 Tables, ACL & Cryptographic Reference](docs/api-reference.adoc)** — Complete AWS-style reference for every S3 REST operation, S3 Tables (`/tables`) & Iceberg REST Catalog v1 (`/iceberg/v1`), Canned/XML ACLs, regulatory WORM `LegalHold`, Magrathea Drive (`/sync/v1`), WebDAV, SMB/Time Machine, STS, and classical + NIST Post-Quantum cryptographic choices.
+- **[Architecture (arc42)](docs/arc42/arc42-template.adoc)** — modular AsciiDoc architecture documentation, C4 views, ADRs ([ADR 0146](docs/adr/0146-pipeline-parameter-hash-interchangeability-all-yaml-config-and-worm-legal-hold-separation.md)), quality requirements, risks, glossary, and appendices (requirements, suite traceability, roadmap, API coverage, runbooks, audits, and test reports).
 
 ## License
 

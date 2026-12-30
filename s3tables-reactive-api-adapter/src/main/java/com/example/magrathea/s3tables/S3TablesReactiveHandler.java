@@ -53,6 +53,10 @@ public final class S3TablesReactiveHandler {
     private final ReactiveIcebergCatalogService catalogService;
     private final S3TablesAuthenticationSupport authSupport;
     private final S3TablesProperties properties;
+    private final java.util.concurrent.ConcurrentHashMap<String, String> resourcePolicies =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, TableMaintenancePolicy> perTableMaintenance =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
     public S3TablesReactiveHandler(
             ReactiveTableBucketService tableBucketService,
@@ -359,6 +363,39 @@ public final class S3TablesReactiveHandler {
             }
         }
 
+        // /tables/{tableBucketARN}/policy (PutTableBucketPolicy, GetTableBucketPolicy, DeleteTableBucketPolicy)
+        if (segs.size() == 2 && "policy".equals(segs.get(1))) {
+            String bucketId = segs.get(0);
+            return tableBucketService.getTableBucket(bucketId)
+                .flatMap(b -> {
+                    String policyKey = "bucket:" + b.name();
+                    if (method == HttpMethod.PUT) {
+                        return readJson(request).flatMap(body -> {
+                            String resourcePolicy = body.has("resourcePolicy")
+                                ? (body.get("resourcePolicy").isTextual()
+                                    ? body.get("resourcePolicy").asText()
+                                    : body.get("resourcePolicy").toString())
+                                : body.toString();
+                            resourcePolicies.put(policyKey, resourcePolicy);
+                            return jsonOk(Map.of("tableBucketARN", b.arn(), "resourcePolicy", resourcePolicy));
+                        });
+                    }
+                    if (method == HttpMethod.GET) {
+                        String existing = resourcePolicies.get(policyKey);
+                        if (existing == null) {
+                            return icebergError(HttpStatus.NOT_FOUND, "NotFoundException",
+                                "No resource policy configured for table bucket: " + b.name());
+                        }
+                        return jsonOk(Map.of("tableBucketARN", b.arn(), "resourcePolicy", existing));
+                    }
+                    if (method == HttpMethod.DELETE) {
+                        resourcePolicies.remove(policyKey);
+                        return withCors(ServerResponse.noContent()).build();
+                    }
+                    return icebergError(HttpStatus.METHOD_NOT_ALLOWED, "NotAllowedException", "Unsupported method");
+                });
+        }
+
         // /tables/{tableBucketARN}/maintenance[/type]
         if ((segs.size() == 2 || segs.size() == 3) && "maintenance".equals(segs.get(1))) {
             String bucketId = segs.get(0);
@@ -527,6 +564,102 @@ public final class S3TablesReactiveHandler {
                     out.put("dataFilesScanned", res.dataFilesScanned());
                     out.put("rangeBytesRead", res.rangeBytesRead());
                     return jsonOk(out);
+                });
+        }
+
+        // /tables/{tableBucketARN}/namespaces/{namespace}/tables/{name}/rename (RenameTable)
+        if (segs.size() == 6 && "namespaces".equals(segs.get(1)) && "tables".equals(segs.get(3))
+                && "rename".equals(segs.get(5)) && (method == HttpMethod.PUT || method == HttpMethod.POST)) {
+            String bucketId = segs.get(0);
+            List<String> srcNs = TableNamespace.parseRestNamespaceToken(segs.get(2));
+            String srcName = segs.get(4);
+            return readJson(request)
+                .flatMap(body -> {
+                    List<String> dstNs = body.has("newNamespaceName")
+                        ? (body.get("newNamespaceName").isArray()
+                            ? IcebergRestPayloadMapper.parseStringList(body.get("newNamespaceName"))
+                            : TableNamespace.parseRestNamespaceToken(body.path("newNamespaceName").asText()))
+                        : srcNs;
+                    String dstName = body.path("newName").asText(srcName);
+                    return catalogService.renameTable(bucketId, srcNs, srcName, dstNs, dstName)
+                        .then(catalogService.loadTable(bucketId, dstNs, dstName))
+                        .flatMap(renamed -> jsonOk(toS3TablesTableMap(renamed, request)));
+                });
+        }
+
+        // /tables/{tableBucketARN}/namespaces/{namespace}/tables/{name}/policy (PutTablePolicy, GetTablePolicy, DeleteTablePolicy)
+        if (segs.size() == 6 && "namespaces".equals(segs.get(1)) && "tables".equals(segs.get(3))
+                && "policy".equals(segs.get(5))) {
+            String bucketId = segs.get(0);
+            List<String> nsLevels = TableNamespace.parseRestNamespaceToken(segs.get(2));
+            String tableName = segs.get(4);
+            return catalogService.loadTable(bucketId, nsLevels, tableName)
+                .flatMap(t -> {
+                    String policyKey = "table:" + t.tableArn();
+                    if (method == HttpMethod.PUT) {
+                        return readJson(request).flatMap(body -> {
+                            String resourcePolicy = body.has("resourcePolicy")
+                                ? (body.get("resourcePolicy").isTextual()
+                                    ? body.get("resourcePolicy").asText()
+                                    : body.get("resourcePolicy").toString())
+                                : body.toString();
+                            resourcePolicies.put(policyKey, resourcePolicy);
+                            return jsonOk(Map.of("tableARN", t.tableArn(), "resourcePolicy", resourcePolicy));
+                        });
+                    }
+                    if (method == HttpMethod.GET) {
+                        String existing = resourcePolicies.get(policyKey);
+                        if (existing == null) {
+                            return icebergError(HttpStatus.NOT_FOUND, "NotFoundException",
+                                "No resource policy configured for table: " + t.name());
+                        }
+                        return jsonOk(Map.of("tableARN", t.tableArn(), "resourcePolicy", existing));
+                    }
+                    if (method == HttpMethod.DELETE) {
+                        resourcePolicies.remove(policyKey);
+                        return withCors(ServerResponse.noContent()).build();
+                    }
+                    return icebergError(HttpStatus.METHOD_NOT_ALLOWED, "NotAllowedException", "Unsupported method");
+                });
+        }
+
+        // /tables/{tableBucketARN}/namespaces/{namespace}/tables/{name}/maintenance[/type] & maintenance-job-status
+        if ((segs.size() == 6 || segs.size() == 7) && "namespaces".equals(segs.get(1)) && "tables".equals(segs.get(3))
+                && ("maintenance".equals(segs.get(5)) || "maintenance-job-status".equals(segs.get(5)))) {
+            String bucketId = segs.get(0);
+            List<String> nsLevels = TableNamespace.parseRestNamespaceToken(segs.get(2));
+            String tableName = segs.get(4);
+            return catalogService.loadTable(bucketId, nsLevels, tableName)
+                .flatMap(t -> {
+                    if ("maintenance-job-status".equals(segs.get(5)) && method == HttpMethod.GET) {
+                        return jsonOk(Map.of(
+                            "tableARN", t.tableArn(),
+                            "status", Map.of(
+                                "icebergCompaction", Map.of("status", "Successful"),
+                                "icebergSnapshotManagement", Map.of("status", "Successful"),
+                                "icebergUnreferencedFileRemoval", Map.of("status", "Successful"))));
+                    }
+                    TableMaintenancePolicy current = perTableMaintenance.getOrDefault(
+                        t.tableArn(), TableMaintenancePolicy.defaults());
+                    if (method == HttpMethod.GET) {
+                        return jsonOk(Map.of(
+                            "tableARN", t.tableArn(),
+                            "configuration", toMaintenanceMap(current)));
+                    }
+                    if (method == HttpMethod.PUT) {
+                        return readJson(request).flatMap(body -> {
+                            boolean snapEn = body.path("snapshotExpirationEnabled").asBoolean(current.snapshotExpirationEnabled());
+                            int maxAgeH = body.path("maxSnapshotAgeHours").asInt(current.maxSnapshotAgeHours());
+                            int minKeep = body.path("minSnapshotsToKeep").asInt(current.minSnapshotsToKeep());
+                            boolean orphanEn = body.path("orphanFileCleanupEnabled").asBoolean(current.orphanFileCleanupEnabled());
+                            int orphanAgeH = body.path("orphanMinAgeHours").asInt(current.orphanMinAgeHours());
+                            TableMaintenancePolicy next = new TableMaintenancePolicy(
+                                snapEn, maxAgeH, minKeep, orphanEn, orphanAgeH);
+                            perTableMaintenance.put(t.tableArn(), next);
+                            return jsonOk(Map.of("tableARN", t.tableArn(), "configuration", toMaintenanceMap(next)));
+                        });
+                    }
+                    return icebergError(HttpStatus.METHOD_NOT_ALLOWED, "NotAllowedException", "Unsupported method");
                 });
         }
 

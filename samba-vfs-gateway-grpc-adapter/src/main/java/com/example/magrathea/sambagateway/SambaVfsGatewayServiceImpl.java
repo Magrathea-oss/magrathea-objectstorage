@@ -1093,9 +1093,6 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
                             updated.put(LOCK_OWNER_META, owner);
                             updated.put(LOCK_EXPIRES_META, Long.toString(expiresAt.getEpochSecond()));
                             return replaceObjectUserMetadata(existing, updated)
-                                    .then(objectService.putObjectLegalHold(key.bucket(), key, LegalHold.apply()))
-                                    .then(objectService.putObjectRetention(
-                                            key.bucket(), key, ObjectLockConfiguration.RetentionPeriod.of(ttl, now)))
                                     .thenReturn(new LockAcquireOutcome(LockAcquireStatus.ACQUIRED, token, expiresAt));
                         }))
                 .switchIfEmpty(Mono.defer(() -> {
@@ -1113,9 +1110,6 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
                                     meta,
                                     Flux.empty(),
                                     new ConditionalWritePrecondition(null, "*"))
-                            .then(objectService.putObjectLegalHold(key.bucket(), key, LegalHold.apply()))
-                            .then(objectService.putObjectRetention(
-                                    key.bucket(), key, ObjectLockConfiguration.RetentionPeriod.of(ttl, now)))
                             .thenReturn(new LockAcquireOutcome(LockAcquireStatus.ACQUIRED, token, expiresAt))
                             .onErrorResume(ObjectWritePreconditionFailedException.class,
                                     e -> Mono.just(new LockAcquireOutcome(LockAcquireStatus.CONFLICT, null, null)));
@@ -1141,7 +1135,6 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
                     cleaned.remove(LOCK_OWNER_META);
                     cleaned.remove(LOCK_EXPIRES_META);
                     return replaceObjectUserMetadata(existing, cleaned)
-                            .then(objectService.putObjectLegalHold(key.bucket(), key, LegalHold.remove(now)))
                             .thenReturn(LockReleaseStatus.RELEASED);
                 })
                 .defaultIfEmpty(LockReleaseStatus.NOT_LOCKED);
@@ -1150,16 +1143,29 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
     private Mono<Boolean> checkS3ObjectLockAllowance(ObjectKey key, String presentedToken) {
         Instant now = Instant.now();
         return objectService.findByBucketAndKey(key)
-                .flatMap(existing -> {
-                    String activeToken = activeLockToken(existing.userMetadata(), now);
-                    if (activeToken != null) {
-                        return Mono.just(presentedToken != null && presentedToken.contains(activeToken));
-                    }
-                    return objectService.getObjectLegalHold(key.bucket(), key)
-                            .map(lh -> !lh.status())
-                            .defaultIfEmpty(true);
-                })
+                .flatMap(existing -> isProtectedByRegulatoryWorm(key, now)
+                        .flatMap(wormProtected -> {
+                            if (wormProtected) {
+                                return Mono.just(false);
+                            }
+                            String activeToken = activeLockToken(existing.userMetadata(), now);
+                            if (activeToken != null) {
+                                return Mono.just(presentedToken != null
+                                        && presentedToken.contains(activeToken));
+                            }
+                            return Mono.just(true);
+                        }))
                 .defaultIfEmpty(true);
+    }
+
+    private Mono<Boolean> isProtectedByRegulatoryWorm(ObjectKey key, Instant now) {
+        return objectService.getObjectLegalHold(key.bucket(), key)
+                .filter(LegalHold::status)
+                .map(ignored -> true)
+                .switchIfEmpty(Mono.defer(() -> objectService.getObjectLockConfiguration(key.bucket(), key)
+                        .map(cfg -> cfg.retention().appliedAt().plus(cfg.retention().duration()).isAfter(now))
+                        .defaultIfEmpty(false)))
+                .onErrorResume(Throwable.class, ignored -> Mono.just(false));
     }
 
     private Mono<Map<String, String>> mergeActiveLockLeaseMetadata(
@@ -1189,9 +1195,7 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
         if (activeLockToken(existing.userMetadata(), now) != null) {
             return Mono.just(true);
         }
-        return objectService.getObjectLegalHold(key.bucket(), key)
-                .map(LegalHold::status)
-                .defaultIfEmpty(false);
+        return isProtectedByRegulatoryWorm(key, now);
     }
 
     private static String activeLockToken(Map<String, String> userMetadata, Instant now) {

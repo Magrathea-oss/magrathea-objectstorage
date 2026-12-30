@@ -1,0 +1,33 @@
+policyId: paranoid-post-quantum
+version: "1.0"
+storageClassId: PARANOID_MODE
+durabilityProfile: STRICT_FSYNC
+
+# Standalone YAML pipeline definition for PARANOID_MODE:
+# Strictly Post-Quantum cryptography only (NIST FIPS 203 ML-KEM-1024 + FIPS 204 ML-DSA-87
+# wrapping AES-256-GCM). Any non-Post-Quantum mode is rejected fail-closed at load time.
+
+dedup:
+  enabled: true
+  scope: GLOBAL
+  chunkSizeBytes: 1048576
+  algorithm: SHA256
+  alignment: BLOCK_BOUNDARY
+
+compression:
+  enabled: true
+  algorithm: ZSTD
+  level: 3
+
+encryption:
+  enabled: true
+  mode: ML_KEM_1024_AES_256_GCM
+  keyReference: pqc-sovereign-mlkem1024-key
+
+replication:
+  factor: 1
+
+erasureCoding:
+  enabled: true
+  dataBlocks: 4
+  parityBlocks: 2

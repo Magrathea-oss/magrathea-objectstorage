@@ -1,0 +1,32 @@
+policyId: encrypted-aes-gcm
+version: "1.0"
+storageClassId: ENCRYPTED_STANDARD
+durabilityProfile: GROUP_COMMIT_FSYNC
+
+# Standalone YAML pipeline definition for classical authenticated storage-policy encryption:
+# Global 1 MiB SHA-256 deduplication -> ZSTD compression -> AES-256-GCM -> Reed-Solomon 4+2.
+
+dedup:
+  enabled: true
+  scope: GLOBAL
+  chunkSizeBytes: 1048576
+  algorithm: SHA256
+  alignment: NONE
+
+compression:
+  enabled: true
+  algorithm: ZSTD
+  level: 3
+
+encryption:
+  enabled: true
+  mode: AES_GCM
+  keyReference: default-aes-256-key
+
+replication:
+  factor: 1
+
+erasureCoding:
+  enabled: true
+  dataBlocks: 4
+  parityBlocks: 2

@@ -166,7 +166,41 @@ image::09-admin-data-hygiene.png[Ventana del navegador en http://127.0.0.1:8081/
 
 ---
 
-== 7. Corolario: Escenarios Prácticos de Uso Diario
+== 7. Pipeline Modular, Archivos YAML Separados e Intercambiabilidad por `parameterHash`
+
+Cada bucket procesa escrituras de **S3**, **WebDAV**, **SMB**, **Apple Time Machine nativo** y **Magrathea Drive** a través de un **pipeline reversible de 4 bloques componibles**, guardando **cada pipeline en su propio archivo YAML independiente** (`storage-policies/<policy-id>.yaml`: `plain-streaming.yaml`, `minio-standard.yaml`, `zstd-archive.yaml`, `encrypted-aes-gcm.yaml`, `paranoid-post-quantum.yaml`).
+
+* **Doble Identidad (`storageClassId` + `parameterHash` SHA-256):** dos clases de almacenamiento distintas con idénticos parámetros producen exactamente el mismo `parameterHash` (`sha256:<64-hex>`) y son **intercambiables sin recodificar datos** (`interchangeableStorageClasses` en `/admin/storage-policies`). El diagrama animado multicolor y el editor YAML clicable están disponibles en `https://magrathea-oss.github.io/object-storage/pipeline/`.
+* **Bloques del Pipeline y Opciones YAML:**
+  1. **`DEDUP`:** deduplicación por ventanas SHA-256 (`dedup.enabled`, `dedup.scope: BUCKET|GLOBAL`, `dedup.chunkSizeBytes: 65536`, `dedup.algorithm: SHA256`).
+  2. **`COMPRESS`:** compresión en streaming antes del cifrado (`compression.enabled`, `compression.algorithm: ZSTD|LZ4|GZIP|NONE`, `compression.level`).
+  3. **`CRYPT`:** cifrado autenticado por tramas de 64 KiB (`encryption.enabled`, `encryption.mode: NONE|AES_GCM|SSE_S3|SSE_KMS|ML_KEM_768_AES_256_GCM|ML_KEM_1024_AES_256_GCM`, `encryption.keyReference`; `PARANOID_MODE` admite exclusivamente algoritmos Post-Quantum `ML_KEM_*`).
+  4. **`ERASURE_CODING`:** Reed-Solomon sistemático en `GF(2^8)` después de dedup y compresión (`erasureCoding.enabled`, `dataBlocks`, `parityBlocks`, `replication.factor`, `durability.mode: ASYNC_OS_CACHE|STRICT_SYNC`).
+
+---
+
+== 8. Bloque Completo S3 Tables y Data Lakehouse Apache Iceberg (`/tables` e `/iceberg/v1`)
+
+* **Plano de Control `s3tables` (`/tables`):** `Create/List/Get/DeleteTableBucket`, `Put/Get/DeleteTableBucketPolicy`, `Create/List/Get/DeleteNamespace`, `Create/List/Get/DeleteTable`, `RenameTable` (`/tables/.../rename`), `Get/UpdateTableMetadataLocation` con CAS `versionToken` (`409 Conflict`), `Put/Get/DeleteTablePolicy`, `Put/GetTableMaintenanceConfiguration` y `GetTableMaintenanceJobStatus`.
+* **Catálogo Apache Iceberg REST v1 (`/iceberg/v1`) y Pushdown Parquet (`PAR1`):** commits atómicos CAS multi-escritor, transacciones multi-tabla `/transactions/commit`, pushdown de columnas por `HTTP 206 Range GET` y puente automático `s3_metadata` (`journal` e `inventory`) para DuckDB, PyIceberg, Polars, Spark y Trino.
+
+---
+
+== 9. ACLs de S3, Uso Correcto de WORM `LegalHold` y Opciones Criptográficas
+
+* **Todas las ACLs S3 (`.acl.yaml`) y `ObjectOwnership`:** 7 Canned ACLs (`private`, `public-read`, `public-read-write`, `authenticated-read`, `bucket-owner-read`, `bucket-owner-full-control`, `log-delivery-write`), permisos XML explícitos (`FULL_CONTROL`, `READ`, `WRITE`, `READ_ACP`, `WRITE_ACP`) persistidos en YAML (`.acl.yaml`) y modo recomendado `BucketOwnerEnforced`.
+* **Separación Estricta entre WORM `LegalHold` Regulatorio y Bloqueos Cooperativos WebDAV/SMB:** `PutObjectLegalHold` (`?legal-hold`) exige `s3:PutObjectLegalHold`, bucket con **WORM Object Lock** activo y `<Status>ON|OFF</Status>` estricto (`400 MalformedXML` ante XML inválido). Los bloqueos temporales de WebDAV (`LOCK`/`UNLOCK`) y SMB leen el estado WORM en **solo lectura** y guardan leases exclusivamente en `x-amz-meta-magrathea-lock-*`, sin poder eliminar jamás un `LegalHold` regulatorio.
+* **Opciones Criptográficas Clásicas y Post-Quantum NIST:** `AES_GCM` (`MAGCRYP1`), `SSE-S3`, `SSE-C`, `SSE-KMS` (Vault Transit) y criptografía híbrida NIST FIPS 203/204/205 (`ML-KEM-768/1024 + ML-DSA-65/87`, sellos `Ed25519 + ML-DSA-65 + SLH-DSA-SHA2-128s`, transporte WAN `X25519MLKEM768` y re-wrapping zero-copy de cabeceras DEK).
+
+---
+
+== 10. Configuración Integral en YAML y Referencia Completa de APIs
+
+Todas las configuraciones se almacenan en archivos **YAML** (`application.yml`, `application-developer.yml`, `application-production.yml`, `storage-policies/<policy-id>.yaml`, `homelab-root-credentials.yaml` y `*.acl.yaml`). Consulte `docs/api-reference.adoc` (y `https://magrathea-oss.github.io/object-storage/api/`) para la referencia operación por operación de las 111 APIs S3, S3 Tables, Iceberg REST v1, Magrathea Drive, WebDAV, SMB/Time Machine, STS y Admin.
+
+---
+
+== 11. Corolario: Escenarios Prácticos de Uso Diario
 
 === Escenario A — Carpeta compartida para familia o equipo en Mac, Windows y navegador
 Cree el bucket `team-files` con versionado *(Cap. 3)*, emita claves **Read & Write** para cada miembro *(Cap. 6)* y monte la carpeta en Finder o Explorador de Archivos desde **Connect device** *(Cap. 5)*.

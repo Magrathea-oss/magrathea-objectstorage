@@ -56,7 +56,7 @@ public class Ka5DistributionPackagingSteps {
     @Given("the bootstrap backend selection sources define the single-node product default")
     public void bootstrapBackendSelectionSourcesDefineDefault() {
         for (String relativePath : new String[] {
-            "bootstrap-application/src/main/resources/application.properties",
+            "bootstrap-application/src/main/resources/application.yml",
             "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ObjectStoreBackendStatus.java"
         }) {
             assertTrue(Files.isRegularFile(root.resolve(relativePath)), "Missing backend selection source " + relativePath);
@@ -119,8 +119,8 @@ public class Ka5DistributionPackagingSteps {
     @Then("the bootstrap default Spring profile is {string}")
     public void bootstrapDefaultSpringProfileIs(String profile) throws IOException {
         assertValidationMode("static default-backend composition inspection");
-        assertTrue(readRelative("bootstrap-application/src/main/resources/application.properties")
-                .contains("spring.profiles.default=" + profile),
+        assertTrue(readRelative("bootstrap-application/src/main/resources/application.yml")
+                .contains("default: " + profile),
             "Bootstrap default profile should be " + profile);
     }
 

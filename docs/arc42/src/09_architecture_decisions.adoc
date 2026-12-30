@@ -586,4 +586,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Wave 6 (`KA-2` & `KA-6`) external `ceph/s3-tests` functional category & AWS SDK for Java v2 conformance harness (`docs/conformance-matrix.md`), fail-closed incremental streaming verification of all 5 AWS S3 flexible checksum algorithms (`CRC32`, `CRC32C`, `SHA-1`, `SHA-256`, `CRC64NVME` + `Content-MD5`, `S3DeclaredChecksumStreamValidator`), and 5-regime scientific sustained benchmark harness (`scripts/benchmarks/run-sustained-suite.sh` + `ka6_host_interference_sampler.py`: multi-window `CPU-ms/req` & `CPU-s/GiB`, `POSIX_FADV_DONTNEED` cold-disk reads, `OrderedDiskReferenceIndex` cardinality scaling, 5-policy Post-Quantum `PARANOID_MODE` matrix, and 3-voter Ratis HA3 live failure & convergence)
 |✅ Accepted (2026-12-30)
 
+|link:../../adr/0146-pipeline-parameter-hash-interchangeability-all-yaml-config-and-worm-legal-hold-separation.md[0146]
+|Pipeline dual identity (`StorageClassId` + canonical SHA-256 `parameterHash` interchangeability across separate `storage-policies/*.yaml` files), all-YAML runtime/ACL/bootstrap configuration (`application*.yml`, `.acl.yaml`, `homelab-root-credentials.yaml`), strict separation of regulatory S3 WORM `LegalHold` (`ON\|OFF` + `s3:Get/PutObjectLegalHold`) from cooperative WebDAV/SMB metadata leases, complete `s3tables` policy/rename/maintenance REST APIs, and comprehensive AWS-style API/ACL/Cryptography/S3 Tables documentation (`docs/api-reference.adoc` + interactive YAML builder)
+|✅ Accepted (2026-12-30)
+
 |===

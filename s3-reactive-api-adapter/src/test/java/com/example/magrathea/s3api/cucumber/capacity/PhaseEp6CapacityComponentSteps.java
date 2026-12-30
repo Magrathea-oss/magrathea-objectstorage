@@ -266,7 +266,7 @@ public class PhaseEp6CapacityComponentSteps {
     @Given("the production storage-engine repository, calendar, and configuration sources")
     public void healthCalendarSources() throws Exception {
         healthConfigurationSource = Files.readString(Path.of(
-            "../bootstrap-application/src/main/resources/application.properties"));
+            "../bootstrap-application/src/main/resources/application.yml"));
         healthRepositorySource = Files.readString(Path.of(
             "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
                 + "com/example/magrathea/objectstorage/repository/storageengine/adapter/"
@@ -278,7 +278,7 @@ public class PhaseEp6CapacityComponentSteps {
 
     @When("the maintainer inspects foreground and maintenance execution ownership")
     public void inspectHealthExecutionOwnership() {
-        assertThat(healthConfigurationSource).contains("storage.health.enabled=");
+        assertThat(healthConfigurationSource).contains("enabled: ${STORAGE_HEALTH_ENABLED:true}");
         assertThat(healthRepositorySource).contains("runArtifactMaintenance");
         assertThat(healthCoordinatorSource).contains("implements SmartLifecycle");
     }

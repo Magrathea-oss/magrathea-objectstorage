@@ -1,0 +1,54 @@
+# Standalone LAN / Homelab zero-dependency developer profile (ADR 0132, ADR 0134).
+# Enabled with SPRING_PROFILES_ACTIVE=storage-engine,developer.
+# Auto-provisions local AES-256-GCM master key ring, encrypted root SigV4 credentials,
+# durable policy & hash-chained audit stores, and an owner-only (0600) credential receipt
+# on first boot without requiring any external OIDC IdP or external KMS.
+s3:
+  security:
+    enabled: ${S3_SECURITY_ENABLED:true}
+    auto-bootstrap: ${S3_SECURITY_AUTO_BOOTSTRAP:true}
+    fail-closed-validation: false
+    bootstrap-root-access-key: ${MAGRATHEA_ROOT_ACCESS_KEY:}
+    bootstrap-root-secret-key: ${MAGRATHEA_ROOT_SECRET_KEY:}
+  api:
+    console-cors-origins: "${S3_CONSOLE_CORS_ORIGINS:http://localhost:8081,http://127.0.0.1:8081,http://*:8081,https://*:8081}"
+  # Full AWS S3 5 GiB PUT / 5 TiB Multipart scale for real homelab backups (Restic, Veeam, Proxmox, Kopia).
+  capacity:
+    enabled: ${S3_CAPACITY_ENABLED:true}
+    max-single-put-bytes: ${S3_CAPACITY_MAX_SINGLE_PUT_BYTES:5368709120}
+    max-multipart-part-bytes: ${S3_CAPACITY_MAX_MULTIPART_PART_BYTES:5368709120}
+    max-assembled-multipart-bytes: ${S3_CAPACITY_MAX_ASSEMBLED_MULTIPART_BYTES:5497558138880}
+    max-concurrent-requests: ${S3_CAPACITY_MAX_CONCURRENT_REQUESTS:512}
+    max-tcp-connections: ${S3_CAPACITY_MAX_TCP_CONNECTIONS:2048}
+    request-timeout: ${S3_CAPACITY_REQUEST_TIMEOUT:3600s}
+    rate-limit-per-second: ${S3_CAPACITY_RATE_LIMIT_PER_SECOND:100000}
+    rate-limit-burst: ${S3_CAPACITY_RATE_LIMIT_BURST:200000}
+
+admin:
+  security:
+    enabled: ${ADMIN_SECURITY_ENABLED:false}
+
+webdav:
+  api:
+    developer-profile-enabled: ${WEBDAV_DEVELOPER_PROFILE_ENABLED:true}
+    allow-insecure-loopback: ${WEBDAV_ALLOW_INSECURE_LOOPBACK:true}
+
+storage:
+  observability:
+    in-memory-span-recorder:
+      enabled: ${STORAGE_OBSERVABILITY_IN_MEMORY_SPAN_RECORDER_ENABLED:true}
+  # Single-file inline packing for small PLAIN objects (<= 64 KiB) & high-concurrency AIO budgets.
+  engine:
+    inline-max-bytes: ${STORAGE_ENGINE_INLINE_MAX_BYTES:65536}
+    filesystem:
+      async-io-threads: ${STORAGE_ENGINE_FILESYSTEM_ASYNC_IO_THREADS:32}
+      async-io-queue-capacity: ${STORAGE_ENGINE_FILESYSTEM_ASYNC_IO_QUEUE_CAPACITY:4096}
+      read-threads: ${STORAGE_ENGINE_FILESYSTEM_READ_THREADS:32}
+      read-queue-capacity: ${STORAGE_ENGINE_FILESYSTEM_READ_QUEUE_CAPACITY:4096}
+
+magrathea:
+  object-store:
+    auto-multipart:
+      enabled: ${MAGRATHEA_AUTO_MULTIPART_ENABLED:true}
+      threshold-bytes: ${MAGRATHEA_AUTO_MULTIPART_THRESHOLD_BYTES:67108864}
+      part-size-bytes: ${MAGRATHEA_AUTO_MULTIPART_PART_SIZE_BYTES:16777216}

@@ -137,6 +137,28 @@ public final class S3DeveloperBootstrapInitializer {
             } catch (UnsupportedOperationException ignored) {
                 // Non-POSIX filesystem fallback
             }
+            if (parent != null) {
+                Path yamlReceipt = parent.resolve("homelab-root-credentials.yaml");
+                String yamlContent = "# Magrathea Standalone Homelab Root Credentials\n"
+                    + "principal: \"" + HOMELAB_PRINCIPAL + "\"\n"
+                    + "principalArn: \"" + HOMELAB_PRINCIPAL_ARN + "\"\n"
+                    + "accountId: \"" + HOMELAB_ACCOUNT_ID + "\"\n"
+                    + "accessKey: \"" + accessKey + "\"\n"
+                    + "secretKey: \"" + secretKey + "\"\n"
+                    + "region: \"" + (region == null ? "us-east-1" : region) + "\"\n";
+                Files.writeString(
+                    yamlReceipt,
+                    yamlContent,
+                    StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE);
+                try {
+                    Files.setPosixFilePermissions(yamlReceipt, OWNER_ONLY);
+                } catch (UnsupportedOperationException ignored) {
+                    // Non-POSIX filesystem fallback
+                }
+            }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to write homelab bootstrap credential receipt", e);
         }

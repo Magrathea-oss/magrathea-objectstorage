@@ -1,0 +1,38 @@
+# Full AWS S3 production security & capacity envelope (ADR 0132, ADR 0134).
+# Enabled with SPRING_PROFILES_ACTIVE=storage-engine,production (or storage-engine,cluster,production).
+# Fail-closed startup posture: refuses anonymous S3/Admin boundaries, ephemeral storage/key paths,
+# or empty active credentials.
+s3:
+  security:
+    enabled: ${S3_SECURITY_ENABLED:true}
+    fail-closed-validation: ${S3_SECURITY_FAIL_CLOSED_VALIDATION:true}
+    auto-bootstrap: false
+  # AWS S3 scale limits (5 GiB single PUT, 5 GiB part, 5 TiB assembled multipart).
+  capacity:
+    enabled: ${S3_CAPACITY_ENABLED:true}
+    max-single-put-bytes: ${S3_CAPACITY_MAX_SINGLE_PUT_BYTES:5368709120}
+    max-multipart-part-bytes: ${S3_CAPACITY_MAX_MULTIPART_PART_BYTES:5368709120}
+    max-assembled-multipart-bytes: ${S3_CAPACITY_MAX_ASSEMBLED_MULTIPART_BYTES:5497558138880}
+    max-concurrent-requests: ${S3_CAPACITY_MAX_CONCURRENT_REQUESTS:256}
+    max-tcp-connections: ${S3_CAPACITY_MAX_TCP_CONNECTIONS:1024}
+    request-timeout: ${S3_CAPACITY_REQUEST_TIMEOUT:3600s}
+    rate-limit-per-second: ${S3_CAPACITY_RATE_LIMIT_PER_SECOND:10000}
+    rate-limit-burst: ${S3_CAPACITY_RATE_LIMIT_BURST:20000}
+
+admin:
+  security:
+    enabled: ${ADMIN_SECURITY_ENABLED:true}
+
+storage:
+  engine:
+    inline-max-bytes: ${STORAGE_ENGINE_INLINE_MAX_BYTES:65536}
+    integrity:
+      scrub:
+        repair-policy: ${STORAGE_ENGINE_INTEGRITY_SCRUB_REPAIR_POLICY:QUARANTINE}
+
+magrathea:
+  object-store:
+    auto-multipart:
+      enabled: ${MAGRATHEA_AUTO_MULTIPART_ENABLED:true}
+      threshold-bytes: ${MAGRATHEA_AUTO_MULTIPART_THRESHOLD_BYTES:67108864}
+      part-size-bytes: ${MAGRATHEA_AUTO_MULTIPART_PART_SIZE_BYTES:16777216}

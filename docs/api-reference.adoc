@@ -1,0 +1,623 @@
+= Magrathea ObjectStore — Complete API, S3 Tables, ACL & Cryptographic Reference
+:doctype: article
+:icons: font
+:sectlinks:
+:toc: left
+:toclevels: 3
+:source-highlighter: highlight.js
+
+== 1. Endpoints, Authentication & Wire Integrity
+
+Magrathea ObjectStore exposes a single unified storage namespace across five active data-plane protocols plus an isolated administrative control plane. All application and storage-pipeline configurations are stored exclusively in YAML files (`application.yml`, `application-developer.yml`, `application-production.yml`, and individual `storage-policies/*.yaml` files).
+
+[%header,cols="2,2,2,4"]
+|===
+| Plane / Protocol | Default Listener | Base Path / Transport | Authentication Mechanisms
+
+| **S3 Data Plane**
+| `TCP :8080`
+| `/` (path-style & virtual-hosted)
+| AWS Signature Version 4 (`AWS4-HMAC-SHA256`), Streaming SigV4 (`STREAMING-AWS4-HMAC-SHA256-PAYLOAD[-TRAILER]`), Presigned URLs, STS `X-Amz-Security-Token` (`ASIA...`)
+
+| **AWS S3 Tables REST API**
+| `TCP :8080`
+| `/tables/**` (`rest-json`)
+| AWS SigV4 (`service = s3tables` or `s3`), STS `ASIA...` session tokens
+
+| **Apache Iceberg REST Catalog v1**
+| `TCP :8080`
+| `/iceberg/v1/**`
+| Bearer OAuth2/STS token or AWS SigV4
+
+| **Magrathea Drive Sync API**
+| `TCP :8080`
+| `/sync/v1/**`
+| AWS SigV4 or Bearer/Basic human user credentials
+
+| **WebDAV (RFC 4918)**
+| `TCP :8080`
+| `/webdav/{bucket}/{key}`
+| TLS-protected HTTP Basic (`Username:Password` or `AccessKey:SecretKey`) and Kerberos v5 / SPNEGO (`Authorization: Negotiate`)
+
+| **Native Apple Time Machine**
+| `TCP :10445` (or `:445`) + `UDP :5353`
+| SMB 3.0.2 / 3.1.1 + `AAPL` + mDNS `_adisk._tcp.local.`
+| NTLMv2 / SPNEGO bound to human user accounts or dedicated bucket keys (`DH2Q`/`DH2C` Durable Handle v2)
+
+| **Samba VFS Gateway**
+| `TCP :9092` (gRPC) / Unix or TCP `MVFS1`
+| `SambaVfsGatewayService`
+| mTLS gateway identity + HMAC-signed `GatewayDelegationEnvelope` per POSIX user
+
+| **STS Identity Federation**
+| `TCP :8080`
+| `POST /sts`
+| OIDC JWT (`AssumeRoleWithWebIdentity`), LDAP/AD bind, or Kerberos SPNEGO (`Authorization: Negotiate`)
+
+| **Admin Control Plane & UI**
+| `TCP :8081`
+| `/admin/**`, `/workspace/**`
+| OAuth2 Resource Server JWT (`production`), Scoped Admin API Tokens (`Authorization: Bearer mgt_adm_...` with `admin:read`, `bucket:manage`, `admin:write`), or tab-scoped session
+|===
+
+=== Flexible Streaming Checksums (Fail-Closed Wire Verification)
+
+Every `PutObject`, `UploadPart`, and `CompleteMultipartUpload` request supports incremental single-pass verification across all five AWS flexible checksum algorithms plus `Content-MD5` (`S3DeclaredChecksumStreamValidator`):
+
+* `x-amz-checksum-crc32` (`CRC32`, base64 32-bit IEEE)
+* `x-amz-checksum-crc32c` (`CRC32C`, base64 Castagnoli)
+* `x-amz-checksum-crc64nvme` (`CRC64NVME`, base64 Rocksoft NVMe polynomial, header and `aws-chunked` trailer)
+* `x-amz-checksum-sha1` (`SHA1`, base64 160-bit digest)
+* `x-amz-checksum-sha256` (`SHA256`, base64 256-bit digest, plus `x-amz-content-sha256` hex digest)
+* `Content-MD5` (RFC 1864 base64 128-bit MD5)
+
+Any mismatch between declared header/trailer digest and streamed bytes aborts publication before manifest or reference commit and returns `400 BadDigest` (or `403 SignatureDoesNotMatch` for `x-amz-content-sha256`).
+
+---
+
+== 2. Complete Amazon S3 REST API Reference (`111` Operations)
+
+In the 111-operation S3 matrix (see `docs/api-coverage.md`), **`97` operations** are `@implemented-and-validated` with full runtime enforcement, **`0`** are `@partial`, and **`14`** AWS Cloud-specific external billing/analytics stubs are honestly classified as `@config-only`.
+
+=== 2.1 Service & Bucket Lifecycle Operations
+
+[%header,cols="2,2,2,4"]
+|===
+| Operation | HTTP Method & URI | Required IAM Action | Behavior, Headers & Response
+
+| `ListBuckets`
+| `GET /`
+| `s3:ListAllMyBuckets`
+| Returns XML `<ListAllMyBucketsResult>` filtered to buckets owned by or granted to the authenticated principal; supports `max-buckets` and `continuation-token`.
+
+| `CreateBucket`
+| `PUT /{bucket}`
+| `s3:CreateBucket`
+| Creates a bucket; honors `x-amz-bucket-object-lock-enabled: true` (automatically enabling Versioning), `x-amz-acl`, `x-amz-object-ownership`, and `<CreateBucketConfiguration><LocationConstraint>`. Fails with `409 BucketAlreadyOwnedByYou` / `BucketAlreadyExists`.
+
+| `HeadBucket`
+| `HEAD /{bucket}`
+| `s3:ListBucket`
+| Returns `200 OK` with `x-amz-bucket-region` (or `404` / `403`); supports `x-amz-expected-bucket-owner`.
+
+| `DeleteBucket`
+| `DELETE /{bucket}`
+| `s3:DeleteBucket`
+| Deletes an empty bucket (`204 No Content`); fails closed with `409 BucketNotEmpty` if any live versions or delete markers remain.
+
+| `GetBucketLocation`
+| `GET /{bucket}?location`
+| `s3:GetBucketLocation`
+| Returns `<LocationConstraint>` for the bucket's configured region.
+|===
+
+=== 2.2 Bucket Subresources, Governance, Security & Automation
+
+[%header,cols="2,2,2,4"]
+|===
+| Subresource | Operations (`GET` / `PUT` / `DELETE`) | HTTP Query | Runtime Semantics
+
+| **Versioning**
+| `GetBucketVersioning`, `PutBucketVersioning`
+| `?versioning`
+| Switches bucket between `Unversioned`, `Enabled`, and `Suspended`. Cannot be suspended when WORM Object Lock is enabled (`409 InvalidBucketState`).
+
+| **Default Encryption**
+| `GetBucketEncryption`, `PutBucketEncryption`, `DeleteBucketEncryption`
+| `?encryption`
+| Configures default `AES256` (`SSE-S3`) or `aws:kms` (`SSE-KMS` Vault Transit key ID) applied automatically on `PutObject` / `CreateMultipartUpload`.
+
+| **Object Lock (WORM)**
+| `GetObjectLockConfiguration`, `PutObjectLockConfiguration`
+| `?object-lock`
+| Configures bucket-wide `<ObjectLockEnabled>Enabled</ObjectLockEnabled>` and optional `<DefaultRetention>` (`GOVERNANCE` or `COMPLIANCE`, `<Days>` or `<Years>`).
+
+| **Bucket Policy & Status**
+| `GetBucketPolicy`, `PutBucketPolicy`, `DeleteBucketPolicy`, `GetBucketPolicyStatus`
+| `?policy`, `?policyStatus`
+| Evaluates AWS IAM JSON policy statements (`2012-10-17`) with explicit `Deny` precedence, condition operators (`StringEquals`, `IpAddress`, `Bool`, tag conditions), and `IsPublic` analysis.
+
+| **Public Access Block**
+| `GetPublicAccessBlock`, `PutPublicAccessBlock`, `DeletePublicAccessBlock`
+| `?publicAccessBlock`
+| Enforces `BlockPublicAcls`, `IgnorePublicAcls`, `BlockPublicPolicy`, and `RestrictPublicBuckets` at request time.
+
+| **Ownership Controls**
+| `GetBucketOwnershipControls`, `PutBucketOwnershipControls`, `DeleteBucketOwnershipControls`
+| `?ownershipControls`
+| Sets `BucketOwnerEnforced` (disabling all bucket/object ACL mutations with `400 AccessControlListNotSupported`), `BucketOwnerPreferred`, or `ObjectWriter`.
+
+| **Bucket ACL**
+| `GetBucketAcl`, `PutBucketAcl`
+| `?acl`
+| Reads or updates bucket `<AccessControlPolicy>` XML or `x-amz-acl` canned headers (Section 3).
+
+| **CORS**
+| `GetBucketCors`, `PutBucketCors`, `DeleteBucketCors`
+| `?cors`
+| Evaluates browser `OPTIONS` preflight and actual CORS headers (`AllowedOrigin`, `AllowedMethod`, `AllowedHeader`, `ExposeHeader`, `MaxAgeSeconds`).
+
+| **Static Website**
+| `GetBucketWebsite`, `PutBucketWebsite`, `DeleteBucketWebsite`
+| `?website`
+| Serves `IndexDocument`, `ErrorDocument`, and routing/bucket redirects on website endpoints.
+
+| **Lifecycle & Cold Tiering**
+| `GetBucketLifecycleConfiguration`, `PutBucketLifecycleConfiguration`, `DeleteBucketLifecycle`
+| `?lifecycle`
+| Executes current/noncurrent version `<Expiration>`, `AbortIncompleteMultipartUpload`, and `<Transition>` to `GLACIER` / `DEEP_ARCHIVE` via PQC-sealed `0`-byte cold stubs (`IlmRemoteColdTierEngine`).
+
+| **Multi-Site WAN Replication**
+| `GetBucketReplication`, `PutBucketReplication`, `DeleteBucketReplication`
+| `?replication`
+| Configures crash-safe WAL-backed asynchronous S3-to-S3 WAN replication (`DurableWanReplicationEngine`) over `X25519MLKEM768` with loop-free Active-Passive and Active-Active (`REPLICA` status).
+
+| **Event Notifications**
+| `GetBucketNotificationConfiguration`, `PutBucketNotificationConfiguration`
+| `?notification`
+| Dispatches `s3:ObjectCreated:*`, `s3:ObjectRemoved:*`, and `s3:ObjectTagging:*` JSON events to `http(s)://` webhooks or local event-sink buckets with prefix/suffix filters.
+
+| **Bucket Tagging & ABAC**
+| `Get/Put/DeleteBucketTagging`, `Get/Put/DeleteBucketAbac`
+| `?tagging`, `?abac`
+| Associates XML `<TagSet>` with buckets and enforces dynamic Attribute-Based Access Control matching principal tags against bucket/object tags.
+
+| **Inventory & Metadata Tables**
+| `Get/Put/Delete/ListBucketInventoryConfigurations`, `Get/Put/DeleteBucketMetadataTableConfiguration`
+| `?inventory`, `?metadataTable`
+| Emits MD5-verified `CSV`/`JSON` inventory manifests and materializes live Apache Parquet (`PAR1`) Iceberg v2 `journal` and `inventory` tables under `s3_metadata`.
+
+| **Cloud-Only Stubs (`14` `@config-only`)**
+| `Accelerate`, `Logging`, `RequestPayment`, `Analytics` (4), `Metrics` (4), `IntelligentTiering` (3)
+| `?accelerate`, `?logging`, `?requestPayment`, `?analytics`, `?metrics`, `?intelligent-tiering`
+| Persists and validates XML configuration documents faithfully; external AWS CloudFront/CloudWatch billing pipelines do not run locally.
+|===
+
+=== 2.3 Object CRUD, Conditional Writes, Copy, Range GET & S3 Select
+
+[%header,cols="2,2,2,4"]
+|===
+| Operation | HTTP Method & URI | Required IAM Action | Key Headers, Preconditions & Behavior
+
+| `PutObject`
+| `PUT /{bucket}/{key}`
+| `s3:PutObject`
+| Streams payload through the bucket's Storage Policy (`storage-policies/*.yaml` or `x-amz-storage-class`). Supports `If-None-Match: *` and `If-Match: "<etag>"` (`412 PreconditionFailed`), `x-amz-tagging`, `x-amz-meta-*`, `x-amz-server-side-encryption` (`AES256`, `aws:kms`) or SSE-C (`x-amz-server-side-encryption-customer-*`), `x-amz-object-lock-mode`, `x-amz-object-lock-retain-until-date`, `x-amz-object-lock-legal-hold`, and all 5 flexible checksums.
+
+| `GetObject`
+| `GET /{bucket}/{key}[?versionId=V&partNumber=N]`
+| `s3:GetObject` / `s3:GetObjectVersion`
+| Streams decoded payload (`200 OK`) or stripe/window-targeted byte slice (`Range: bytes=start-end` -> `206 Partial Content`, even across Reed-Solomon EC and Post-Quantum `PARANOID_MODE`). Supports `If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `x-amz-checksum-mode: ENABLED`, and `response-content-*` overrides. Cold-tiered stubs return `403 InvalidObjectState` until restored via `RestoreObject`.
+
+| `HeadObject`
+| `HEAD /{bucket}/{key}[?versionId=V]`
+| `s3:GetObject` / `s3:GetObjectVersion`
+| Returns object metadata (`ETag`, `Content-Length`, `x-amz-version-id`, `x-amz-storage-class`, `x-amz-replication-status`, `x-amz-restore`, WORM retention/legal-hold headers, and stored checksums) without opening bulk data shards.
+
+| `DeleteObject`
+| `DELETE /{bucket}/{key}[?versionId=V]`
+| `s3:DeleteObject` / `s3:DeleteObjectVersion`
+| Inserts a `DeleteMarker` on versioned buckets (when `versionId` is omitted) or permanently deletes a specific version. Blocked fail-closed (`403 AccessDenied`) if the target version has active WORM `LegalHold` (`ON`) or unexpired `COMPLIANCE` / unbypassed `GOVERNANCE` retention (`x-amz-bypass-governance-retention: true` requires `s3:BypassGovernanceRetention`).
+
+| `DeleteObjects`
+| `POST /{bucket}?delete`
+| `s3:DeleteObject`
+| Batch-deletes up to 1,000 keys/versions in one XML `<Delete>` request (`<Quiet>true|false</Quiet>`), reporting per-key `<Deleted>` or WORM `<Error>` outcomes independently.
+
+| `CopyObject`
+| `PUT /{bucket}/{key}` (`x-amz-copy-source`)
+| `s3:GetObject` (src) + `s3:PutObject` (dst)
+| Server-side copy with optional `?versionId=` on `x-amz-copy-source`, conditional `x-amz-copy-source-if-*` headers, `x-amz-metadata-directive` (`COPY` or `REPLACE`), and `x-amz-tagging-directive` (`COPY` or `REPLACE`).
+
+| `RestoreObject`
+| `POST /{bucket}/{key}?restore`
+| `s3:RestoreObject`
+| Rehydrates ILM cold-tiered (`GLACIER` / `DEEP_ARCHIVE`) objects from remote cold storage, verifying the `Ed25519 + ML-DSA-65` stub seal and SHA-256 digest (`202 Accepted` / `200 OK`, updating `x-amz-restore`).
+
+| `SelectObjectContent`
+| `POST /{bucket}/{key}?select&select-type=2`
+| `s3:GetObject`
+| Bounded streaming SQL projection (`SELECT ... FROM S3Object WHERE ...`) over `CSV` and `JSON` objects (including `GZIP`) framed as AWS event-stream messages without buffering entire objects on heap.
+
+| `GetObjectAttributes`
+| `GET /{bucket}/{key}?attributes`
+| `s3:GetObjectAttributes`
+| Returns requested `ETag`, `Checksum`, `ObjectParts`, `StorageClass`, and `ObjectSize` fields selected via `x-amz-object-attributes`.
+|===
+
+[source,bash]
+----
+# Conditional PutObject with SHA-256 flexible checksum and Post-Quantum PARANOID_MODE storage class
+aws --endpoint-url http://127.0.0.1:8080 s3api put-object \
+  --bucket research-vault \
+  --key datasets/2026-q4.parquet \
+  --body ./2026-q4.parquet \
+  --storage-class PARANOID_MODE \
+  --checksum-algorithm SHA256 \
+  --if-none-match "*"
+----
+
+=== 2.4 Listings, Secondary Metadata Search & Multipart Uploads
+
+[%header,cols="2,2,2,4"]
+|===
+| Operation | HTTP Method & URI | Required IAM Action | Behavior
+
+| `ListObjectsV2`
+| `GET /{bucket}?list-type=2`
+| `s3:ListBucket`
+| Cursor-paginated (`continuation-token`, `start-after`, `prefix`, `delimiter`, `max-keys`, `fetch-owner`, `encoding-type=url`) backed by the pure-Java LSM/SSTable `OrderedDiskReferenceIndex` (`O(1)` heap RAM at `1M+` objects).
+
+| `ListObjects` (v1)
+| `GET /{bucket}`
+| `s3:ListBucket`
+| Legacy marker-based (`marker`, `prefix`, `delimiter`, `max-keys`) XML listing.
+
+| `ListObjectVersions`
+| `GET /{bucket}?versions`
+| `s3:ListBucketVersions`
+| Lists all live `<Version>` entries and `<DeleteMarker>` tombs with `key-marker` and `version-id-marker`.
+
+| `SearchObjects` *(Extension)*
+| `GET /{bucket}?search=<query>`
+| `s3:ListBucket`
+| Sub-20 ms indexed query over `SecondaryObjectMetadataIndex` filtering by `contentType`, `tag.<key>=<val>`, `meta.<key>=<val>`, `minSize`, `maxSize`, and `modifiedAfter`.
+
+| `CreateMultipartUpload`
+| `POST /{bucket}/{key}?uploads`
+| `s3:PutObject`
+| Opens a durable multipart session returning `<UploadId>`, recording storage class, SSE mode, checksum algorithm, tags, and initial object-lock metadata.
+
+| `UploadPart`
+| `PUT /{bucket}/{key}?partNumber=N&uploadId=U`
+| `s3:PutObject`
+| Streams part `1..10000` with optional per-part checksums (`CRC32`, `CRC32C`, `CRC64NVME`, `SHA1`, `SHA256`, `Content-MD5`).
+
+| `UploadPartCopy`
+| `PUT /{bucket}/{key}?partNumber=N&uploadId=U`
+| `s3:GetObject` + `s3:PutObject`
+| Copies full object or `x-amz-copy-source-range: bytes=start-end` into part `N` with `x-amz-copy-source-if-*` preconditions.
+
+| `CompleteMultipartUpload`
+| `POST /{bucket}/{key}?uploadId=U`
+| `s3:PutObject`
+| Zero-copy manifest stitching (`ADR 0132`): validates ordered `<Part><PartNumber/><ETag/></Part>` entries and composite checksums without rewriting bulk part payloads.
+
+| `AbortMultipartUpload`
+| `DELETE /{bucket}/{key}?uploadId=U`
+| `s3:AbortMultipartUpload`
+| Aborts the session and schedules fenced reclamation of uncommitted part artifacts (`204 No Content`).
+
+| `ListMultipartUploads` / `ListParts`
+| `GET /{bucket}?uploads` / `GET /{bucket}/{key}?uploadId=U`
+| `s3:ListBucketMultipartUploads` / `s3:ListMultipartUploadParts`
+| Paginated listings of active multipart sessions and uploaded parts.
+|===
+
+=== 2.5 Object Tagging, Retention & Regulatory WORM Legal Hold
+
+[%header,cols="2,2,2,4"]
+|===
+| Operation | HTTP Method & URI | Required IAM Action | Behavior & Fail-Closed Preconditions
+
+| `Get/Put/DeleteObjectTagging`
+| `GET`/`PUT`/`DELETE /{bucket}/{key}?tagging[&versionId=V]`
+| `s3:GetObjectTagging`, `s3:PutObjectTagging`, `s3:DeleteObjectTagging`
+| Reads, replaces (up to 10 validated `<Tag><Key/><Value/></Tag>` pairs inside `<Tagging><TagSet>`), or removes object/version tags.
+
+| `Get/PutObjectRetention`
+| `GET`/`PUT /{bucket}/{key}?retention[&versionId=V]`
+| `s3:GetObjectRetention`, `s3:PutObjectRetention`
+| Reads or sets `<Retention><Mode>GOVERNANCE|COMPLIANCE</Mode><RetainUntilDate>...</RetainUntilDate></Retention>` on Object-Lock-enabled buckets. Shortening `COMPLIANCE` retention is unconditionally rejected; shortening `GOVERNANCE` requires `x-amz-bypass-governance-retention: true` + `s3:BypassGovernanceRetention`.
+
+| `GetObjectLegalHold`
+| `GET /{bucket}/{key}?legal-hold[&versionId=V]`
+| `s3:GetObjectLegalHold`
+| Enforces `validateDataPlaneAccess` (`s3:GetObjectLegalHold`), verifies bucket Object Lock state, and returns `<LegalHold><Status>ON|OFF</Status></LegalHold>`.
+
+| `PutObjectLegalHold`
+| `PUT /{bucket}/{key}?legal-hold[&versionId=V]`
+| `s3:PutObjectLegalHold`
+| Enforces `validateDataPlaneAccess` (`s3:PutObjectLegalHold`), requires an Object-Lock-enabled bucket (`409 InvalidRequest` otherwise), and **strictly validates** `<LegalHold><Status>ON</Status></LegalHold>` or `<Status>OFF</Status>`. Any missing, empty, or unknown `<Status>` fails closed with **`400 MalformedXML`** — never silently clearing an active hold.
+|===
+
+==== Separation Between Regulatory S3 `LegalHold` and Cooperative WebDAV / SMB File Leases
+
+IMPORTANT: **Strict Regulatory vs Cooperative Lock Isolation (`ADR 0146`):** S3 `PutObjectLegalHold` (`?legal-hold`) is an **indefinite regulatory WORM immutability control** governed exclusively by `s3:PutObjectLegalHold` on Object-Lock-enabled buckets. Cooperative multi-protocol file locks — WebDAV `LOCK` / `UNLOCK` (`opaquelocktoken:...`) and Samba VFS / SMB byte-range or exclusive open leases — **never invoke `putObjectLegalHold` or `putObjectRetention`**. Instead:
+1. Before granting, refreshing, or releasing a cooperative lock, WebDAV and Samba VFS inspect the target object's regulatory S3 `LegalHold` (`ON`) and WORM `Retention` **read-only** first, rejecting writes/unlocks with `423 Locked` / `EACCES` whenever WORM immutability applies.
+2. Cooperative leases persist exclusively in dedicated lease metadata (`x-amz-meta-magrathea-lock-token`, `x-amz-meta-magrathea-lock-owner`, `x-amz-meta-magrathea-lock-expires`). Releasing a WebDAV or SMB lock (`UNLOCK` / `close()`) **can never clear or weaken a regulatory S3 `LegalHold`**.
+3. In the Web Console (`/workspace`), the **WORM Legal Hold** toggle is enabled strictly on buckets created with **WORM Object Lock** and binds explicitly to the inspected `versionId`.
+
+---
+
+== 3. S3 Access Control Lists (ACLs) & Object Ownership
+
+Magrathea implements both **Canned ACLs** (`x-amz-acl`) and explicit **XML `<AccessControlPolicy>` grants** (`?acl`) on buckets and individual object versions, stored on disk as human-readable **YAML ACL sidecars** (`<object-or-version>.acl.yaml`) and reconciled with Bucket Policies, `PublicAccessBlock`, and `ObjectOwnership`.
+
+=== 3.1 Supported Canned ACLs (`x-amz-acl`)
+
+[%header,cols="2,2,5"]
+|===
+| Canned ACL | Target | Resulting Grants
+
+| `private` *(default)*
+| Bucket & Object
+| Owner receives `FULL_CONTROL`; no external or anonymous access.
+
+| `public-read`
+| Bucket & Object
+| Owner receives `FULL_CONTROL`; `AllUsers` group receives `READ` (blocked with `403 AccessDenied` if `BlockPublicAcls` is `true`).
+
+| `public-read-write`
+| Bucket & Object
+| Owner receives `FULL_CONTROL`; `AllUsers` group receives `READ` and `WRITE` (blocked if `BlockPublicAcls` is `true`).
+
+| `authenticated-read`
+| Bucket & Object
+| Owner receives `FULL_CONTROL`; `AuthenticatedUsers` group receives `READ`.
+
+| `bucket-owner-read`
+| Object only
+| Object writer receives `FULL_CONTROL`; bucket owner receives `READ`.
+
+| `bucket-owner-full-control`
+| Object only
+| Both object writer and bucket owner receive `FULL_CONTROL`.
+
+| `log-delivery-write`
+| Bucket only
+| Owner receives `FULL_CONTROL`; `LogDelivery` group receives `WRITE` and `READ_ACP`.
+|===
+
+=== 3.2 Explicit XML Grants & `ObjectOwnership` Interaction
+
+* **Grantee Types:** `CanonicalUser` (`<ID>...</ID>`), predefined `Group` URIs (`http://acs.amazonaws.com/groups/global/AllUsers`, `.../AuthenticatedUsers`, `.../s3/LogDelivery`), and `AmazonCustomerByEmail` (`x-amz-grant-full-control`, `x-amz-grant-read`, `x-amz-grant-write`, `x-amz-grant-read-acp`, `x-amz-grant-write-acp`).
+* **Permissions:** `FULL_CONTROL`, `READ`, `WRITE`, `READ_ACP`, `WRITE_ACP`. Malformed XML or unknown permission tokens fail closed with `400 MalformedACLError`.
+* **`ObjectOwnership = BucketOwnerEnforced` (Recommended Modern Default):** all objects in the bucket are owned by the bucket owner, access is governed solely by IAM / Bucket Policies / ABAC, and any non-`bucket-owner-full-control` `PutBucketAcl` / `PutObjectAcl` request is rejected with `400 AccessControlListNotSupported`.
+
+---
+
+== 4. Cryptographic Choices & Post-Quantum Security Matrix
+
+Magrathea provides two distinct security profiles — classical high-throughput cryptography (`AES_GCM` / `SSE-S3` / `SSE-C` / `SSE-KMS`) and **NIST FIPS 203 / 204 / 205 Post-Quantum Cryptography** — enforcing a strict invariant: **`PARANOID_MODE` rejects every non-Post-Quantum algorithm fail-closed at catalog load, `/admin/storage-policies/validate`, and write time (`ADR 0139`)**.
+
+[%header,cols="2,2,2,4"]
+|===
+| Subsystem / Mode | YAML / API Identifier | Cryptographic Primitives | Purpose & Operational Properties
+
+| **Pipeline Classical Authenticated Encryption**
+| `encryption.mode: AES_GCM`
+| `AES-256-GCM` (96-bit `SecureRandom` nonce, 128-bit tag, `MAGCRYP1` 64 KiB framed envelope with 1-based ordinal + manifest AAD)
+| Hardware AES-NI accelerated confidentiality and frame-reorder/truncation protection for `ENCRYPTED` / enterprise policies.
+
+| **Pipeline Post-Quantum Hybrid Encryption (Standard PQC)**
+| `encryption.mode: ML_KEM_768_AES_256_GCM`
+| **FIPS 203 `ML-KEM-768`** + **FIPS 204 `ML-DSA-65`** signature + `AES-256-GCM` (`MAGPQC01` envelope)
+| NIST Category 3 quantum-resistant key encapsulation and lattice authenticity over 64 KiB streaming frames. Allowed in `PARANOID_MODE`.
+
+| **Pipeline Post-Quantum Hybrid Encryption (Maximum PQC)**
+| `encryption.mode: ML_KEM_1024_AES_256_GCM`
+| **FIPS 203 `ML-KEM-1024`** + **FIPS 204 `ML-DSA-87`** signature + `AES-256-GCM` (`MAGPQC01` envelope)
+| NIST Category 5 maximum security against *"Harvest Now, Decrypt Later"* quantum adversaries; default `CRYPT` mode of **`PARANOID_MODE`**.
+
+| **S3 Server-Side Encryption (Local Key Ring)**
+| `x-amz-server-side-encryption: AES256` (`SSE_S3`)
+| Per-object randomized 256-bit DEK wrapped by rotatable local KEK (`MAGS3K1`), streaming 64 KiB `AES-256-GCM`
+| Drop-in AWS `SSE-S3` compatibility with additive online key rotation (`POST /admin/security/s3-keys/rotate`) and zero-copy DEK header re-wrapping to `ML-KEM-1024`.
+
+| **S3 Customer-Provided Key Encryption**
+| `x-amz-server-side-encryption-customer-algorithm: AES256` (`SSE_C`)
+| Caller-supplied 256-bit key (`...-customer-key` + `...-customer-key-MD5`), streaming 64 KiB `AES-256-GCM`
+| Zero key persistence on server; server stores only a non-reversible salted verification digest.
+
+| **S3 External KMS Envelope Encryption**
+| `x-amz-server-side-encryption: aws:kms` (`SSE_KMS`)
+| HashiCorp Vault Transit KMS envelope port + local 64 KiB `AES-256-GCM` data stream
+| Central enterprise HSM/Vault key custody and instant revocation without sending bulk object payloads over the KMS network link.
+
+| **Tamper-Evident Audit, WORM & Cold-Stub Seals**
+| Built-in (`ADR 0143`)
+| Hybrid **`Ed25519 + ML-DSA-65`** checkpoints + **FIPS 205 `SLH-DSA-SHA2-128s`** stateless hash-based root anchor
+| Protects group-committed hash-chained security audit logs, WORM compliance records, and ILM `0`-byte cold-tier stubs against classical and quantum forgery.
+
+| **WAN Replication & Cluster Transport**
+| `X25519MLKEM768` / UUID-bound mTLS 1.3
+| Hybrid `X25519 + ML-KEM-768` key agreement + `ML-DSA-65`-bound X.509 certificates (Local CA or Magrathea PKI)
+| Quantum-safe WAN replication links and strict peer-UUID-verified Ratis/gRPC cluster channels.
+|===
+
+---
+
+== 5. Modular Saving Pipeline, Separate YAML Files & `parameterHash` Interchangeability
+
+Every bucket maps to a **Storage Policy** stored in its own standalone YAML file under `storage-policies/<policy-id>.yaml` (for example: `plain-streaming.yaml`, `minio-standard.yaml`, `zstd-archive.yaml`, `encrypted-aes-gcm.yaml`, `paranoid-post-quantum.yaml`).
+
+=== 5.1 Dual Pipeline Identity: `storageClassId` + Canonical `parameterHash`
+
+Each pipeline carries two complementary identifiers:
+
+1. **`storageClassId`** (e.g., `STANDARD`, `ZSTD_ARCHIVE`, `TEAM_COLD_ARCHIVE`, `PARANOID_MODE`) — the logical Storage Class selected by buckets or `x-amz-storage-class`.
+2. **`parameterHash`** (`sha256:<64-lowercase-hex>`) — a deterministic SHA-256 digest computed over the canonical stage descriptor (`StoragePolicy.canonicalParameterDescriptor()`):
+
+[source,text]
+----
+magrathea-pipeline-v1|dedup=<enabled>:<scope>:<chunkBytes>:<algo>|compress=<enabled>:<algo>:<level>|crypt=<enabled>:<mode>:<keyRef>|redundancy=REPL:<factor>/EC:<enabled>:<k>+<m>|durability=<mode>
+----
+
+* **Why Dual Identity Matters:** Two distinct Storage Classes (such as `ZSTD_ARCHIVE` and a tenant-named `FINANCE_ZSTD_EC42` saved in two separate `.yaml` files) that configure the exact same stage parameters produce the **exact same `parameterHash`**. Magrathea automatically recognizes them as **100% parameter-interchangeable** (`StoragePolicy.isParameterInterchangeableWith(...)` and `interchangeableStorageClasses` in `/admin/storage-policies`), allowing policy aliasing and bucket reassignment with **zero payload re-transcoding**.
+* If a `.yaml` file declares an explicit `parameterHash:` field, `YamlStoragePolicyCatalog` verifies it fail-closed on load, rejecting accidental parameter drift before startup.
+
+=== 5.2 Pipeline Stages Reference (`DEDUP → COMPRESS → CRYPT → ERASURE_CODING`)
+
+[%header,cols="1,2,3,3"]
+|===
+| Order | Stage | What It Does & When to Use It | YAML Keys & Valid Values
+
+| `1`
+| **`DEDUP`**
+| Splits incoming streams into bounded content-addressed windows protected by `DedupArtifactPinRegistry` concurrent GC pins so identical backup/VM/container blocks across uploads are stored once.
+| `dedup.enabled` (`true\|false`), `dedup.scope` (`BUCKET\|GLOBAL`), `dedup.chunkSizeBytes` (`4096..4194304`, default `65536`), `dedup.algorithm` (`SHA256`)
+
+| `2`
+| **`COMPRESS`**
+| Compresses bounded frames in streaming mode *before* encryption and erasure coding (since encrypted bytes are incompressible). Ideal for Parquet/CSV/JSON logs, backups, and source archives.
+| `compression.enabled` (`true\|false`), `compression.algorithm` (`ZSTD\|LZ4\|GZIP\|NONE`), `compression.level` (`ZSTD`: `1..22` default `3`; `LZ4`: `1`; `GZIP`: fixed JDK level `6` per `ADR 0096`)
+
+| `3`
+| **`CRYPT`**
+| Encrypts each 64 KiB frame with authenticated AAD binding object identity and frame ordinal so tampered, swapped, or truncated frames fail closed on read.
+| `encryption.enabled` (`true\|false`), `encryption.mode` (`NONE\|AES_GCM\|SSE_S3\|SSE_KMS\|ML_KEM_768_AES_256_GCM\|ML_KEM_1024_AES_256_GCM`), `encryption.keyReference` (`<key-id>`) — *Note: `PARANOID_MODE` admits ONLY `ML_KEM_*`*
+
+| `4`
+| **`ERASURE_CODING` / `REPLICATION`**
+| Systematic Reed-Solomon over $GF(2^8)$ (`VarHandle` SIMD XOR + 64 KiB L1 multiply table) splits frames into `k` data + `m` parity shards *after* dedup and compression (`4+2` = `1.5×` overhead tolerating any 2 lost shards, vs `3.0×` whole-block replication). Healthy reads use the `k`-data zero-parity fast path.
+| `erasureCoding.enabled` (`true\|false`), `erasureCoding.dataBlocks` (`k`), `erasureCoding.parityBlocks` (`m`), `replication.factor` (`1` when EC is enabled, or `>=1` when EC is disabled), `durability.mode` (`ASYNC_OS_CACHE\|STRICT_SYNC`)
+|===
+
+---
+
+== 6. S3 Tables (`/tables`) & Apache Iceberg REST Catalog v1 (`/iceberg/v1`)
+
+Magrathea natively embeds both the **AWS S3 Tables control-plane API** (`s3tables`, JSON over HTTP on `:8080/tables`) and the **Apache Iceberg REST Catalog v1 specification** (`:8080/iceberg/v1`) backed by the hexagonal `table-store` Bounded Context (`ADR 0142`), requiring zero external PostgreSQL or Hive Metastore services.
+
+=== 6.1 AWS S3 Tables REST Operations (`/tables`)
+
+[%header,cols="2,3,4"]
+|===
+| Operation | HTTP Method & Path | Description
+
+| `CreateTableBucket` / `ListTableBuckets`
+| `PUT /tables` · `GET /tables?prefix=&maxBuckets=&continuationToken=`
+| Creates or lists isolated warehouse Table Buckets (`arn:aws:s3tables:<region>:<account>:bucket/<name>`).
+
+| `GetTableBucket` / `DeleteTableBucket`
+| `GET /tables/{tableBucketARN}` · `DELETE /tables/{tableBucketARN}`
+| Inspects Table Bucket metadata or deletes an empty Table Bucket (`409 Conflict` if namespaces remain).
+
+| `Put/Get/DeleteTableBucketPolicy`
+| `PUT` · `GET` · `DELETE /tables/{tableBucketARN}/policy`
+| Attaches, reads, or removes resource-based JSON access policies on a Table Bucket.
+
+| `CreateNamespace` / `ListNamespaces`
+| `PUT /tables/{tableBucketARN}/namespaces` · `GET /tables/{tableBucketARN}/namespaces`
+| Creates or paginates logical database namespaces inside a Table Bucket.
+
+| `GetNamespace` / `DeleteNamespace`
+| `GET` · `DELETE /tables/{tableBucketARN}/namespaces/{namespace}`
+| Returns namespace properties or deletes an empty namespace.
+
+| `CreateTable` / `ListTables`
+| `PUT /tables/{tableBucketARN}/namespaces/{namespace}/tables` · `GET .../tables`
+| Creates an **Apache Iceberg Format v2** table (generating initial `v1.metadata.json` with typed schema and partition spec) or lists tables.
+
+| `GetTable` / `DeleteTable` / `RenameTable`
+| `GET` · `DELETE .../tables/{name}` · `PUT .../tables/{name}/rename`
+| Returns table UUID, warehouse location, and current `metadataLocation`; deletes or atomically renames a table across namespaces.
+
+| `GetTableMetadataLocation` / `UpdateTableMetadataLocation`
+| `GET` · `PUT .../tables/{name}/metadata-location`
+| Atomic Compare-And-Swap (`versionToken`) pointer advancement for concurrent Iceberg writers; stale tokens fail closed with **`409 Conflict`**.
+
+| `Put/Get/DeleteTablePolicy`
+| `PUT` · `GET` · `DELETE .../tables/{name}/policy`
+| Manages per-table resource-based JSON access policies.
+
+| `Put/GetTableMaintenanceConfiguration` & `GetTableMaintenanceJobStatus`
+| `PUT`/`GET .../tables/{name}/maintenance` · `GET .../tables/{name}/maintenance-job-status`
+| Configures `icebergCompaction` and `icebergSnapshotManagement` (`minSnapshotsToKeep`, `maxSnapshotAgeHours`) executed on the background maintenance calendar and inspects last-run status.
+|===
+
+=== 6.2 Apache Iceberg REST Catalog v1 Endpoints (`/iceberg/v1`)
+
+[%header,cols="2,3,4"]
+|===
+| Endpoint | HTTP Method & Path | Iceberg Engine Semantics
+
+| `GetConfig`
+| `GET /iceberg/v1/config?warehouse={bucket}`
+| Negotiates catalog `defaults` and warehouse `prefix` for DuckDB, PyIceberg, Polars, Spark, and Trino.
+
+| `Namespaces`
+| `GET`/`POST /iceberg/v1/{prefix}/namespaces`, `GET`/`HEAD`/`DELETE .../{ns}`, `POST .../{ns}/properties`
+| Full Iceberg REST v1 namespace lifecycle and property updates.
+
+| `Tables & Atomic Commit`
+| `GET`/`POST /iceberg/v1/{prefix}/namespaces/{ns}/tables`, `GET`/`HEAD`/`DELETE .../{table}`, `POST .../{table}`
+| Loads `TableMetadata` v2 and commits schema/partition/snapshot updates enforcing `assert-create`, `assert-table-uuid`, `assert-ref-snapshot-id`, `assert-last-assigned-field-id`, and `assert-default-spec-id` via atomic CAS (Ratis-replicated in HA3 cluster mode).
+
+| `Multi-Table Transaction`
+| `POST /iceberg/v1/{prefix}/transactions/commit`
+| Atomically commits coordinated snapshot changes across multiple Iceberg tables in one CAS transaction (`409 CommitFailedException` on any requirement violation).
+
+| `Rename & Metrics`
+| `POST /iceberg/v1/{prefix}/tables/rename` · `POST .../{table}/metrics`
+| Atomic table rename and scan/commit telemetry ingestion.
+|===
+
+[source,sql]
+----
+-- Connect DuckDB directly to Magrathea's built-in Iceberg REST Catalog & Parquet Range-GET pushdown
+INSTALL iceberg; INSTALL httpfs;
+LOAD iceberg;    LOAD httpfs;
+
+CREATE SECRET magrathea_s3 (
+  TYPE S3, KEY_ID 'admin', SECRET 'change-me-local',
+  ENDPOINT '127.0.0.1:8080', URL_STYLE 'path', USE_SSL false
+);
+
+ATTACH 'analytics_wh' AS lake (
+  TYPE ICEBERG,
+  ENDPOINT 'http://127.0.0.1:8080/iceberg/v1',
+  AUTHORIZATION_TYPE 'none'
+);
+
+SELECT region, sum(amount) FROM lake.sales.orders_2026 GROUP BY region;
+----
+
+---
+
+== 7. Sibling Protocols, STS Federation & Admin Control Plane APIs
+
+=== 7.1 Magrathea Drive Real-Time Sync Protocol (`/sync/v1`)
+
+* `GET /sync/v1/{bucket}/changes?cursor={seq}&limit={n}` — returns ordered cross-protocol mutations (`PUT`, `DELETE`, `MOVE`, `REWIND`) whether written via S3, WebDAV, SMB, Time Machine, or Drive.
+* `GET /sync/v1/{bucket}/stream?cursor={seq}` — Server-Sent Events (`text/event-stream`) pushing delta notifications in `< 1 s`.
+* `GET /sync/v1/{bucket}/placeholders?prefix=` — lightweight metadata descriptors for *0-byte Files On-Demand*, hydrated on first read via standard `HTTP 206 Range GET`.
+* `PUT /sync/v1/{bucket}/files/{*key}` — conflict-safe upload enforcing `If-Match` (preserving offline collisions safely as `.conflict-local`).
+* `POST /sync/v1/{bucket}/move` — `O(1)` zero-copy server-side file or folder prefix move.
+* `POST /sync/v1/{bucket}/rewind` — 1-click restoration of a prior `versionId` as the new head version.
+
+=== 7.2 WebDAV (`/webdav/{bucket}/{*key}`), SMB VFS & Native Apple Time Machine
+
+* **WebDAV (RFC 4918 on `:8080/webdav`):** `OPTIONS`, `PROPFIND` (`Depth: 0`, `1`, `infinity`), `PROPPATCH` (custom dead properties mapped to `x-amz-meta-*`), `MKCOL`, `GET` (with `Range`), `HEAD`, `PUT` (automatic internal switch to S3 Multipart Upload above configurable threshold), `DELETE`, `COPY`, zero-copy collection `MOVE`, and cooperative `LOCK` / `UNLOCK` (read-only WORM guard + `x-amz-meta-magrathea-lock-*` lease).
+* **Native Zero-Samba Apple Time Machine (`:10445` + UDP `:5353`):** pure-Java SMB 3.0.2/3.1.1 dialect with Apple `AAPL` create context (`kAAPL_SUPPORTS_READ_DIR_ATTR`, `F_FULLFSYNC`), RFC 6762/6763 mDNS `_adisk._tcp.local.` (`adVF=0x82`) auto-discovery, and Durable Handle v2 (`DH2Q`/`DH2C`) surviving mid-band Wi-Fi drops.
+
+=== 7.3 AWS STS Federation (`POST /sts`) & Admin Control Plane (`:8081/admin`)
+
+* **`POST /sts` (`Action=AssumeRoleWithWebIdentity` / `AssumeRoleWithKerberos`):** exchanges OIDC JWTs or Kerberos SPNEGO tickets (`Authorization: Negotiate`) for short-lived `ASIA...` credentials (`AccessKeyId`, `SecretAccessKey`, `SessionToken`, `Expiration`).
+* **Admin Control Plane (`:8081/admin/**`):**
+  * `GET /admin/health`, `/admin/live`, `/admin/ready` — orchestration probes.
+  * `GET /admin/storage-policies`, `GET /admin/storage-policies/{policyId}`, `POST /admin/storage-policies/validate` — returns full 4-stage pipeline descriptors, canonical `parameterHash`, `canonicalParameterDescriptor`, `interchangeableStorageClasses`, and fail-closed dry-run validation.
+  * `GET`/`POST`/`DELETE /admin/security/tokens` — issues and revokes scoped `mgt_adm_...` Admin API tokens (`admin:read`, `bucket:manage`, `admin:write`).
+  * `GET`/`POST`/`DELETE /admin/security/access-keys` & `POST /admin/security/s3-keys/rotate` — manages human/service credentials and online additive local key-ring rotation.
+  * `GET`/`PUT /admin/capacity/{bucket}`, `GET /admin/storage-devices`, `GET /admin/disk-sets`, `GET /admin/data-hygiene`, `GET /admin/observability`, `GET`/`POST /admin/cluster/membership`.

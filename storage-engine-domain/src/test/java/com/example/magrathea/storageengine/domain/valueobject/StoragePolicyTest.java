@@ -133,4 +133,41 @@ class StoragePolicyTest {
                 Optional.empty(),
                 ReplicationConfig.of(5)));
     }
+
+    @Test
+    void distinctStorageClassesWithIdenticalParametersHaveIdenticalHashAndAreInterchangeable() {
+        StoragePolicy standardEc = StoragePolicy.of(
+                StorageClassId.STANDARD,
+                Optional.of(DedupConfig.of(DedupScope.GLOBAL_LEVEL, FingerprintAlgorithm.SHA256, 1_048_576L, ChunkAlignment.NONE)),
+                Optional.of(CompressionConfig.of(CompressionAlgorithm.ZSTD, 3)),
+                Optional.of(EncryptionPolicy.of(EncryptionAlgorithm.AES_GCM, Optional.of(KeyReference.of("vault-key-1")))),
+                Optional.of(ErasureCodingConfig.of(4, 2)),
+                ReplicationConfig.of(1),
+                DurabilityProfile.GROUP_COMMIT_FSYNC);
+
+        StoragePolicy aliasStorageClass = StoragePolicy.of(
+                StorageClassId.of("TEAM_HOT_ENCRYPTED_EC42"),
+                Optional.of(DedupConfig.of(DedupScope.GLOBAL_LEVEL, FingerprintAlgorithm.SHA256, 1_048_576L, ChunkAlignment.NONE)),
+                Optional.of(CompressionConfig.of(CompressionAlgorithm.ZSTD, 3)),
+                Optional.of(EncryptionPolicy.of(EncryptionAlgorithm.AES_GCM, Optional.of(KeyReference.of("vault-key-1")))),
+                Optional.of(ErasureCodingConfig.of(4, 2)),
+                ReplicationConfig.of(1),
+                DurabilityProfile.GROUP_COMMIT_FSYNC);
+
+        StoragePolicy differentParity = StoragePolicy.of(
+                StorageClassId.of("TEAM_COLD_EC84"),
+                Optional.of(DedupConfig.of(DedupScope.GLOBAL_LEVEL, FingerprintAlgorithm.SHA256, 1_048_576L, ChunkAlignment.NONE)),
+                Optional.of(CompressionConfig.of(CompressionAlgorithm.ZSTD, 3)),
+                Optional.of(EncryptionPolicy.of(EncryptionAlgorithm.AES_GCM, Optional.of(KeyReference.of("vault-key-1")))),
+                Optional.of(ErasureCodingConfig.of(8, 4)),
+                ReplicationConfig.of(1),
+                DurabilityProfile.GROUP_COMMIT_FSYNC);
+
+        assertTrue(standardEc.parameterHash().startsWith("sha256:"));
+        assertEquals(71, standardEc.parameterHash().length());
+        assertEquals(standardEc.parameterHash(), aliasStorageClass.parameterHash());
+        assertTrue(standardEc.isParameterInterchangeableWith(aliasStorageClass));
+        assertNotEquals(standardEc.parameterHash(), differentParity.parameterHash());
+        assertFalse(standardEc.isParameterInterchangeableWith(differentParity));
+    }
 }

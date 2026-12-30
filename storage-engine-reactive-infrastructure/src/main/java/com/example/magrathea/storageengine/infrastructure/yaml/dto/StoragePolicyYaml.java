@@ -20,6 +20,13 @@ public class StoragePolicyYaml {
     /** Maps to {@code StorageClassId.value()}, e.g. {@code "STANDARD"} or {@code "MINIO_STANDARD"}. */
     public String storageClassId;
 
+    /**
+     * Optional canonical {@code sha256:<64-hex>} fingerprint of all pipeline stage parameters.
+     * When declared in YAML, {@code YamlStoragePolicyCatalog} verifies it fail-closed against the
+     * computed {@code StoragePolicy.parameterHash()}; when omitted, it is computed automatically.
+     */
+    public String parameterHash;
+
     /** Compression configuration; {@code null} means no compression. */
     public CompressionYaml compression;
 

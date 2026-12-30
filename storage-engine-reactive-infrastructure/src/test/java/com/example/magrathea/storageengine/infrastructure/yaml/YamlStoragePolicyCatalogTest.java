@@ -9,6 +9,7 @@ import reactor.test.StepVerifier;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -330,5 +331,56 @@ class YamlStoragePolicyCatalogTest {
 
         StepVerifier.create(catalog.findAll())
                 .verifyComplete();
+    }
+
+    @Test
+    void savesSeparateYamlFilesWithParameterHashAndDetectsInterchangeableStorageClasses(@TempDir Path dir)
+            throws IOException {
+        StoragePolicy primary = StoragePolicy.of(
+                StorageClassId.STANDARD,
+                Optional.empty(),
+                Optional.of(com.example.magrathea.storageengine.domain.valueobject.CompressionConfig.of(
+                        com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm.ZSTD, 3)),
+                Optional.empty(),
+                Optional.of(com.example.magrathea.storageengine.domain.valueobject.ErasureCodingConfig.of(4, 2)),
+                com.example.magrathea.storageengine.domain.valueobject.ReplicationConfig.of(1));
+
+        StoragePolicy interchangeableAlias = StoragePolicy.of(
+                StorageClassId.of("ANALYTICS_ZSTD_EC42"),
+                Optional.empty(),
+                Optional.of(com.example.magrathea.storageengine.domain.valueobject.CompressionConfig.of(
+                        com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm.ZSTD, 3)),
+                Optional.empty(),
+                Optional.of(com.example.magrathea.storageengine.domain.valueobject.ErasureCodingConfig.of(4, 2)),
+                com.example.magrathea.storageengine.domain.valueobject.ReplicationConfig.of(1));
+
+        Path fileA = YamlStoragePolicyCatalog.savePolicyToSeparateYamlFile(dir, "standard-zstd", "1.0", primary);
+        Path fileB = YamlStoragePolicyCatalog.savePolicyToSeparateYamlFile(dir, "analytics-zstd", "1.0", interchangeableAlias);
+
+        assertThat(fileA).isRegularFile();
+        assertThat(fileB).isRegularFile();
+        assertThat(Files.readString(fileA)).contains("parameterHash:");
+
+        YamlStoragePolicyCatalog catalog = new YamlStoragePolicyCatalog(dir);
+        StepVerifier.create(catalog.findInterchangeableWith(StorageClassId.STANDARD).collectList())
+                .assertNext(matches -> assertThat(matches)
+                        .extracting(p -> p.id().value())
+                        .containsExactlyInAnyOrder("STANDARD", "ANALYTICS_ZSTD_EC42"))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsTamperedYamlParameterHashFailClosed(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("tampered.yaml"), """
+                policyId: tampered
+                storageClassId: STANDARD
+                parameterHash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                replication:
+                  factor: 1
+                """);
+
+        assertThatThrownBy(() -> new YamlStoragePolicyCatalog(dir))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("parameterHash mismatch");
     }
 }

@@ -968,10 +968,13 @@ async function inspectObject(key: string): Promise<void> {
   shareTargetKey.value = undefined
   historyTargetKey.value = undefined
   try {
-    const [downloaded, tags, hold] = await Promise.all([
-      s3Client.value.downloadObject(currentBucket.value, key),
+    const wormEnabled = Boolean(bucketProfiles.value[currentBucket.value]?.objectLock?.enabled)
+    const downloaded = await s3Client.value.downloadObject(currentBucket.value, key)
+    const [tags, hold] = await Promise.all([
       s3Client.value.getObjectTagging(currentBucket.value, key).catch(() => []),
-      s3Client.value.getObjectLegalHold(currentBucket.value, key).catch(() => 'OFF' as const),
+      wormEnabled
+        ? s3Client.value.getObjectLegalHold(currentBucket.value, key, downloaded.versionId).catch(() => 'OFF' as const)
+        : Promise.resolve('OFF' as const),
     ])
     inspectedKey.value = key
     inspectedDownload.value = downloaded
@@ -990,10 +993,19 @@ async function inspectObject(key: string): Promise<void> {
 
 async function toggleInspectedLegalHold(): Promise<void> {
   if (!s3Client.value || !currentBucket.value || !inspectedKey.value || busy.value) return
+  if (!bucketProfiles.value[currentBucket.value]?.objectLock?.enabled) {
+    setError('WORM Object Lock required', new Error('Enable WORM Object Lock on this bucket before applying regulatory S3 Legal Hold.'))
+    return
+  }
   busy.value = true
   const next = inspectedLegalHold.value === 'ON' ? 'OFF' : 'ON'
   try {
-    await s3Client.value.putObjectLegalHold(currentBucket.value, inspectedKey.value, next)
+    await s3Client.value.putObjectLegalHold(
+      currentBucket.value,
+      inspectedKey.value,
+      next,
+      inspectedDownload.value?.versionId,
+    )
     inspectedLegalHold.value = next
     statusBanner.value = {
       tone: 'positive',
@@ -2271,11 +2283,14 @@ onMounted(() => {
               <div><span class="meta-kicker">Version</span><strong :title="inspectedDownload.versionId">{{ shortVersionId(inspectedDownload.versionId) }}</strong></div>
               <div>
                 <span class="meta-kicker">WORM Legal Hold</span>
-                <div class="btn-row">
+                <div v-if="currentBucket && bucketProfiles[currentBucket]?.objectLock?.enabled" class="btn-row">
                   <ShellBadge :tone="inspectedLegalHold === 'ON' ? 'warning' : 'neutral'" :label="inspectedLegalHold === 'ON' ? 'Locked (ON)' : 'Unlocked (OFF)'" />
                   <button class="mini-chip" type="button" :disabled="busy" @click="toggleInspectedLegalHold">
                     {{ inspectedLegalHold === 'ON' ? 'Release Hold' : 'Enable Hold' }}
                   </button>
+                </div>
+                <div v-else class="btn-row">
+                  <ShellBadge tone="neutral" label="Requires Bucket WORM Lock" />
                 </div>
               </div>
             </div>

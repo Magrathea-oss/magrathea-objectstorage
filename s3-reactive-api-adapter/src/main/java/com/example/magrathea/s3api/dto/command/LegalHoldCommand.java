@@ -11,6 +11,10 @@ public record LegalHoldCommand(
     @JacksonXmlProperty(localName = "Status")
     String status
 ) {
+    public boolean isValid() {
+        return "ON".equals(status) || "OFF".equals(status);
+    }
+
     public boolean isActive() {
         return "ON".equals(status);
     }

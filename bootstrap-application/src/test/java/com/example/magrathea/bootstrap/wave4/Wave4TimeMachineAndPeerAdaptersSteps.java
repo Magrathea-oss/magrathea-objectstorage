@@ -475,8 +475,8 @@ public final class Wave4TimeMachineAndPeerAdaptersSteps {
         assertTrue(layeringOut.contains("Module layering guard passed."));
     }
 
-    @Then("a lock acquired through Samba VFS or WebDAV is persisted as an authentic S3 LegalHold and Retention lease visible to S3 HeadObject and GetObjectLegalHold")
-    public void verifyS3LegalHoldLockCounterpart() throws Exception {
+    @Then("a cooperative lock acquired through Samba VFS or WebDAV is persisted as an S3 metadata lease visible to S3 HeadObject without mutating regulatory WORM LegalHold, while an active S3 LegalHold blocks cross-protocol writes and survives UNLOCK")
+    public void verifyS3MetadataLeaseAndRegulatoryLegalHoldSeparation() throws Exception {
         GatewayDelegationEnvelope env = signedEnvelope(GATEWAY_ID, GATEWAY_CRED, PRINCIPAL_ALICE, ALICE_DELEGATION_SECRET);
         AcquireLockResponse lock = blockingStub.acquireLock(AcquireLockRequest.newBuilder()
                 .setDelegation(env)
@@ -486,29 +486,52 @@ public final class Wave4TimeMachineAndPeerAdaptersSteps {
                 .build());
         assertTrue(lock.getLockToken().startsWith("opaquelocktoken:"));
 
-        // Query S3 ?legal-hold directly via SigV4 S3 HTTP!
-        HttpResponse<byte[]> lhGet = signedS3Request(
-                "GET", "/wave4-peer-bucket/doc.txt", "legal-hold=", new byte[0], Map.of());
-        assertEquals(200, lhGet.statusCode());
-        String lhXml = new String(lhGet.body(), StandardCharsets.UTF_8);
-        assertTrue(lhXml.contains("<Status>ON</Status>"), "Expected S3 LegalHold ON, got: " + lhXml);
+        // 1. S3 HeadObject exposes the cooperative lock token metadata, while regulatory S3 LegalHold remains untouched!
+        HttpResponse<byte[]> headDuringLease = signedS3Request(
+                "HEAD", "/wave4-peer-bucket/doc.txt", "", new byte[0], Map.of());
+        assertEquals(200, headDuringLease.statusCode());
+        assertEquals(lock.getLockToken(),
+                headDuringLease.headers().firstValue("x-amz-meta-magrathea-lock-token").orElse(""));
 
-        // WebDAV PUT without token fails with 423 Locked
+        HttpResponse<byte[]> lhDuringLease = signedS3Request(
+                "GET", "/wave4-peer-bucket/doc.txt", "legal-hold=", new byte[0], Map.of());
+        if (lhDuringLease.statusCode() == 200) {
+            assertFalse(new String(lhDuringLease.body(), StandardCharsets.UTF_8).contains("<Status>ON</Status>"),
+                    "Cooperative Samba/WebDAV lock must never mutate regulatory S3 WORM LegalHold");
+        }
+
+        // 2. WebDAV PUT without lock token fails with 423 Locked
         CurlResult blocked = runCurl("PUT", "/webdav/wave4-peer-bucket/doc.txt",
                 "blocked".getBytes(StandardCharsets.UTF_8), Map.of());
         assertEquals(423, blocked.status());
 
-        // Release via Samba -> S3 LegalHold transitions to OFF
+        // 3. Release cooperative lock via Samba
         blockingStub.releaseLock(ReleaseLockRequest.newBuilder()
                 .setDelegation(env)
                 .setBucket("wave4-peer-bucket")
                 .setKey("doc.txt")
                 .setLockToken(lock.getLockToken())
                 .build());
-        HttpResponse<byte[]> lhAfter = signedS3Request(
+
+        // 4. Apply an authentic regulatory S3 WORM PutObjectLegalHold ON: WebDAV PUT is blocked (423) and UNLOCK cannot clear it!
+        byte[] holdOnXml = "<LegalHold><Status>ON</Status></LegalHold>".getBytes(StandardCharsets.UTF_8);
+        HttpResponse<byte[]> putHold = signedS3Request(
+                "PUT", "/wave4-peer-bucket/doc.txt", "legal-hold=", holdOnXml, Map.of("Content-Type", "application/xml"));
+        assertEquals(200, putHold.statusCode());
+
+        CurlResult wormBlocked = runCurl("PUT", "/webdav/wave4-peer-bucket/doc.txt",
+                "worm-blocked".getBytes(StandardCharsets.UTF_8), Map.of());
+        assertEquals(423, wormBlocked.status());
+
+        HttpResponse<byte[]> lhStillOn = signedS3Request(
                 "GET", "/wave4-peer-bucket/doc.txt", "legal-hold=", new byte[0], Map.of());
-        assertEquals(200, lhAfter.statusCode());
-        assertTrue(new String(lhAfter.body(), StandardCharsets.UTF_8).contains("<Status>OFF</Status>"));
+        assertEquals(200, lhStillOn.statusCode());
+        assertTrue(new String(lhStillOn.body(), StandardCharsets.UTF_8).contains("<Status>ON</Status>"));
+
+        // Clear regulatory LegalHold cleanly via S3 PutObjectLegalHold OFF
+        byte[] holdOffXml = "<LegalHold><Status>OFF</Status></LegalHold>".getBytes(StandardCharsets.UTF_8);
+        assertEquals(200, signedS3Request(
+                "PUT", "/wave4-peer-bucket/doc.txt", "legal-hold=", holdOffXml, Map.of("Content-Type", "application/xml")).statusCode());
     }
 
     // ── Scenario 2: Concrete macOS Time Machine .sparsebundle Backup via Native C libmagrathea_vfs.so ──

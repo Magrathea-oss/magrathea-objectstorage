@@ -1,5 +1,9 @@
 package com.example.magrathea.storageengine.domain.valueobject;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Optional;
 
 public record StoragePolicy(
@@ -96,5 +100,58 @@ public record StoragePolicy(
             DurabilityProfile durabilityProfile) {
         return new StoragePolicy(
                 id, dedup, compression, encryption, erasureCoding, replication, durabilityProfile);
+    }
+
+    /**
+     * Canonical, storage-class-independent descriptor of every active stage and parameter of this
+     * modular saving pipeline ({@code DEDUP -> COMPRESS -> CRYPT -> REDUNDANCY + DURABILITY}).
+     */
+    public String canonicalParameterDescriptor() {
+        String dedupSpec = dedup
+                .map(d -> d.scope().name() + ":" + d.algorithm().name() + ":" + d.chunkSize() + ":" + d.alignment().name())
+                .orElse("NONE");
+        String compressSpec = compression
+                .map(c -> c.algorithm().name() + ":" + c.level())
+                .orElse("NONE");
+        String cryptSpec = encryption
+                .map(e -> e.algorithm().name() + ":" + e.defaultKeyReference().map(KeyReference::keyId).orElse("-"))
+                .orElse("NONE");
+        String redundancySpec = erasureCoding
+                .map(ec -> "EC:" + ec.dataBlocks() + "+" + ec.parityBlocks())
+                .orElseGet(() -> "REPL:" + replication.factor());
+        return "magrathea-pipeline-v1"
+                + "|dedup=" + dedupSpec
+                + "|compress=" + compressSpec
+                + "|crypt=" + cryptSpec
+                + "|redundancy=" + redundancySpec
+                + "|durability=" + durabilityProfile.name();
+    }
+
+    /**
+     * Deterministic {@code sha256:<64-hex>} fingerprint of all pipeline stage parameters.
+     *
+     * <p>Two distinct Storage Classes that share identical stage parameters yield the exact same
+     * {@code parameterHash} and are interchangeable without re-transcoding payload artifacts.</p>
+     */
+    public String parameterHash() {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(canonicalParameterDescriptor().getBytes(StandardCharsets.UTF_8));
+            return "sha256:" + HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 MessageDigest unavailable", e);
+        }
+    }
+
+    /**
+     * Returns {@code true} when {@code other} defines the exact same physical pipeline parameters
+     * (even if bound to a different {@link StorageClassId}), making the two Storage Classes
+     * interchangeable.
+     */
+    public boolean isParameterInterchangeableWith(StoragePolicy other) {
+        if (other == null) {
+            return false;
+        }
+        return this.parameterHash().equals(other.parameterHash());
     }
 }

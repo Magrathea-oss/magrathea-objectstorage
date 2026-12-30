@@ -756,13 +756,17 @@ public class AdminRouter {
                 return notConfigured(STORAGE_POLICY_CATALOG, "/admin/storage-policies");
             }
             return catalog.findAll()
-                .map(policy -> toPolicyMap(policy, null))
                 .collectList()
-                .flatMap(items -> ok(collectionResponse("storagePolicies", items,
-                    Map.of(
-                        "self", link("/admin/storage-policies"),
-                        "validate", link("/admin/storage-policies/validate", "POST"),
-                        "admin", link("/admin/health")))));
+                .flatMap(allPolicies -> {
+                    List<Map<String, Object>> items = allPolicies.stream()
+                        .map(policy -> toPolicyMap(policy, null, allPolicies))
+                        .toList();
+                    return ok(collectionResponse("storagePolicies", items,
+                        Map.of(
+                            "self", link("/admin/storage-policies"),
+                            "validate", link("/admin/storage-policies/validate", "POST"),
+                            "admin", link("/admin/health"))));
+                });
         }).onErrorResume(error -> serviceError(STORAGE_POLICY_CATALOG, error, "/admin/storage-policies"));
     }
 
@@ -773,8 +777,10 @@ public class AdminRouter {
             if (catalog == null) {
                 return notConfigured(STORAGE_POLICY_CATALOG, "/admin/storage-policies/" + id);
             }
-            return catalog.findById(id)
-                .map(policy -> toPolicyMap(policy, id))
+            return catalog.findAll()
+                .collectList()
+                .flatMap(allPolicies -> catalog.findById(id)
+                    .map(policy -> toPolicyMap(policy, id, allPolicies)))
                 .flatMap(this::ok)
                 .switchIfEmpty(notFound("storage-policy-not-found", "Storage policy not found: " + id,
                     "/admin/storage-policies/" + id,
@@ -783,12 +789,17 @@ public class AdminRouter {
     }
 
     private Mono<ServerResponse> validateStoragePolicy(ServerRequest request) {
+        StoragePolicyCatalog catalog = storagePolicyCatalog.getIfAvailable();
+        Mono<List<StoragePolicy>> allPoliciesMono = catalog == null
+            ? Mono.just(List.of())
+            : catalog.findAll().collectList().onErrorReturn(List.of());
         return request.bodyToMono(StoragePolicyCommand.class)
             .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body is required")))
-            .flatMap(command -> Mono.fromCallable(command::toDomain)
-                .map(policy -> validationResponse(true, toPolicyMap(policy, null), List.of()))
-                .onErrorResume(error -> Mono.just(validationResponse(false, null,
-                    List.of(validationError("storagePolicy", error.getMessage()))))))
+            .flatMap(command -> allPoliciesMono.flatMap(allPolicies ->
+                Mono.fromCallable(command::toDomain)
+                    .map(policy -> validationResponse(true, toPolicyMap(policy, null, allPolicies), List.of()))
+                    .onErrorResume(error -> Mono.just(validationResponse(false, null,
+                        List.of(validationError("storagePolicy", error.getMessage())))))))
             .flatMap(this::ok)
             .onErrorResume(error -> badRequest("invalid-storage-policy-validation-request",
                 error.getMessage(), "/admin/storage-policies/validate"));
@@ -1022,9 +1033,18 @@ public class AdminRouter {
         return Map.of("href", href, "method", method);
     }
 
-    private Map<String, Object> toPolicyMap(StoragePolicy policy, String catalogId) {
+    private Map<String, Object> toPolicyMap(StoragePolicy policy, String catalogId, List<StoragePolicy> allPolicies) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("storageClassId", policy.id().value());
+        map.put("parameterHash", policy.parameterHash());
+        map.put("canonicalParameterDescriptor", policy.canonicalParameterDescriptor());
+        List<String> interchangeable = allPolicies == null ? List.of() : allPolicies.stream()
+            .filter(other -> !other.id().equals(policy.id()) && policy.isParameterInterchangeableWith(other))
+            .map(other -> other.id().value())
+            .distinct()
+            .sorted()
+            .toList();
+        map.put("interchangeableStorageClasses", interchangeable);
         policy.dedup().ifPresent(dedup -> map.put("dedup", Map.of(
             "scope", dedup.scope().name(),
             "algorithm", dedup.algorithm().name(),

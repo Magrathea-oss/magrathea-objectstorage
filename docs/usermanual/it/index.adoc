@@ -38,7 +38,7 @@ docker run -d --name magrathea-storage \
   ghcr.io/magrathea-oss/magrathea-objectstorage:latest
 ----
 
-NOTE: Se ometti `MAGRATHEA_ROOT_ACCESS_KEY` e `MAGRATHEA_ROOT_SECRET_KEY`, al primo avvio Magrathea genera automaticamente una coppia di credenziali casuali e ne salva la ricevuta nel file protetto `magrathea-data/metadata/security/homelab-root-credentials.properties`.
+NOTE: Se ometti `MAGRATHEA_ROOT_ACCESS_KEY` e `MAGRATHEA_ROOT_SECRET_KEY`, al primo avvio Magrathea genera automaticamente una coppia di credenziali casuali e ne salva la ricevuta nel file YAML protetto `magrathea-data/metadata/security/homelab-root-credentials.yaml` (`0600`). Tutte le configurazioni (`application.yml`, `application-developer.yml`, `application-production.yml`) e le singole pipeline (`storage-policies/*.yaml`) sono salvate esclusivamente in formato YAML.
 
 === Opzione B — Stack Completo con Cartelle di Rete SMB
 
@@ -95,7 +95,7 @@ image::03-workspace-files-preview.png[Finestra del browser su http://127.0.0.1:8
 
 * **Upload di file e intere cartelle con barra progresso:** trascina file o intere cartelle nidificate nell'area tratteggiata (o usa **Upload files** / **Upload folder**). I tipi MIME vengono riconosciuti automaticamente e i file grandi usano il caricamento Multipart con avanzamento in tempo reale.
 * **Ricerca, Ordinamento, Vista Griglia, Selezione Multipla e Rinomina/Sposta:** filtra i file all'istante, ordinali per nome/dimensione/data, passa tra vista **List** e **Grid**, seleziona più file con le checkbox per download/eliminazione multipla e rinomina o sposta file e cartelle lato server senza ricaricarli.
-* **Inspector avanzato, WORM Legal Hold e Tag:** clicca su un file per visualizzare tabelle CSV, Markdown, JSON, codice, immagini o PDF direttamente nella pagina, attivare il blocco **WORM Legal Hold** sul singolo documento e salvare tag personalizzati.
+* **Inspector avanzato, WORM Legal Hold e Tag:** clicca su un file per visualizzare tabelle CSV, Markdown, JSON, codice, immagini o PDF direttamente nella pagina, attivare il blocco **WORM Legal Hold** sulla specifica versione (disponibile esclusivamente sui bucket creati con **WORM Object Lock** attivo e rigorosamente separato dai lock cooperativi temporanei di WebDAV/SMB) e salvare tag personalizzati.
 
 ---
 
@@ -281,7 +281,84 @@ image::09-admin-data-hygiene.png[Finestra del browser su http://127.0.0.1:8081/a
 
 ---
 
-== 7. Corollario: Scenari Pratici d'Uso Quotidiano
+== 7. Pipeline Modulare, File YAML Separati e Intercambiabilità tramite `parameterHash`
+
+Ogni bucket — accessibile contemporaneamente via **S3**, **WebDAV**, **SMB**, **Apple Time Machine nativo** e **Magrathea Drive** — elabora i dati tramite una **pipeline reversibile a 4 tasselli componibili**, dove **ogni singola pipeline è salvata in un file YAML separato** (`storage-policies/<policy-id>.yaml`: `plain-streaming.yaml`, `minio-standard.yaml`, `zstd-archive.yaml`, `encrypted-aes-gcm.yaml`, `paranoid-post-quantum.yaml`).
+
+=== Doppia Identità della Pipeline: `storageClassId` + `parameterHash` SHA-256
+
+Ogni pipeline è identificata sia dal proprio **`storageClassId`** (es. `STANDARD`, `ZSTD_ARCHIVE`, `PARANOID_MODE`) sia da un **`parameterHash`** deterministico (`sha256:<64-hex>`) calcolato su tutti i parametri dei tasselli (`dedup`, `compression`, `encryption`, `replication`/`erasureCoding`, `durability`):
+
+* **Intercambiabilità senza ricodifica:** due Storage Class diverse (salvate in due file `.yaml` distinti, es. `ZSTD_ARCHIVE` e `ARCHIVIO_AMMINISTRAZIONE`) che configurano gli stessi parametri producono **esattamente lo stesso `parameterHash`**. Magrathea le riconosce automaticamente come **intercambiabili** (`interchangeableStorageClasses` in `/admin/storage-policies`) senza dover riscrivere o ricodificare i dati su disco.
+* **Grafico Animato Multicolore ed Editor YAML Cliccabile:** nella sezione dedicata del portale (`https://magrathea-oss.github.io/object-storage/pipeline/`) è disponibile il diagramma animato ad alto contrasto cromatico e l'editor interattivo in cui cliccare i singoli blocchi della pipeline per generare direttamente il file `.yaml` dello Storage Class con calcolo live del `parameterHash`.
+
+=== Dettaglio di Ogni Tassello della Pipeline (Cosa fa, a cosa serve, opzioni YAML)
+
+[%header,cols="2,3,4"]
+|===
+| Tassello | Cosa fa e a cosa serve | Opzioni YAML a corredo
+
+| **`1. DEDUP`** *(Deduplicazione a finestra SHA-256)*
+| Suddivide lo stream in finestre indirizzate dal contenuto e protette dai pin concorrenti `DedupArtifactPinRegistry`, salvando una sola volta i blocchi duplicati tra backup, VM e archivi.
+| `dedup.enabled` (`true\|false`), `dedup.scope` (`BUCKET` o `GLOBAL`), `dedup.chunkSizeBytes` (`4096..4194304`, default `65536`), `dedup.algorithm` (`SHA256`).
+
+| **`2. COMPRESS`** *(Compressione in streaming)*
+| Comprime in tempo reale ogni frame limitato *prima* della cifratura e del Reed-Solomon (poiché un flusso già cifrato non è più comprimibile). Ideale per log, CSV/JSON/Parquet e backup.
+| `compression.enabled` (`true\|false`), `compression.algorithm` (`ZSTD`, `LZ4`, `GZIP`, `NONE`), `compression.level` (`ZSTD`: `1..22` default `3`; `LZ4`: `1`; `GZIP`: livello fisso JDK `6`).
+
+| **`3. CRYPT`** *(Cifratura autenticata a frame)*
+| Cifra frame da 64 KiB vincolando nell'AAD identità oggetto e ordinale del frame per rifiutare fail-closed manomissioni, scambi o troncamenti.
+| `encryption.enabled` (`true\|false`), `encryption.mode` (`NONE`, `AES_GCM`, `SSE_S3`, `SSE_KMS`, `ML_KEM_768_AES_256_GCM`, `ML_KEM_1024_AES_256_GCM`), `encryption.keyReference`. **Nota:** `PARANOID_MODE` accetta esclusivamente algoritmi Post-Quantum `ML_KEM_*`.
+
+| **`4. ERASURE_CODING`** *(Reed-Solomon sistematico `GF(2^8)`)*
+| Codifica i frame già deduplicati e compressi in `k` data shard + `m` parity shard (`4+2` = solo `1,5×` di spazio occupato tollerando 2 guasti qualsiasi, contro il `3,0×` della replica intera), con fast-path zero-parità in lettura sana.
+| `erasureCoding.enabled` (`true\|false`), `erasureCoding.dataBlocks` (`k`), `erasureCoding.parityBlocks` (`m`), `replication.factor` (`1` con EC attivo), `durability.mode` (`ASYNC_OS_CACHE` o `STRICT_SYNC`).
+|===
+
+---
+
+== 8. Blocco Completo S3 Tables & Data Lakehouse Apache Iceberg (`/tables` e `/iceberg/v1`)
+
+Magrathea integra nativamente sulla porta `:8080` l'intero blocco **AWS S3 Tables (`/tables`)** e **Apache Iceberg REST Catalog v1 (`/iceberg/v1`)**, affiancati dalla vista visuale **Tables & Lakehouse** (`/workspace?section=tables`):
+
+* **Control Plane Completo `s3tables` (`/tables`):** `Create/List/Get/DeleteTableBucket`, `Put/Get/DeleteTableBucketPolicy`, `Create/List/Get/DeleteNamespace`, `Create/List/Get/DeleteTable`, `RenameTable` (`/tables/.../rename`), `Get/UpdateTableMetadataLocation` con CAS `versionToken` (`409 Conflict` su collisioni), `Put/Get/DeleteTablePolicy`, `Put/GetTableMaintenanceConfiguration` (`icebergCompaction`, `icebergSnapshotManagement`) e `GetTableMaintenanceJobStatus`.
+* **Catalogo Apache Iceberg REST v1 (`/iceberg/v1`):** `GET /iceberg/v1/config`, CRUD Namespace, caricamento `TableMetadata` Format v2, commit atomici CAS (`assert-ref-snapshot-id`, `assert-table-uuid`) e transazioni multi-tabella `/iceberg/v1/{prefix}/transactions/commit`.
+* **Pushdown Colonnare Parquet (`PAR1`) e Bridge `s3_metadata`:** DuckDB, PyIceberg, Polars, Spark e Trino leggono via `HTTP 206 Range GET` solo footer e colonne richieste, interrogando anche le tabelle live `s3_metadata.journal` e `s3_metadata.inventory` generate dai bucket S3 (`?metadataTable`).
+
+---
+
+== 9. ACL S3, Uso Corretto di WORM `LegalHold` e Scelte Crittografiche
+
+=== Tutte le ACL S3 (`.acl.yaml`) e `ObjectOwnership`
+
+* **7 Canned ACL (`x-amz-acl`):** `private` (predefinita), `public-read`, `public-read-write`, `authenticated-read`, `bucket-owner-read`, `bucket-owner-full-control` e `log-delivery-write`.
+* **Grant XML Espliciti (`?acl`) in YAML:** supporto completo a `CanonicalUser`, gruppi predefiniti (`AllUsers`, `AuthenticatedUsers`, `LogDelivery`) e permessi `FULL_CONTROL`, `READ`, `WRITE`, `READ_ACP`, `WRITE_ACP`, salvati come sidecar YAML `.acl.yaml`.
+* **`ObjectOwnership = BucketOwnerEnforced`:** modalità consigliata che disabilita le ACL legacy (`400 AccessControlListNotSupported`) delegando l'accesso esclusivamente a policy IAM/Bucket, `PublicAccessBlock` e ABAC.
+
+=== Separazione Rigorosa tra WORM `LegalHold` Normativo e Lock Cooperativi WebDAV / SMB
+
+* **`LegalHold` Normativo S3 (`GET`/`PUT /{bucket}/{key}?legal-hold[&versionId=V]`):** richiede `s3:GetObjectLegalHold` / `s3:PutObjectLegalHold`, esige un **bucket con WORM Object Lock abilitato** e valida in modo fail-closed `<LegalHold><Status>ON|OFF</Status></LegalHold>` (restituendo `400 MalformedXML` su qualsiasi XML non valido).
+* **Lease Cooperativi Multi-Protocollo:** i comandi `LOCK`/`UNLOCK` di WebDAV e i lease file di SMB verificano in **sola lettura** eventuali vincoli WORM `LegalHold`/`Retention` e salvano i lock temporanei esclusivamente nei metadati `x-amz-meta-magrathea-lock-*`: nessun `UNLOCK` può mai rimuovere o indebolire un `LegalHold` normativo S3.
+
+=== Scelte Crittografiche Classiche e Post-Quantum NIST
+
+* **Profilo Classico ad Alte Prestazioni:** `AES_GCM` nella pipeline (`MAGCRYP1` `AES-256-GCM` a frame da 64 KiB), `SSE-S3` (`AES256` con rotazione online delle chiavi), `SSE-C` (chiave fornita dal client) e `SSE-KMS` (`aws:kms` tramite Vault Transit).
+* **Profilo Post-Quantum NIST FIPS 203 / 204 / 205:** `ML_KEM_768_AES_256_GCM` (`ML-KEM-768 + ML-DSA-65`) e `ML_KEM_1024_AES_256_GCM` (`ML-KEM-1024 + ML-DSA-87`, default di **`PARANOID_MODE`**, che rifiuta fail-closed qualsiasi algoritmo non Post-Quantum), sigilli `Ed25519 + ML-DSA-65 + SLH-DSA-SHA2-128s` su Audit Log/WORM/stub freddi, trasporto WAN `X25519MLKEM768` e re-wrapping zero-copy degli header DEK verso `ML-KEM-1024`.
+
+---
+
+== 10. Configurazione Integrale in YAML e Riferimento API Completo
+
+Tutte le configurazioni di Magrathea sono salvate in file **YAML**:
+
+* `bootstrap-application/src/main/resources/application.yml`, `application-developer.yml` e `application-production.yml`.
+* `storage-policies/<policy-id>.yaml` (**un file YAML separato per ogni pipeline**), `storage-devices.yaml` e `disk-sets.yaml`.
+* `metadata/security/homelab-root-credentials.yaml` (`0600`) e sidecar `*.acl.yaml`.
+* **Capitolo API Completo (Operazione per Operazione in stile AWS):** consulta `docs/api-reference.adoc` nel repository (e `https://magrathea-oss.github.io/object-storage/api/`) per l'elenco esaustivo ed esempi d'uso di tutte le 111 API S3, S3 Tables, Iceberg REST v1, Magrathea Drive (`/sync/v1`), WebDAV, SMB/Time Machine, STS e Admin.
+
+---
+
+== 11. Corollario: Scenari Pratici d'Uso Quotidiano
 
 Gli scenari seguenti mostrano come combinare in pochi minuti le funzioni descritte nei capitoli precedenti per le esigenze più comuni in casa, in studio o in un piccolo team.
 

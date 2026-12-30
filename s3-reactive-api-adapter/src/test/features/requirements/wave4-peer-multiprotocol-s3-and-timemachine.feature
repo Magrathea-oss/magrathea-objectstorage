@@ -6,7 +6,7 @@ Feature: Four pure peer inbound adapters (S3, WebDAV, Samba VFS, and Apple Time 
     Given a live Object Storage server with all 4 peer adapters (S3, WebDAV, Samba VFS, and Time Machine) enabled over untouched object-store-reactive-application
     When the architecture boundary and cross-protocol S3 lock counterpart are inspected on bucket "wave4-peer-bucket"
     Then all 4 sibling inbound adapters declare zero dependencies on each other and object-store-reactive-application remains untouched
-    And a lock acquired through Samba VFS or WebDAV is persisted as an authentic S3 LegalHold and Retention lease visible to S3 HeadObject and GetObjectLegalHold
+    And a cooperative lock acquired through Samba VFS or WebDAV is persisted as an S3 metadata lease visible to S3 HeadObject without mutating regulatory WORM LegalHold, while an active S3 LegalHold blocks cross-protocol writes and survives UNLOCK
 
   @REQ-WAVE4-002 @functional-requirement @samba @timemachine @multipart @range-read @implemented-and-validated
   Scenario: Native C libmagrathea_vfs.so executes the first concrete multi-pass macOS Time Machine sparsebundle backup and full post-restart restore over Samba VFS mapped 1-to-1 to S3 counterparts

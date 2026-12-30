@@ -16,12 +16,13 @@ if [[ -f "$ROOT/bootstrap-application/target/magrathea-objectstorage" ]]; then
   cp "$ROOT/bootstrap-application/target/magrathea-objectstorage" "$STAGE/bin/magrathea-objectstorage"
   chmod +x "$STAGE/bin/magrathea-objectstorage"
 fi
-if [[ -f "$ROOT/bootstrap-application/target/bootstrap-application-0.1.0-SNAPSHOT.jar" ]]; then
-  cp "$ROOT/bootstrap-application/target/bootstrap-application-0.1.0-SNAPSHOT.jar" "$STAGE/lib/magrathea-objectstorage.jar"
+if [[ -f "$ROOT/bootstrap-application/target/bootstrap-application-0.2.0-SNAPSHOT.jar" ]]; then
+  cp "$ROOT/bootstrap-application/target/bootstrap-application-0.2.0-SNAPSHOT.jar" "$STAGE/lib/magrathea-objectstorage.jar"
 fi
-if [[ -f "$ROOT/magrathea-cli/target/magrathea-cli-0.1.0-SNAPSHOT.jar" ]]; then
-  cp "$ROOT/magrathea-cli/target/magrathea-cli-0.1.0-SNAPSHOT.jar" "$STAGE/lib/magrathea-cli.jar"
+if [[ -f "$ROOT/magrathea-cli/target/magrathea-cli-0.2.0-SNAPSHOT.jar" ]]; then
+  cp "$ROOT/magrathea-cli/target/magrathea-cli-0.2.0-SNAPSHOT.jar" "$STAGE/lib/magrathea-cli.jar"
 fi
+cp "$ROOT"/storage-engine-reactive-infrastructure/src/main/resources/storage-policies/*.yaml "$STAGE/config/storage-policies/"
 
 cp "$ROOT/scripts/magrathea" "$STAGE/bin/magrathea"
 chmod +x "$STAGE/bin/magrathea"

@@ -37,6 +37,10 @@ architecture documentation.
 |Appendix G
 |link:../appendix-suite-goal-traceability.adoc[Suite Goal Traceability]
 |Magrathea Suite P00/G01–G30 requirement-to-goal traceability.
+
+|Appendix H
+|link:../../api-reference.adoc[Complete API, S3 Tables, ACL & Cryptographic Reference]
+|AWS-style operational reference for all 111 S3 operations, S3 Tables (`/tables`) & Apache Iceberg REST v1 (`/iceberg/v1`), all 7 Canned ACLs & XML grants, regulatory WORM `LegalHold` vs cooperative leases, pipeline `parameterHash` interchangeability, and classical + NIST Post-Quantum cryptography.
 |===
 
 === Additional Top-Level Documents
