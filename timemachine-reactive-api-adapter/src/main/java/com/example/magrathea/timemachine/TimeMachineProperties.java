@@ -25,6 +25,12 @@ public class TimeMachineProperties {
     private boolean developerProfileEnabled = false;
     private String developerPrincipal = "timemachine-developer";
     private List<String> advertisedBuckets = new ArrayList<>();
+    private boolean mdnsEnabled = true;
+    private String mdnsBindHost = "0.0.0.0";
+    private int mdnsPort = 5353;
+    private String mdnsAdvertiseAddress = "127.0.0.1";
+    private long durableHandleTimeoutMillis = 60_000L;
+    private int maxDetachedDurableHandles = 256;
 
     public boolean isEnabled() {
         return enabled;
@@ -120,5 +126,53 @@ public class TimeMachineProperties {
 
     public void setAdvertisedBuckets(List<String> advertisedBuckets) {
         this.advertisedBuckets = advertisedBuckets == null ? new ArrayList<>() : new ArrayList<>(advertisedBuckets);
+    }
+
+    public boolean isMdnsEnabled() {
+        return mdnsEnabled;
+    }
+
+    public void setMdnsEnabled(boolean mdnsEnabled) {
+        this.mdnsEnabled = mdnsEnabled;
+    }
+
+    public String getMdnsBindHost() {
+        return mdnsBindHost;
+    }
+
+    public void setMdnsBindHost(String mdnsBindHost) {
+        this.mdnsBindHost = mdnsBindHost;
+    }
+
+    public int getMdnsPort() {
+        return mdnsPort;
+    }
+
+    public void setMdnsPort(int mdnsPort) {
+        this.mdnsPort = mdnsPort;
+    }
+
+    public String getMdnsAdvertiseAddress() {
+        return mdnsAdvertiseAddress;
+    }
+
+    public void setMdnsAdvertiseAddress(String mdnsAdvertiseAddress) {
+        this.mdnsAdvertiseAddress = mdnsAdvertiseAddress;
+    }
+
+    public long getDurableHandleTimeoutMillis() {
+        return durableHandleTimeoutMillis;
+    }
+
+    public void setDurableHandleTimeoutMillis(long durableHandleTimeoutMillis) {
+        this.durableHandleTimeoutMillis = durableHandleTimeoutMillis;
+    }
+
+    public int getMaxDetachedDurableHandles() {
+        return maxDetachedDurableHandles;
+    }
+
+    public void setMaxDetachedDurableHandles(int maxDetachedDurableHandles) {
+        this.maxDetachedDurableHandles = maxDetachedDurableHandles;
     }
 }

@@ -17,16 +17,19 @@ Para ejecutar el servidor en su red local basta con **Docker** (o **Java 21**):
 
 * **Puerto `8081` — Interfaz Web:** incluye **User Workspace** (gestión diaria de archivos y buckets) y **Administration** (accesos, cuotas de espacio y estado del servidor).
 * **Puerto `8080` — Acceso a Datos (S3 y WebDAV):** empleado por la interfaz web, montajes WebDAV y herramientas de copia de seguridad.
-* **Puerto `445` — Carpetas de Red SMB (opcional):** disponible al ejecutar la pila Docker Compose con el módulo Samba VFS.
+* **Puerto `10445` (o mapeado `:445`) y UDP `5353` — Apple Time Machine Nativo sin Samba:** servicio SMB3 + `AAPL` + mDNS/Bonjour (`_adisk._tcp.local.`) integrado en Java puro (`TIMEMACHINE_API_ENABLED=true`) con descubrimiento automático en macOS y recuperación ante cortes Wi-Fi (`DH2Q`/`DH2C`).
+* **Puerto `445` — Carpetas de Red SMB Completas (pila Compose opcional):** disponible al ejecutar Docker Compose con el módulo Samba VFS.
 
-=== Opción A — Inicio Rápido en un Solo Comando (Docker)
+=== Opción A — Inicio Rápido en un Solo Comando (Docker, con Time Machine Nativo)
 
 [source,sh]
 ----
 docker run -d --name magrathea-storage \
-  -p 8080:8080 -p 8081:8081 \
+  -p 8080:8080 -p 8081:8081 -p 445:10445 -p 5353:5353/udp \
   -e SPRING_PROFILES_ACTIVE=storage-engine,developer \
   -e WEBDAV_API_ENABLED=true \
+  -e TIMEMACHINE_API_ENABLED=true \
+  -e TIMEMACHINE_MDNS_ADVERTISE_ADDRESS=<ip-lan-servidor> \
   -e MAGRATHEA_ROOT_ACCESS_KEY=admin \
   -e MAGRATHEA_ROOT_SECRET_KEY=change-me-local \
   -v ./magrathea-data:/app/data/storage-engine \
@@ -106,7 +109,7 @@ Pulse **Connect device** en cualquier bucket para obtener las direcciones listas
 
 * **macOS Finder (`Cmd + K`) y Explorador de Windows:** por **SMB** (`smb://<ip-servidor>/<bucket>`) o **WebDAV** (`http://<ip-servidor>:8080/webdav/<bucket>/`).
 * **Linux:** desde el gestor de archivos o mediante `mount -t cifs`.
-* **macOS Time Machine y herramientas CLI (`AWS CLI`, `rclone`):** comandos preconfigurados en sus respectivas pestañas.
+* **macOS Time Machine (descubrimiento Bonjour/mDNS sin Samba o SMB) y herramientas CLI (`AWS CLI`, `rclone`):** selección directa en *Ajustes del Sistema → General → Time Machine* con `TIMEMACHINE_API_ENABLED=true` o comandos preconfigurados en sus pestañas.
 
 .Asistente Connect Device con instrucciones listas para Finder, Windows Explorer y Linux
 image::06-workspace-connect-device.png[Ventana del navegador mostrando Connect devices en la pestaña SMB3 / Finder / Explorer]

@@ -17,16 +17,19 @@ Magrathea ObjectStore 是一款自托管存储服务器：您既可以在浏览�
 
 * **端口 `8081` — Web 控制台：** 提供 **User Workspace**（日常文件与存储桶管理）和 **Administration**（访问密钥、容量配额与系统状态）。
 * **端口 `8080` — 数据访问（S3 与 WebDAV）：** 供浏览器工作区、WebDAV 挂载及备份工具自动调用。
-* **端口 `445` — SMB 网络共享（可选）：** 使用 Docker Compose 启动包含 Samba VFS 网关的完整栈时启用。
+* **端口 `10445`（或映射 `:445`）与 UDP `5353` — 内置免 Samba 原生 Apple Time Machine：** 纯 Java SMB3 + `AAPL` + mDNS/Bonjour (`_adisk._tcp.local.`) 服务（`TIMEMACHINE_API_ENABLED=true`），支持 macOS 局域网自动发现与 Wi-Fi 断线续传（`DH2Q`/`DH2C`）。
+* **端口 `445` — 完整 SMB 网络共享（可选 Compose 堆栈）：** 使用 Docker Compose 启动包含 Samba VFS 网关的完整栈时启用。
 
-=== 方式 A — 单命令快速启动 (Docker)
+=== 方式 A — 单命令快速启动（Docker，含内置原生 Time Machine）
 
 [source,sh]
 ----
 docker run -d --name magrathea-storage \
-  -p 8080:8080 -p 8081:8081 \
+  -p 8080:8080 -p 8081:8081 -p 445:10445 -p 5353:5353/udp \
   -e SPRING_PROFILES_ACTIVE=storage-engine,developer \
   -e WEBDAV_API_ENABLED=true \
+  -e TIMEMACHINE_API_ENABLED=true \
+  -e TIMEMACHINE_MDNS_ADVERTISE_ADDRESS=<服务器局域网IP> \
   -e MAGRATHEA_ROOT_ACCESS_KEY=admin \
   -e MAGRATHEA_ROOT_SECRET_KEY=change-me-local \
   -v ./magrathea-data:/app/data/storage-engine \
@@ -106,7 +109,7 @@ image::05-workspace-version-rewind.png[浏览器展示 Version timeline & Rewind
 
 * **macOS 访达 (`Cmd + K`) 与 Windows 资源管理器：** 支持 **SMB** (`smb://<服务器IP>/<存储桶>`) 或 **WebDAV** (`http://<服务器IP>:8080/webdav/<存储桶>/`)。
 * **Linux：** 通过桌面文件管理器或 `mount -t cifs` 挂载。
-* **macOS Time Machine 与命令行工具 (`AWS CLI`、`rclone`)：** 在对应标签页中直接复制预填命令。
+* **macOS Time Machine（免 Samba Bonjour/mDNS 自动发现或 SMB）与命令行工具 (`AWS CLI`、`rclone`)：** 开启 `TIMEMACHINE_API_ENABLED=true` 后可在 macOS *系统设置 → 通用 → 时间机器* 中直接发现，也可在对应标签页复制预填命令。
 
 .Connect Device 助手提供适用于 macOS、Windows 与 Linux 的挂载地址
 image::06-workspace-connect-device.png[浏览器展示 Connect devices 面板中的 SMB3 / Finder / Explorer 标签页]

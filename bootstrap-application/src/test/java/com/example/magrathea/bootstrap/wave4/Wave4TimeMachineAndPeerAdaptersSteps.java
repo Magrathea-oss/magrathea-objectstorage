@@ -125,6 +125,10 @@ public final class Wave4TimeMachineAndPeerAdaptersSteps {
     private byte[] inlineSmallS3;
     private byte[] inlineSmallWebDav;
     private byte[] inlineOverflow80k;
+    private byte[] hybridSambaBand0;
+    private byte[] hybridResumedBand1;
+    private byte[] hybridInfoPlist;
+    private int mdnsDiscoveredSmbPort;
 
     @After
     public void cleanup() throws IOException {
@@ -1259,6 +1263,348 @@ public final class Wave4TimeMachineAndPeerAdaptersSteps {
         assertEquals(0, readLeInt(sendRawSmb2(in, out, 0x0006, msgId, treeId, sessionId, cl.array()), 8));
     }
 
+    // ── Scenario 8: Live UDP mDNS Discovery + SMB3 Durable Handle v2 (DH2Q/DH2C) + Samba <-> Native TM Migration ──
+
+    @When("an initial {string} backup is written over Samba VFS gRPC into share bucket {string} and discovered on the wire via live UDP mDNS {string}")
+    public void writeInitialSparsebundleViaSambaAndDiscoverViaLiveUdpMdns(
+            String bundleName, String shareBucket, String serviceType) throws Exception {
+        this.tmBucket = shareBucket;
+        assertEquals(200, signedS3Request("PUT", "/" + shareBucket, "", new byte[0], Map.of()).statusCode());
+
+        hybridInfoPlist = ("<plist><dict><key>CFBundleInfoDictionaryVersion</key><string>6.0</string>"
+                + "<key>band-size</key><integer>6291456</integer></dict></plist>").getBytes(StandardCharsets.UTF_8);
+        hybridSambaBand0 = computeExpectedSlice(6 * 1024 * 1024, 800, 1);
+
+        // 1. Seed MacStudioMigrate.sparsebundle over Samba VFS gRPC WriteObjectStream (simulating existing Samba TM backup)
+        streamViaGrpcToBucket(shareBucket, "PLAIN", bundleName + "/Info.plist", hybridInfoPlist);
+        streamViaGrpcToBucket(shareBucket, "PLAIN", bundleName + "/token",
+                "HYBRID-SAMBA-TO-NATIVE-TM-2026".getBytes(StandardCharsets.UTF_8));
+        streamViaGrpcToBucket(shareBucket, "PLAIN", bundleName + "/bands/0", hybridSambaBand0);
+
+        // 2. Discover shareBucket & SMB port over live UDP mDNS wire packet!
+        TimeMachineSmbServer tmServer = activeContext.getBean(TimeMachineSmbServer.class);
+        assertTrue(tmServer.isMdnsRunning(), "Expected live UDP mDNS responder to be active");
+        int mdnsUdpPort = tmServer.mdnsListeningPort();
+
+        byte[] dnsQuery = buildWireDnsPtrQuery(0x4242, serviceType);
+        byte[] dnsReply;
+        try (java.net.DatagramSocket udp = new java.net.DatagramSocket()) {
+            udp.setSoTimeout(5_000);
+            java.net.InetAddress lo = java.net.InetAddress.getByName("127.0.0.1");
+            udp.send(new java.net.DatagramPacket(dnsQuery, dnsQuery.length, lo, mdnsUdpPort));
+            byte[] buf = new byte[2048];
+            java.net.DatagramPacket pkt = new java.net.DatagramPacket(buf, buf.length);
+            udp.receive(pkt);
+            dnsReply = Arrays.copyOf(pkt.getData(), pkt.getLength());
+        }
+
+        String rawText = new String(dnsReply, StandardCharsets.ISO_8859_1);
+        assertTrue(rawText.contains("adVN=" + shareBucket) && rawText.contains("adVF=0x82"),
+                "Live UDP mDNS response must advertise adVN=" + shareBucket + " with adVF=0x82");
+        this.mdnsDiscoveredSmbPort = extractSrvPortFromMdnsWireReply(dnsReply);
+        assertEquals(timeMachineSmbPort, mdnsDiscoveredSmbPort,
+                "UDP mDNS SRV record must advertise the live TimeMachineSmbServer TCP port");
+    }
+
+    @When("a Time Machine SMB3 client opens {string} with Durable Handle v2 {string}, drops its TCP socket mid-band after 3 MiB, rejects a mismatched CreateGuid reconnect, reconnects via {string} to write the remaining 3 MiB, and commits via F_FULLFSYNC")
+    public void executeDurableHandleV2MidBandDisconnectAndReconnect(
+            String bandRelativePath, String dh2qTag, String dh2cTag) throws Exception {
+        int fullBandBytes = 6 * 1024 * 1024;
+        int halfBytes = 3 * 1024 * 1024;
+        hybridResumedBand1 = computeExpectedSlice(fullBandBytes, 801, 2);
+
+        byte[] createGuid16 = new byte[16];
+        for (int i = 0; i < 16; i++) {
+            createGuid16[i] = (byte) (0xA0 + i);
+        }
+        String smbPath = bandRelativePath.replace('/', '\\');
+        long persistentFileId;
+        long initialVolatileFileId;
+
+        // Session 1: Open with DH2Q, write first 3 MiB in 1 MiB chunks, then DROP TCP socket without CLOSE!
+        try (Socket sock1 = new Socket("127.0.0.1", mdnsDiscoveredSmbPort)) {
+            sock1.setSoTimeout(10_000);
+            DataInputStream in1 = new DataInputStream(sock1.getInputStream());
+            DataOutputStream out1 = new DataOutputStream(sock1.getOutputStream());
+            long msgId = 0;
+
+            SmbSessionIds s1 = negotiateAuthenticateAndConnectTree(in1, out1, tmBucket);
+            msgId = s1.nextMsgId;
+
+            ByteBuffer dh2qPayload = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+            dh2qPayload.putInt(60_000); // Timeout = 60s
+            dh2qPayload.putInt(0);      // Flags
+            dh2qPayload.putLong(0L);    // Reserved
+            dh2qPayload.put(createGuid16);
+            byte[] dh2qCtx = buildSingleCreateContext(dh2qTag, dh2qPayload.array());
+
+            byte[] crResp = sendRawCreate(
+                    in1, out1, msgId++, s1.treeId, s1.sessionId, smbPath, 5 /* FILE_OVERWRITE_IF */, 0x40, dh2qCtx);
+            assertEquals(0, readLeInt(crResp, 8), "SMB2_CREATE with DH2Q must succeed");
+            int rCtxOff = readLeInt(crResp, 64 + 80);
+            int rCtxLen = readLeInt(crResp, 64 + 84);
+            assertTrue(rCtxOff >= 152 && rCtxLen >= 24, "Expected DH2Q response create context");
+            assertEquals("DH2Q", new String(crResp, rCtxOff + 16, 4, StandardCharsets.US_ASCII));
+
+            persistentFileId = readLeLong(crResp, 64 + 64);
+            initialVolatileFileId = readLeLong(crResp, 64 + 72);
+
+            int chunk = 1024 * 1024;
+            for (int off = 0; off < halfBytes; off += chunk) {
+                byte[] slice = Arrays.copyOfRange(hybridResumedBand1, off, off + chunk);
+                ByteBuffer wr = ByteBuffer.allocate(48 + slice.length).order(ByteOrder.LITTLE_ENDIAN);
+                wr.putShort((short) 49).putShort((short) (64 + 48)).putInt(slice.length).putLong(off)
+                        .putLong(persistentFileId).putLong(initialVolatileFileId)
+                        .putInt(0).putInt(0).putShort((short) 0).putShort((short) 0).putInt(0)
+                        .put(slice);
+                assertEquals(0, readLeInt(sendRawSmb2(in1, out1, 0x0009, msgId++, s1.treeId, s1.sessionId, wr.array()), 8));
+            }
+            // Abruptly close sock1 without SMB2_FLUSH or SMB2_CLOSE (simulates Wi-Fi drop mid-band)!
+        }
+
+        // Wait briefly for server channel inactive handler to detach the durable handle
+        Thread.sleep(150);
+
+        // Session 2: Verify wrong CreateGuid DH2C fails closed WITHOUT destroying the detached durable handle,
+        // then reconnect with valid CreateGuid DH2C, write remaining 3 MiB, FLUSH (F_FULLFSYNC), and CLOSE!
+        try (Socket sock2 = new Socket("127.0.0.1", mdnsDiscoveredSmbPort)) {
+            sock2.setSoTimeout(10_000);
+            DataInputStream in2 = new DataInputStream(sock2.getInputStream());
+            DataOutputStream out2 = new DataOutputStream(sock2.getOutputStream());
+
+            SmbSessionIds s2 = negotiateAuthenticateAndConnectTree(in2, out2, tmBucket);
+            long msgId = s2.nextMsgId;
+
+            byte[] wrongGuid = Arrays.copyOf(createGuid16, 16);
+            wrongGuid[0] ^= 0x55;
+            ByteBuffer badDh2c = ByteBuffer.allocate(36).order(ByteOrder.LITTLE_ENDIAN);
+            badDh2c.putLong(persistentFileId).putLong(initialVolatileFileId).put(wrongGuid).putInt(0);
+            byte[] badResp = sendRawCreate(in2, out2, msgId++, s2.treeId, s2.sessionId,
+                    smbPath, 1 /* FILE_OPEN */, 0x40, buildSingleCreateContext(dh2cTag, badDh2c.array()));
+            assertEquals(0xC0000034, readLeInt(badResp, 8),
+                    "Mismatched CreateGuid DH2C reconnect must fail closed with STATUS_OBJECT_NAME_NOT_FOUND");
+
+            // Legitimate DH2C reconnect with exact CreateGuid
+            ByteBuffer goodDh2c = ByteBuffer.allocate(36).order(ByteOrder.LITTLE_ENDIAN);
+            goodDh2c.putLong(persistentFileId).putLong(initialVolatileFileId).put(createGuid16).putInt(0);
+            byte[] reconnResp = sendRawCreate(in2, out2, msgId++, s2.treeId, s2.sessionId,
+                    smbPath, 1 /* FILE_OPEN */, 0x40, buildSingleCreateContext(dh2cTag, goodDh2c.array()));
+            assertEquals(0, readLeInt(reconnResp, 8), "Valid DH2C Durable Handle v2 reconnect must succeed");
+            assertEquals(halfBytes, readLeLong(reconnResp, 64 + 48),
+                    "Reconnected durable handle must retain the exact 3 MiB staged EndOfFile");
+
+            long resumedPid = readLeLong(reconnResp, 64 + 64);
+            long resumedVid = readLeLong(reconnResp, 64 + 72);
+
+            int chunk = 1024 * 1024;
+            for (int off = halfBytes; off < fullBandBytes; off += chunk) {
+                byte[] slice = Arrays.copyOfRange(hybridResumedBand1, off, off + chunk);
+                ByteBuffer wr = ByteBuffer.allocate(48 + slice.length).order(ByteOrder.LITTLE_ENDIAN);
+                wr.putShort((short) 49).putShort((short) (64 + 48)).putInt(slice.length).putLong(off)
+                        .putLong(resumedPid).putLong(resumedVid)
+                        .putInt(0).putInt(0).putShort((short) 0).putShort((short) 0).putInt(0)
+                        .put(slice);
+                assertEquals(0, readLeInt(sendRawSmb2(in2, out2, 0x0009, msgId++, s2.treeId, s2.sessionId, wr.array()), 8));
+            }
+
+            // Apple Time Machine F_FULLFSYNC (SMB2_FLUSH) commits the 6 MiB band via auto-multipart to S3
+            ByteBuffer fl = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
+            fl.putShort((short) 24).putShort((short) 0).putInt(0).putLong(resumedPid).putLong(resumedVid);
+            assertEquals(0, readLeInt(sendRawSmb2(in2, out2, 0x0007, msgId++, s2.treeId, s2.sessionId, fl.array()), 8));
+
+            closeRawHandle(in2, out2, msgId, s2.treeId, s2.sessionId, reconnResp);
+        }
+    }
+
+    @Then("a fresh {string} SMB3 client connected to the mDNS-discovered port restores the complete {string} bit-for-bit across both the Samba-written and DH2C-resumed 6 MiB multipart bands")
+    public void verifyPostRestartMdnsAndHybridRestore(String smbclientBin, String bundleName) throws Exception {
+        // After server restart step, re-discover the new ephemeral SMB port via live UDP mDNS!
+        TimeMachineSmbServer tmServer = activeContext.getBean(TimeMachineSmbServer.class);
+        int postRestartMdnsPort = tmServer.mdnsListeningPort();
+        byte[] dnsQuery = buildWireDnsPtrQuery(0x5151, "_smb._tcp.local.");
+        int postRestartDiscoveredSmbPort;
+        try (java.net.DatagramSocket udp = new java.net.DatagramSocket()) {
+            udp.setSoTimeout(5_000);
+            java.net.InetAddress lo = java.net.InetAddress.getByName("127.0.0.1");
+            udp.send(new java.net.DatagramPacket(dnsQuery, dnsQuery.length, lo, postRestartMdnsPort));
+            byte[] buf = new byte[2048];
+            java.net.DatagramPacket pkt = new java.net.DatagramPacket(buf, buf.length);
+            udp.receive(pkt);
+            postRestartDiscoveredSmbPort = extractSrvPortFromMdnsWireReply(Arrays.copyOf(pkt.getData(), pkt.getLength()));
+        }
+        assertEquals(timeMachineSmbPort, postRestartDiscoveredSmbPort);
+
+        Path restoreDir = Files.createTempDirectory("magrathea-hybrid-tm-restore-");
+        try {
+            Files.createDirectories(restoreDir.resolve(bundleName).resolve("bands"));
+            Path rPlist = restoreDir.resolve(bundleName).resolve("Info.plist");
+            Path rToken = restoreDir.resolve(bundleName).resolve("token");
+            Path rBand0 = restoreDir.resolve(bundleName).resolve("bands/0");
+            Path rBand1 = restoreDir.resolve(bundleName).resolve("bands/1");
+
+            String cmds = String.join("; ",
+                    "get " + bundleName + "\\Info.plist " + rPlist,
+                    "get " + bundleName + "\\token " + rToken,
+                    "get " + bundleName + "\\bands\\0 " + rBand0,
+                    "get " + bundleName + "\\bands\\1 " + rBand1);
+
+            runCheckedProcess(restoreDir, List.of(
+                    smbclientBin,
+                    "//127.0.0.1/" + tmBucket,
+                    "-p", Integer.toString(postRestartDiscoveredSmbPort),
+                    "-U", ACCESS_KEY + "%" + SECRET_KEY,
+                    "-m", "SMB3",
+                    "--option=client min protocol=SMB3",
+                    "-c", cmds));
+
+            assertArrayEquals(hybridInfoPlist, Files.readAllBytes(rPlist));
+            assertEquals("HYBRID-SAMBA-TO-NATIVE-TM-2026", Files.readString(rToken));
+            assertArrayEquals(hybridSambaBand0, Files.readAllBytes(rBand0),
+                    "Samba-written 6 MiB band 0 restored over Native Time Machine SMB3 must match bit-for-bit");
+            assertArrayEquals(hybridResumedBand1, Files.readAllBytes(rBand1),
+                    "DH2C-resumed 6 MiB band 1 restored after server restart must match bit-for-bit");
+
+            // Also confirm S3 HEAD sees "-2" composite Multipart ETags on both 6 MiB bands!
+            HttpResponse<byte[]> h0 = signedS3Request("HEAD", "/" + tmBucket + "/" + bundleName + "/bands/0", "", new byte[0], Map.of());
+            HttpResponse<byte[]> h1 = signedS3Request("HEAD", "/" + tmBucket + "/" + bundleName + "/bands/1", "", new byte[0], Map.of());
+            assertEquals(200, h0.statusCode());
+            assertEquals(200, h1.statusCode());
+            assertTrue(h0.headers().firstValue("etag").orElse("").endsWith("-2\""));
+            assertTrue(h1.headers().firstValue("etag").orElse("").endsWith("-2\""));
+        } finally {
+            deleteRecursively(restoreDir);
+        }
+    }
+
+    private record SmbSessionIds(long sessionId, int treeId, long nextMsgId) {}
+
+    private SmbSessionIds negotiateAuthenticateAndConnectTree(
+            DataInputStream in, DataOutputStream out, String shareBucket) throws Exception {
+        long msgId = 0;
+        ByteBuffer negBody = ByteBuffer.allocate(38).order(ByteOrder.LITTLE_ENDIAN);
+        negBody.putShort((short) 36).putShort((short) 1).putShort((short) 1).putShort((short) 0)
+                .putInt(0x04).put(new byte[16]).putLong(0L).putShort((short) 0x0302);
+        assertEquals(0, readLeInt(sendRawSmb2(in, out, 0x0000, msgId++, 0, 0L, negBody.array()), 8));
+
+        byte[] type1 = buildMinimalNtlmType1();
+        ByteBuffer ss1 = ByteBuffer.allocate(24 + type1.length).order(ByteOrder.LITTLE_ENDIAN);
+        ss1.putShort((short) 25).put((byte) 0).put((byte) 1).putInt(0).putInt(0)
+                .putShort((short) 88).putShort((short) type1.length).putLong(0L).put(type1);
+        byte[] ss1Resp = sendRawSmb2(in, out, 0x0001, msgId++, 0, 0L, ss1.array());
+        long sessionId = readLeLong(ss1Resp, 40);
+        byte[] chal = extractChallengeFromSessionSetupResp(ss1Resp);
+
+        byte[] type3 = buildMinimalNtlmType3(ACCESS_KEY, SECRET_KEY, "MAGRATHEA", chal);
+        ByteBuffer ss2 = ByteBuffer.allocate(24 + type3.length).order(ByteOrder.LITTLE_ENDIAN);
+        ss2.putShort((short) 25).put((byte) 0).put((byte) 1).putInt(0).putInt(0)
+                .putShort((short) 88).putShort((short) type3.length).putLong(0L).put(type3);
+        assertEquals(0, readLeInt(sendRawSmb2(in, out, 0x0001, msgId++, 0, sessionId, ss2.array()), 8));
+
+        byte[] unc = ("\\\\127.0.0.1\\" + shareBucket).getBytes(StandardCharsets.UTF_16LE);
+        ByteBuffer tc = ByteBuffer.allocate(8 + unc.length).order(ByteOrder.LITTLE_ENDIAN);
+        tc.putShort((short) 9).putShort((short) 0).putShort((short) 72).putShort((short) unc.length).put(unc);
+        byte[] tcResp = sendRawSmb2(in, out, 0x0003, msgId++, 0, sessionId, tc.array());
+        assertEquals(0, readLeInt(tcResp, 8));
+        return new SmbSessionIds(sessionId, readLeInt(tcResp, 36), msgId);
+    }
+
+    private void streamViaGrpcToBucket(String bucket, String storageClass, String key, byte[] payload) throws Exception {
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicReference<Throwable> err = new AtomicReference<>();
+        StreamObserver<WriteObjectStreamChunk> reqObs = asyncStub.writeObjectStream(new StreamObserver<>() {
+            @Override
+            public void onNext(WriteObjectResponse value) {}
+
+            @Override
+            public void onError(Throwable t) {
+                err.set(t);
+                latch.countDown();
+            }
+
+            @Override
+            public void onCompleted() {
+                latch.countDown();
+            }
+        });
+        GatewayDelegationEnvelope env = signedEnvelope(GATEWAY_ID, GATEWAY_CRED, PRINCIPAL_ALICE, ALICE_DELEGATION_SECRET);
+        reqObs.onNext(WriteObjectStreamChunk.newBuilder()
+                .setHeader(WriteObjectStreamHeader.newBuilder()
+                        .setDelegation(env)
+                        .setBucket(bucket)
+                        .setKey(key)
+                        .setDeclaredLength(payload.length)
+                        .setStorageClass(storageClass)
+                        .build())
+                .build());
+        int step = 64 * 1024;
+        for (int pos = 0; pos < payload.length; pos += step) {
+            int len = Math.min(step, payload.length - pos);
+            reqObs.onNext(WriteObjectStreamChunk.newBuilder()
+                    .setChunkData(ByteString.copyFrom(payload, pos, len))
+                    .build());
+        }
+        reqObs.onCompleted();
+        assertTrue(latch.await(15, TimeUnit.SECONDS));
+        assertNull(err.get(), () -> "WriteObjectStream failed: " + err.get());
+    }
+
+    private static byte[] buildWireDnsPtrQuery(int txId, String fqdn) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(96);
+        ByteBuffer hdr = ByteBuffer.allocate(12);
+        hdr.putShort((short) txId).putShort((short) 0).putShort((short) 1)
+                .putShort((short) 0).putShort((short) 0).putShort((short) 0);
+        out.writeBytes(hdr.array());
+        String clean = fqdn.endsWith(".") ? fqdn.substring(0, fqdn.length() - 1) : fqdn;
+        for (String label : clean.split("\\.")) {
+            byte[] b = label.getBytes(StandardCharsets.UTF_8);
+            out.write(b.length);
+            out.writeBytes(b);
+        }
+        out.write(0);
+        ByteBuffer tail = ByteBuffer.allocate(4);
+        tail.putShort((short) 12); // PTR
+        tail.putShort((short) 1);  // IN
+        out.writeBytes(tail.array());
+        return out.toByteArray();
+    }
+
+    private static int extractSrvPortFromMdnsWireReply(byte[] pkt) {
+        ByteBuffer b = ByteBuffer.wrap(pkt);
+        int qd = b.getShort(4) & 0xffff;
+        int an = b.getShort(6) & 0xffff;
+        int ns = b.getShort(8) & 0xffff;
+        int ar = b.getShort(10) & 0xffff;
+        int pos = 12;
+        for (int i = 0; i < qd; i++) {
+            pos = skipDnsName(pkt, pos) + 4;
+        }
+        int total = an + ns + ar;
+        for (int i = 0; i < total && pos < pkt.length; i++) {
+            pos = skipDnsName(pkt, pos);
+            int type = ByteBuffer.wrap(pkt, pos, 2).getShort() & 0xffff;
+            int rdLen = ByteBuffer.wrap(pkt, pos + 8, 2).getShort() & 0xffff;
+            if (type == 33 /* SRV */ && rdLen >= 6) {
+                return ByteBuffer.wrap(pkt, pos + 10 + 4, 2).getShort() & 0xffff;
+            }
+            pos += 10 + rdLen;
+        }
+        throw new AssertionError("No SRV record found in UDP mDNS response");
+    }
+
+    private static int skipDnsName(byte[] pkt, int pos) {
+        while (pos < pkt.length) {
+            int len = pkt[pos] & 0xff;
+            if (len == 0) {
+                return pos + 1;
+            }
+            if ((len & 0xC0) == 0xC0) {
+                return pos + 2;
+            }
+            pos += 1 + len;
+        }
+        return pos;
+    }
+
     private static byte[] buildSingleCreateContext(String tag4, byte[] data) {
         byte[] name = tag4.getBytes(StandardCharsets.US_ASCII);
         int dataOff = 24;
@@ -1555,6 +1901,10 @@ public final class Wave4TimeMachineAndPeerAdaptersSteps {
                         "timemachine.api.enabled=true",
                         "timemachine.api.bind-host=127.0.0.1",
                         "timemachine.api.port=0",
+                        "timemachine.api.mdns-enabled=true",
+                        "timemachine.api.mdns-bind-host=127.0.0.1",
+                        "timemachine.api.mdns-port=0",
+                        "timemachine.api.mdns-advertise-address=127.0.0.1",
                         "timemachine.api.multipart-threshold-bytes=" + (5 * 1024 * 1024),
                         "logging.level.root=WARN")
                 .run();

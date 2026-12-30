@@ -11,14 +11,14 @@ a measured budget, a defect count, native-residual acceptance or readiness for R
 
 | Quantity | Count |
 |---|---:|
-| production_files | 756 |
+| production_files | 757 |
 | production_modules | 20 |
 | initial_candidates | 125 |
 | ledger_anchors | 145 |
-| scopes | 17341 |
-| outbound_events | 56485 |
+| scopes | 17432 |
+| outbound_events | 56909 |
 | unassigned_initial_candidates | 0 |
-| additional_files_owned_by_rx00_rx12 | 611 |
+| additional_files_owned_by_rx00_rx12 | 612 |
 | manual_review_groups | 31 |
 | manually_reviewed_scopes | 1534 |
 | files_with_targeted_reviews | 85 |
@@ -32,19 +32,19 @@ Member references retain the referencing scope; inherited/implicit generated bod
 
 | AST scope | Count |
 |---|---:|
-| constructor | 928 |
-| field | 6195 |
+| constructor | 930 |
+| field | 6239 |
 | initializer | 1 |
-| lambda | 3050 |
-| method | 5607 |
-| type | 1560 |
+| lambda | 3052 |
+| method | 5645 |
+| type | 1565 |
 
 ## Source identity
 
 Digests exclude checkout paths, timestamps, HEAD and generated UI/static resources.
 Ancillary identity covers reactor POMs, production resources and protobuf inputs, not library internals.
 
-- source_sha256: `6d7719df4013ef516a804583e7e5a555071887fc6e6e0c08ff9954e7a0d97dcb`
+- source_sha256: `5156ae7d25827c6cc38838332cdd0f0725eb04183bb09d37dc46ee6cb92b7eab`
 - ancillary_sha256: `ded185cd031d8eb610725abb723c231990ea19036bb62262f2accdebedfc628a`
 - contract_sha256: `d9a70e9a3a6c7b541d038f0001cecbeae7e60f301f8f3698bb242d513971c0d1`
 - reviews_sha256: `4b5fd6a154e0d3df8f81e8674a75d0c1df286d63491b58d04b017d0b1adcac2b`
@@ -76,7 +76,7 @@ Ancillary identity covers reactor POMs, production resources and protobuf inputs
 | `storage-engine-reactive-application` | 43 | 3 | 918 |
 | `storage-engine-reactive-infrastructure` | 74 | 41 | 1742 |
 | `storage-engine-reactive-repository-application` | 21 | 1 | 177 |
-| `timemachine-reactive-api-adapter` | 7 | 0 | 459 |
+| `timemachine-reactive-api-adapter` | 8 | 0 | 550 |
 | `webdav-reactive-api-adapter` | 8 | 0 | 373 |
 
 ## Source-bound manual reviews
@@ -139,8 +139,8 @@ No native call site, runtime behavior or start of RX-01 is approved by this reco
 
 - Design decisions accepted: RXD-001, RXD-003, RXD-004
 - Technical decisions still open: RXD-002, RXD-005, RXD-006
-- Syntax scopes without attached manual review: 15807
-- Runtime contexts pending: 17341
+- Syntax scopes without attached manual review: 15898
+- Runtime contexts pending: 17432
 - `ready_for_next_wave=false`; assigning a file owner is not reviewing its scopes.
 
 The JSON lists every ledger file with no targeted scope review. Supporting-source guards are not

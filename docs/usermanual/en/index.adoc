@@ -17,18 +17,21 @@ To run Magrathea on your local network (home lab, studio, or office), you only n
 
 * **Port `8081` — Web Console:** serves both **User Workspace** (daily bucket and file management) and **Administration** (access keys, space quotas, and system health).
 * **Port `8080` — Data Access (S3 & WebDAV):** used automatically by the web browser workspace, WebDAV OS mounts, and backup/sync tools.
-* **Port `445` — SMB Network Shares (optional):** active when running the full Docker Compose stack with the Samba VFS gateway for Finder, Windows Explorer, and SMB Time Machine backups.
+* **Port `10445` (or mapped `:445`) & UDP `5353` — Built-in Zero-Samba Apple Time Machine:** pure-Java SMB3 + `AAPL` + mDNS/Bonjour (`_adisk._tcp.local.`) responder (`TIMEMACHINE_API_ENABLED=true`) for automatic wireless Mac discovery, mid-backup Wi-Fi drop recovery (`DH2Q`/`DH2C`), and *Migration Assistant* restores without running Samba.
+* **Port `445` — Full SMB Network Shares (optional Compose stack):** active when running the Docker Compose stack with the Samba VFS gateway for general Windows Explorer, Finder, and SMB Time Machine shares.
 
-=== Option A — Single-Command Quickstart (Docker)
+=== Option A — Single-Command Quickstart (Docker, including Built-in Time Machine)
 
-Run the standalone LAN server (`developer` profile) with explicit initial credentials and persistent local storage under `./magrathea-data`:
+Run the standalone LAN server (`developer` profile) with S3, WebDAV, and the built-in zero-Samba Apple Time Machine listener (`-p 445:10445 -p 5353:5353/udp`) backed by `./magrathea-data`:
 
 [source,sh]
 ----
 docker run -d --name magrathea-storage \
-  -p 8080:8080 -p 8081:8081 \
+  -p 8080:8080 -p 8081:8081 -p 445:10445 -p 5353:5353/udp \
   -e SPRING_PROFILES_ACTIVE=storage-engine,developer \
   -e WEBDAV_API_ENABLED=true \
+  -e TIMEMACHINE_API_ENABLED=true \
+  -e TIMEMACHINE_MDNS_ADVERTISE_ADDRESS=<your-server-lan-ip> \
   -e MAGRATHEA_ROOT_ACCESS_KEY=admin \
   -e MAGRATHEA_ROOT_SECRET_KEY=change-me-local \
   -v ./magrathea-data:/app/data/storage-engine \
@@ -135,7 +138,7 @@ image::06-workspace-connect-device.png[Browser window at http://127.0.0.1:8081/w
 * **macOS Finder (SMB or WebDAV):** press `Cmd + K` in Finder (*Go → Connect to Server…*) and enter `smb://<server-ip>/<bucket>` or `http://<server-ip>:8080/webdav/<bucket>/`.
 * **Windows File Explorer:** map a network drive to `\\<server-ip>\<bucket>` (SMB) or connect to the WebDAV URL.
 * **Linux:** mount `smb://<server-ip>/<bucket>` in GNOME Files / Dolphin or via `mount -t cifs`.
-* **macOS Time Machine:** select the *macOS Time Machine* tab for the exact command to register the bucket as an automatic Mac backup destination.
+* **macOS Time Machine (Zero-Samba Native Discovery or SMB):** with `TIMEMACHINE_API_ENABLED=true`, Magrathea broadcasts `_adisk._tcp.local.` (`adVF=0x82`) over mDNS/Bonjour so your bucket appears automatically in *System Settings → General → Time Machine → Add Backup Disk…* (or copy the `tmutil setdestination` command from the *macOS Time Machine* tab). Large `.sparsebundle` bands switch automatically to server-side Multipart Upload and resume cleanly across mid-backup Wi-Fi drops via SMB3 Durable Handles (`DH2Q`/`DH2C`).
 * **CLI & Backup Tools (`AWS CLI`, `rclone`, `restic`):** open *S3 CLI & SDKs* for ready-to-paste environment variables targeting port `:8080`. *(The Magrathea Drive tab also previews upcoming selective desktop folder sync).*
 
 ---
@@ -235,7 +238,7 @@ The four short recipes below combine the manual chapters above into ready-to-fol
 
 . In **User Workspace**, create a dedicated `macbook-backup` bucket with **Versioning** enabled *(Chapter 3)*.
 . Open **Administration → Bucket capacity**, look up `macbook-backup`, and set a space cap (e.g., 500 GiB) via **Update quota** *(Chapter 6)*.
-. Issue a dedicated `macbook-timemachine` key restricted only to `macbook-backup` (`Read & Write`), then run the setup command from the **macOS Time Machine** tab in **Connect device** *(Chapter 5)*.
+. Issue a dedicated `macbook-timemachine` user or key restricted only to `macbook-backup` (`Read & Write`), then either select `macbook-backup` directly in macOS *System Settings → General → Time Machine → Add Backup Disk…* (auto-discovered via built-in Bonjour/mDNS when `TIMEMACHINE_API_ENABLED=true`) or run the `tmutil setdestination` command from **Connect device** *(Chapter 5)*. `.sparsebundle` backups remain 100% interchangeable between the built-in zero-Samba Time Machine listener and the Docker Compose Samba VFS stack.
 
 === Scenario C — Send or Collect a Large File from an Outside Client
 

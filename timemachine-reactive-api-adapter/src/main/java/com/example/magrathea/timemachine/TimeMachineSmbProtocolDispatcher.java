@@ -16,6 +16,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,7 +30,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 import works.magrathea.security.identity.AuthenticatedIdentity;
 import works.magrathea.security.identity.CallerType;
 import works.magrathea.security.identity.IdentityProvenance;
@@ -126,6 +126,10 @@ final class TimeMachineSmbProtocolDispatcher {
     private final AtomicLong nextSessionId = new AtomicLong(0x1000L);
     private final AtomicInteger nextTreeId = new AtomicInteger(1);
     private final AtomicLong nextVolatileFileId = new AtomicLong(1L);
+    private final ConcurrentHashMap<String, DetachedDurableHandle> detachedDurableHandles =
+            new ConcurrentHashMap<>();
+
+    private record DetachedDurableHandle(OpenHandle handle, long expiresAtMillis) {}
 
     TimeMachineSmbProtocolDispatcher(
             TimeMachineS3Bridge s3Bridge,
@@ -148,6 +152,7 @@ final class TimeMachineSmbProtocolDispatcher {
     }
 
     static final class ConnectionContext {
+        private final TimeMachineSmbProtocolDispatcher owner;
         volatile int negotiatedDialect = TimeMachineCryptoSupport.DIALECT_SMB_3_0_2;
         volatile int serverCapabilities = 0x00000004; // SMB2_GLOBAL_CAP_LARGE_MTU
         volatile int serverSecurityMode = 0x0001;     // SMB2_NEGOTIATE_SIGNING_ENABLED
@@ -156,8 +161,12 @@ final class TimeMachineSmbProtocolDispatcher {
 
         final ConcurrentHashMap<Long, SessionState> sessions = new ConcurrentHashMap<>();
 
+        ConnectionContext(TimeMachineSmbProtocolDispatcher owner) {
+            this.owner = owner;
+        }
+
         void closeAllHandles() {
-            sessions.values().forEach(SessionState::cleanupAllHandles);
+            owner.detachOrCleanupOnDisconnect(sessions);
             sessions.clear();
         }
     }
@@ -187,8 +196,8 @@ final class TimeMachineSmbProtocolDispatcher {
 
     private static final class OpenHandle {
         final long persistentId;
-        final long volatileId;
-        final int treeId;
+        volatile long volatileId;
+        volatile int treeId;
         final String bucket;
         volatile String relativeKey;
         final String streamName; // non-null for Alternate Data Streams (:AFP_AfpInfo:$DATA, etc.)
@@ -200,6 +209,9 @@ final class TimeMachineSmbProtocolDispatcher {
         volatile Map<String, String> existingMetadata;
         volatile Path stagingFile;
         volatile boolean stagingInitialized;
+        volatile boolean durableGranted;
+        volatile String durableKey;
+        volatile String ownerPrincipal;
         final AtomicBoolean dirty = new AtomicBoolean(false);
         final AtomicBoolean committedAtLeastOnce = new AtomicBoolean(false);
 
@@ -268,7 +280,53 @@ final class TimeMachineSmbProtocolDispatcher {
             boolean forceSign) {}
 
     ConnectionContext newConnectionContext() {
-        return new ConnectionContext();
+        return new ConnectionContext(this);
+    }
+
+    void clearDetachedHandles() {
+        for (String key : new ArrayList<>(detachedDurableHandles.keySet())) {
+            DetachedDurableHandle removed = detachedDurableHandles.remove(key);
+            if (removed != null) {
+                removed.handle().deleteTempQuietly();
+            }
+        }
+    }
+
+    private void evictExpiredDetachedHandles() {
+        long now = clock.millis();
+        for (Map.Entry<String, DetachedDurableHandle> e : detachedDurableHandles.entrySet()) {
+            if (now > e.getValue().expiresAtMillis()) {
+                if (detachedDurableHandles.remove(e.getKey(), e.getValue())) {
+                    e.getValue().handle().deleteTempQuietly();
+                }
+            }
+        }
+    }
+
+    private void detachOrCleanupOnDisconnect(ConcurrentHashMap<Long, SessionState> disconnectingSessions) {
+        evictExpiredDetachedHandles();
+        int cap = Math.max(16, properties.getMaxDetachedDurableHandles());
+        long ttl = Math.max(1_000L, properties.getDurableHandleTimeoutMillis());
+        long expiresAt = clock.millis() + ttl;
+        for (SessionState s : disconnectingSessions.values()) {
+            for (OpenHandle h : s.handles.values()) {
+                if (h.durableGranted
+                        && h.durableKey != null
+                        && !h.deleteOnClose
+                        && !h.directory
+                        && detachedDurableHandles.size() < cap) {
+                    DetachedDurableHandle prev = detachedDurableHandles.put(
+                            h.durableKey, new DetachedDurableHandle(h, expiresAt));
+                    if (prev != null && prev.handle() != h) {
+                        prev.handle().deleteTempQuietly();
+                    }
+                } else {
+                    h.deleteTempQuietly();
+                }
+            }
+            s.handles.clear();
+            s.trees.clear();
+        }
     }
 
     /** Processes one Direct-TCP NetBIOS payload (containing one or a compound chain of SMB2 PDUs). */
@@ -867,11 +925,16 @@ final class TimeMachineSmbProtocolDispatcher {
                     STATUS_OBJECT_NAME_INVALID, SMB2_CREATE, respFlags, messageId, treeId, sessionId, session));
         }
 
-        // Parse Create Contexts (AAPL, QFid, MxAc)
+        // Parse Create Contexts (AAPL, QFid, MxAc, DH2Q/DH2C, DHnQ/DHnC)
         List<CreateContextItem> reqContexts = (ctxLen > 0 && ctxOff >= 64 && ctxOff + ctxLen <= pdu.length)
                 ? parseCreateContexts(pdu, ctxOff, ctxLen)
                 : List.of();
         List<CreateContextItem> respContexts = new ArrayList<>();
+        String dhRequestKey = null;
+        CreateContextItem dhResponseItem = null;
+        String dhReconnectKey = null;
+        long dhReconnectPid = -1L;
+
         for (CreateContextItem item : reqContexts) {
             if ("AAPL".equals(item.name())) {
                 byte[] aaplReply = buildAaplResponseContext(conn, item.data());
@@ -885,13 +948,74 @@ final class TimeMachineSmbProtocolDispatcher {
                 respContexts.add(new CreateContextItem("MxAc", mx.array()));
             } else if ("QFid".equals(item.name())) {
                 respContexts.add(new CreateContextItem("QFid", computeOnDiskFileId32(tree.shareName(), cleanKey)));
+            } else if ("DH2Q".equals(item.name()) && item.data().length >= 32) {
+                ByteBuffer dhb = ByteBuffer.wrap(item.data()).order(ByteOrder.LITTLE_ENDIAN);
+                int reqTimeout = dhb.getInt(0);
+                int reqFlags = dhb.getInt(4);
+                byte[] createGuid = Arrays.copyOfRange(item.data(), 16, 32);
+                dhRequestKey = "v2:" + HexFormat.of().formatHex(createGuid);
+                int grantedTimeout = reqTimeout > 0
+                        ? (int) Math.min(reqTimeout, properties.getDurableHandleTimeoutMillis())
+                        : (int) Math.min(Integer.MAX_VALUE, Math.max(1_000L, properties.getDurableHandleTimeoutMillis()));
+                ByteBuffer dhResp = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
+                dhResp.putInt(grantedTimeout);
+                dhResp.putInt(reqFlags & 0x02);
+                dhResponseItem = new CreateContextItem("DH2Q", dhResp.array());
+            } else if ("DHnQ".equals(item.name()) && item.data().length >= 16 && dhRequestKey == null) {
+                long pidCandidate = deterministicFileId64(tree.shareName(), cleanKey);
+                dhRequestKey = "v1:" + tree.shareName() + ":" + pidCandidate;
+                dhResponseItem = new CreateContextItem("DHnQ", new byte[8]);
+            } else if ("DH2C".equals(item.name()) && item.data().length >= 32) {
+                dhReconnectPid = ByteBuffer.wrap(item.data(), 0, 8).order(ByteOrder.LITTLE_ENDIAN).getLong();
+                byte[] createGuid = Arrays.copyOfRange(item.data(), 16, 32);
+                dhReconnectKey = "v2:" + HexFormat.of().formatHex(createGuid);
+            } else if ("DHnC".equals(item.name()) && item.data().length >= 16 && dhReconnectKey == null) {
+                dhReconnectPid = ByteBuffer.wrap(item.data(), 0, 8).order(ByteOrder.LITTLE_ENDIAN).getLong();
+                dhReconnectKey = "v1:" + tree.shareName() + ":" + dhReconnectPid;
             }
         }
-        byte[] encodedRespContexts = encodeCreateContexts(respContexts);
 
         boolean wantDir = (createOptions & 0x00000001) != 0;
         boolean wantNonDir = (createOptions & 0x00000040) != 0;
         boolean deleteOnClose = (createOptions & 0x00001000) != 0;
+
+        if (dhReconnectKey != null) {
+            evictExpiredDetachedHandles();
+            DetachedDurableHandle candidate = detachedDurableHandles.get(dhReconnectKey);
+            String callerPrincipal = session.identity.principalId().value();
+            if (candidate == null
+                    || candidate.handle().persistentId != dhReconnectPid
+                    || !tree.shareName().equals(candidate.handle().bucket)
+                    || !Objects.equals(callerPrincipal, candidate.handle().ownerPrincipal)
+                    || (!cleanKey.isEmpty() && !cleanKey.equals(candidate.handle().relativeKey))
+                    || !detachedDurableHandles.remove(dhReconnectKey, candidate)) {
+                return Mono.just(errorOutcome(
+                        STATUS_OBJECT_NAME_NOT_FOUND, SMB2_CREATE, respFlags,
+                        messageId, treeId, sessionId, session));
+            }
+            OpenHandle resumed = candidate.handle();
+            long newVid = nextVolatileFileId.getAndIncrement();
+            resumed.volatileId = newVid;
+            resumed.treeId = treeId;
+            session.handles.put(newVid, resumed);
+            chain.lastPersistentFileId = resumed.persistentId;
+            chain.lastVolatileFileId = newVid;
+            return Mono.just(buildCreateResponse(
+                    session, respFlags, messageId, treeId, sessionId,
+                    resumed, 1 /* FILE_OPENED */, encodeCreateContexts(respContexts)));
+        }
+
+        final boolean grantDurable = dhRequestKey != null
+                && dhResponseItem != null
+                && !wantDir
+                && !cleanKey.isEmpty()
+                && streamName == null
+                && !deleteOnClose;
+        final String fDhKey = grantDurable ? dhRequestKey : null;
+        if (grantDurable) {
+            respContexts.add(dhResponseItem);
+        }
+        byte[] encodedRespContexts = encodeCreateContexts(respContexts);
 
         if (streamName != null) {
             final String fStream = streamName;
@@ -987,6 +1111,11 @@ final class TimeMachineSmbProtocolDispatcher {
                             h.dirty.set(true);
                             h.stagingInitialized = true;
                         }
+                        if (grantDurable && !h.directory) {
+                            h.durableGranted = true;
+                            h.durableKey = fDhKey;
+                            h.ownerPrincipal = session.identity.principalId().value();
+                        }
                         session.handles.put(vid, h);
                         chain.lastPersistentFileId = pid;
                         chain.lastVolatileFileId = vid;
@@ -1026,6 +1155,11 @@ final class TimeMachineSmbProtocolDispatcher {
                             false, exclusive, deleteOnClose, 0L, clock.instant(), Map.of());
                     fileH.stagingInitialized = true;
                     fileH.dirty.set(true);
+                    if (grantDurable) {
+                        fileH.durableGranted = true;
+                        fileH.durableKey = fDhKey;
+                        fileH.ownerPrincipal = session.identity.principalId().value();
+                    }
 
                     if (exclusive) {
                         // Reserve exclusive creation immediately in S3 with If-None-Match: *
@@ -1157,7 +1291,7 @@ final class TimeMachineSmbProtocolDispatcher {
                     return new PduOutcome(
                             STATUS_SUCCESS, SMB2_WRITE, respFlags, messageId, treeId, sessionId,
                             body.array(), session.signingKey16, false);
-                }).subscribeOn(Schedulers.boundedElastic()));
+                }).subscribeOn(TimeMachineS3Bridge.STAGE_SCHEDULER));
     }
 
     private Mono<PduOutcome> handleFlush(
@@ -1267,7 +1401,7 @@ final class TimeMachineSmbProtocolDispatcher {
                         }
                         return new byte[0];
                     })
-                    .subscribeOn(Schedulers.boundedElastic())
+                    .subscribeOn(TimeMachineS3Bridge.STAGE_SCHEDULER)
                     .flatMap(bytes -> s3Bridge.writeStreamXattr(
                             session.identity, h.bucket, h.relativeKey, h.streamName, bytes));
         }
@@ -1297,7 +1431,7 @@ final class TimeMachineSmbProtocolDispatcher {
                     }
                     return h.stagingFile;
                 })
-                .subscribeOn(Schedulers.boundedElastic())
+                .subscribeOn(TimeMachineS3Bridge.STAGE_SCHEDULER)
                 .flatMap(target -> {
                     if (h.logicalSize <= 0L) {
                         h.stagingInitialized = true;
@@ -1323,7 +1457,7 @@ final class TimeMachineSmbProtocolDispatcher {
                 }
             }
             return h.stagingFile;
-        }).subscribeOn(Schedulers.boundedElastic());
+        }).subscribeOn(TimeMachineS3Bridge.STAGE_SCHEDULER);
     }
 
     private Mono<PduOutcome> handleRead(
@@ -1384,7 +1518,7 @@ final class TimeMachineSmbProtocolDispatcher {
                     }
                 }
                 return dst;
-            }).subscribeOn(Schedulers.boundedElastic());
+            }).subscribeOn(TimeMachineS3Bridge.STAGE_SCHEDULER);
         } else {
             readMono = s3Bridge.readRange(session.identity, h.bucket, h.relativeKey, readOff, cappedLen)
                     .defaultIfEmpty(new byte[0]);
@@ -2029,7 +2163,7 @@ final class TimeMachineSmbProtocolDispatcher {
                             h.logicalSize = newSize;
                             h.dirty.set(true);
                             return setInfoSuccessOutcome(session, respFlags, messageId, treeId, sessionId);
-                        }).subscribeOn(Schedulers.boundedElastic()));
+                        }).subscribeOn(TimeMachineS3Bridge.STAGE_SCHEDULER));
             }
             case 10 /* FileRenameInformation */ -> {
                 if (bufLen < 20) {

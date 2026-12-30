@@ -554,4 +554,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |`SB-27` single-node & cluster operational reports with live JVM MXBean telemetry, bounded pre-warmed Netty/gRPC/Ratis/AIO worker pools + shared `RaftClient`, and Fixed-HA3 v2.0 (`ha3-soak-bounded-jvm-v2`) 900s soak closure (`REQ-CLUSTER-055` promoted to `@implemented-and-validated`; S3 matrix `97/111 implemented-and-validated`, `0 partial`, `14 config-only`)
 |✅ Accepted (2026-12-30)
 
+|link:../../adr/0138-native-apple-timemachine-mdns-durable-handles-and-active-adapter-closure.md[0138]
+|Native pure-Java Apple Time Machine adapter closure (`timemachine-reactive-api-adapter`) — wire-level RFC 6762/6763 UDP mDNS/Bonjour responder (`_adisk._tcp.local.` `adVF=0x82`), SMB3 Durable Handle v2 (`DH2Q`/`DH2C`) mid-band Wi-Fi drop recovery, bounded `timemachine-stage-io` pool, untouched S3 reactive application boundary, and cross-adapter Samba↔Native `.sparsebundle` backup/restore (`REQ-WAVE4-001..008`, `SB-44`)
+|✅ Accepted (2026-12-30)
+
 |===

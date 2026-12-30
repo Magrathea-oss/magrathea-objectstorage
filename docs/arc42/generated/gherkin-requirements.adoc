@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 68
-* Scenarios discovered: 1016
+* Scenarios discovered: 1017
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -28,7 +28,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |15
-|`@implemented-and-validated` |852
+|`@implemented-and-validated` |853
 |`@implemented-not-e2e-validated` |16
 |`@not-implemented` |11
 |`@partial` |8
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |473
-|`unknown/not-tagged` |275
+|`unknown/not-tagged` |276
 |===
 
 ==== Classification tag counts
@@ -92,7 +92,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |791
+|`@functional-requirement` |792
 |`@non-functional-requirement` |565
 |`unknown/not-tagged` |116
 |===
@@ -478,6 +478,34 @@ Feature files that still use the generic `Feature` keyword; review and classify 
   When 4 KiB binary objects are uploaded via S3 and WebDAV, zero-copy renamed, and accompanied by an 80 KiB overflow object in bucket "wave4-inline-bucket"
   And the Object Storage server restarts on the same durable storage-engine root
   Then the 4 KiB inline objects create zero files in whole-objects, chunks, or manifests, survive cold restart with SHA-256 verification bit-for-bit, and the 80 KiB object overflows cleanly to whole-objects and manifests
+----
+
+===== REQ-WAVE4-008
+
+====== Scenario: Native Time Machine UDP mDNS responder and SMB3 Durable Handle v2 seamlessly migrate, resume mid-band disconnects, and restore a Samba VFS Time Machine sparsebundle
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave4-peer-multiprotocol-s3-and-timemachine.feature:54`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-WAVE4-008`
+|Classification |`@functional-requirement`
+|Capability area tags |`@wave4`, `@multiprotocol`, `@hexagonal`, `@samba`, `@webdav`, `@timemachine`, `@mdns`, `@bonjour`, `@durable-handle`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@wave4`, `@multiprotocol`, `@hexagonal`, `@samba`, `@webdav`, `@timemachine`, `@REQ-WAVE4-008`, `@functional-requirement`, `@mdns`, `@bonjour`, `@durable-handle`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live Object Storage server with all 4 peer adapters (S3, WebDAV, Samba VFS, and Time Machine) enabled over untouched object-store-reactive-application
+  When an initial "MacStudioMigrate.sparsebundle" backup is written over Samba VFS gRPC into share bucket "tm-hybrid-migration" and discovered on the wire via live UDP mDNS "_adisk._tcp.local."
+  And a Time Machine SMB3 client opens "MacStudioMigrate.sparsebundle/bands/1" with Durable Handle v2 "DH2Q", drops its TCP socket mid-band after 3 MiB, rejects a mismatched CreateGuid reconnect, reconnects via "DH2C" to write the remaining 3 MiB, and commits via F_FULLFSYNC
+  And the Object Storage server restarts on the same durable storage-engine root
+  Then a fresh "/usr/sbin/smbclient" SMB3 client connected to the mDNS-discovered port restores the complete "MacStudioMigrate.sparsebundle" bit-for-bit across both the Samba-written and DH2C-resumed 6 MiB multipart bands
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/samba-vfs-g11-acceptance.feature

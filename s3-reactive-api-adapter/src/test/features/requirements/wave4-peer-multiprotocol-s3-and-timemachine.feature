@@ -49,3 +49,11 @@ Feature: Four pure peer inbound adapters (S3, WebDAV, Samba VFS, and Apple Time 
     When 4 KiB binary objects are uploaded via S3 and WebDAV, zero-copy renamed, and accompanied by an 80 KiB overflow object in bucket "wave4-inline-bucket"
     And the Object Storage server restarts on the same durable storage-engine root
     Then the 4 KiB inline objects create zero files in whole-objects, chunks, or manifests, survive cold restart with SHA-256 verification bit-for-bit, and the 80 KiB object overflows cleanly to whole-objects and manifests
+
+  @REQ-WAVE4-008 @functional-requirement @timemachine @mdns @bonjour @durable-handle @samba @implemented-and-validated
+  Scenario: Native Time Machine UDP mDNS responder and SMB3 Durable Handle v2 seamlessly migrate, resume mid-band disconnects, and restore a Samba VFS Time Machine sparsebundle
+    Given a live Object Storage server with all 4 peer adapters (S3, WebDAV, Samba VFS, and Time Machine) enabled over untouched object-store-reactive-application
+    When an initial "MacStudioMigrate.sparsebundle" backup is written over Samba VFS gRPC into share bucket "tm-hybrid-migration" and discovered on the wire via live UDP mDNS "_adisk._tcp.local."
+    And a Time Machine SMB3 client opens "MacStudioMigrate.sparsebundle/bands/1" with Durable Handle v2 "DH2Q", drops its TCP socket mid-band after 3 MiB, rejects a mismatched CreateGuid reconnect, reconnects via "DH2C" to write the remaining 3 MiB, and commits via F_FULLFSYNC
+    And the Object Storage server restarts on the same durable storage-engine root
+    Then a fresh "/usr/sbin/smbclient" SMB3 client connected to the mDNS-discovered port restores the complete "MacStudioMigrate.sparsebundle" bit-for-bit across both the Samba-written and DH2C-resumed 6 MiB multipart bands

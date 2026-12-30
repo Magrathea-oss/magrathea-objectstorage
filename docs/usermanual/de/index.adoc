@@ -17,16 +17,19 @@ Für den Betrieb im lokalen Netzwerk genügt **Docker** (oder **Java 21**):
 
 * **Port `8081` — Weboberfläche:** stellt **User Workspace** (tägliche Datei- und Bucket-Verwaltung) sowie **Administration** (Zugangsschlüssel, Speicherquoten und Serverstatus) bereit.
 * **Port `8080` — Datenzugriff (S3 & WebDAV):** wird von der Weboberfläche, WebDAV-Laufwerken und Backup-Werkzeugen genutzt.
-* **Port `445` — SMB-Netzwerkfreigaben (optional):** aktiv beim Start des Docker-Compose-Stacks mit Samba-VFS-Gateway.
+* **Port `10445` (bzw. gemappt `:445`) & UDP `5353` — Integriertes Apple Time Machine ohne Samba:** reiner Java-SMB3-/`AAPL`-/mDNS-Responder (`_adisk._tcp.local.`, `TIMEMACHINE_API_ENABLED=true`) mit automatischer Mac-Erkennung und WLAN-Reconnect (`DH2Q`/`DH2C`).
+* **Port `445` — SMB-Netzwerkfreigaben (optionaler Compose-Stack):** aktiv beim Start des Docker-Compose-Stacks mit Samba-VFS-Gateway.
 
-=== Option A — Schnellstart mit einem Befehl (Docker)
+=== Option A — Schnellstart mit einem Befehl (Docker, inkl. nativem Time Machine)
 
 [source,sh]
 ----
 docker run -d --name magrathea-storage \
-  -p 8080:8080 -p 8081:8081 \
+  -p 8080:8080 -p 8081:8081 -p 445:10445 -p 5353:5353/udp \
   -e SPRING_PROFILES_ACTIVE=storage-engine,developer \
   -e WEBDAV_API_ENABLED=true \
+  -e TIMEMACHINE_API_ENABLED=true \
+  -e TIMEMACHINE_MDNS_ADVERTISE_ADDRESS=<server-lan-ip> \
   -e MAGRATHEA_ROOT_ACCESS_KEY=admin \
   -e MAGRATHEA_ROOT_SECRET_KEY=change-me-local \
   -v ./magrathea-data:/app/data/storage-engine \
@@ -106,7 +109,7 @@ image::05-workspace-version-rewind.png[Browserfenster mit Version timeline & Rew
 
 * **macOS Finder (`Cmd + K`) & Windows Explorer:** als Netzlaufwerk über **SMB** (`smb://<server-ip>/<bucket>`) oder **WebDAV** (`http://<server-ip>:8080/webdav/<bucket>/`).
 * **Linux:** direkt im Dateimanager oder per `mount -t cifs`.
-* **macOS Time Machine & CLI-Tools (`AWS CLI`, `rclone`):** fertige Befehle in den jeweiligen Reitern.
+* **macOS Time Machine (Bonjour/mDNS ohne Samba oder SMB) & CLI-Tools (`AWS CLI`, `rclone`):** automatische Erkennung in *Systemeinstellungen → Allgemein → Time Machine* bei `TIMEMACHINE_API_ENABLED=true` sowie fertige Befehle in den jeweiligen Reitern.
 
 .Connect-Device-Assistent mit Einbindungsbefehlen für Finder, Windows Explorer und Linux
 image::06-workspace-connect-device.png[Browserfenster mit Connect-devices-Dialog auf dem Reiter SMB3 / Finder / Explorer]

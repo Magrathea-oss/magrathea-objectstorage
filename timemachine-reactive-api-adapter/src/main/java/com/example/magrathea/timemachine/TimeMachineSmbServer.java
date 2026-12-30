@@ -22,6 +22,7 @@ public final class TimeMachineSmbServer implements SmartLifecycle {
     private final TimeMachineSmbProtocolDispatcher dispatcher;
     private final TimeMachineS3Bridge s3Bridge;
     private volatile DisposableServer server;
+    private volatile TimeMachineMdnsResponder mdnsResponder;
 
     TimeMachineSmbServer(
             TimeMachineProperties properties,
@@ -58,15 +59,30 @@ public final class TimeMachineSmbServer implements SmartLifecycle {
                             .onErrorResume(err -> Mono.empty());
                 })
                 .bindNow();
+        if (properties.isMdnsEnabled()) {
+            TimeMachineMdnsResponder responder = new TimeMachineMdnsResponder(
+                    properties.getMdnsBindHost(),
+                    properties.getMdnsPort(),
+                    properties.getMdnsAdvertiseAddress(),
+                    () -> buildBonjourDescriptor().block(Duration.ofSeconds(5)));
+            responder.start();
+            this.mdnsResponder = responder;
+        }
     }
 
     @Override
     public synchronized void stop() {
+        TimeMachineMdnsResponder mdns = this.mdnsResponder;
+        this.mdnsResponder = null;
+        if (mdns != null) {
+            mdns.stop();
+        }
         DisposableServer running = this.server;
         this.server = null;
         if (running != null) {
             running.disposeNow(Duration.ofSeconds(5));
         }
+        dispatcher.clearDetachedHandles();
     }
 
     @Override
@@ -83,6 +99,19 @@ public final class TimeMachineSmbServer implements SmartLifecycle {
             return inet.getPort();
         }
         return running.port();
+    }
+
+    public boolean isMdnsRunning() {
+        TimeMachineMdnsResponder mdns = this.mdnsResponder;
+        return mdns != null && mdns.isRunning();
+    }
+
+    public int mdnsListeningPort() {
+        TimeMachineMdnsResponder mdns = this.mdnsResponder;
+        if (mdns == null || !mdns.isRunning()) {
+            throw new IllegalStateException("TimeMachineMdnsResponder is not running");
+        }
+        return mdns.listeningPort();
     }
 
     /**

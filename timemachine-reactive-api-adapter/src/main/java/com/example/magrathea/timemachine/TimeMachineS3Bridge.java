@@ -45,6 +45,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -53,6 +56,7 @@ import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 import works.magrathea.security.identity.AuthenticatedIdentity;
 import works.magrathea.security.ports.AuthorizationDecisionPort;
@@ -69,9 +73,26 @@ final class TimeMachineS3Bridge {
 
     static final String INGRESS_CHANNEL = "timemachine-smb";
     static final String XATTR_META_PREFIX = "x-amz-meta-xattr-";
+    static final Scheduler STAGE_SCHEDULER = createPrewarmedStageScheduler();
     private static final String LOCK_TOKEN_META = "x-amz-meta-magrathea-lock-token";
     private static final String LOCK_EXPIRES_META = "x-amz-meta-magrathea-lock-expires-at";
     private static final DefaultDataBufferFactory BUFFER_FACTORY = new DefaultDataBufferFactory();
+
+    private static Scheduler createPrewarmedStageScheduler() {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                4,
+                4,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>(),
+                runnable -> {
+                    Thread t = Thread.ofPlatform().daemon().unstarted(runnable);
+                    t.setName("timemachine-stage-io");
+                    return t;
+                });
+        executor.prestartAllCoreThreads();
+        return Schedulers.fromExecutorService(executor, "timemachine-stage-io");
+    }
 
     static final class AccessDeniedException extends RuntimeException {
         AccessDeniedException(String reason) {
@@ -246,7 +267,7 @@ final class TimeMachineS3Bridge {
                                     StandardOpenOption.WRITE);
                         },
                         ch -> owc.content()
-                                .publishOn(Schedulers.boundedElastic())
+                                .publishOn(STAGE_SCHEDULER)
                                 .doOnNext(buf -> {
                                     try {
                                         int n = buf.readableByteCount();
@@ -658,7 +679,7 @@ final class TimeMachineS3Bridge {
                 } catch (IOException ignored) {
                 }
             }
-        }).subscribeOn(Schedulers.boundedElastic()).then();
+        }).subscribeOn(STAGE_SCHEDULER).then();
     }
 
     static String stripSlashes(String raw) {
