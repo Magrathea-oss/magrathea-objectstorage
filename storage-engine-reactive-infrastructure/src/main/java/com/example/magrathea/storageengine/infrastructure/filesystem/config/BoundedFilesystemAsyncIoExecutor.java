@@ -25,6 +25,7 @@ public final class BoundedFilesystemAsyncIoExecutor
             RejectedExecutionHandler rejectionHandler) {
         super(threads, threads, 0L, TimeUnit.MILLISECONDS,
                 queue, threadFactory, rejectionHandler);
+        prestartAllCoreThreads();
     }
 
     @Override

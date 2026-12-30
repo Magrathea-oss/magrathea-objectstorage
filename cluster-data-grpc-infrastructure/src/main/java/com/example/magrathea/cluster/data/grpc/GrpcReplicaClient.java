@@ -5,6 +5,9 @@ import com.example.magrathea.storageengine.cluster.application.*;
 import com.google.protobuf.ByteString;
 import io.grpc.*;
 import io.grpc.netty.shaded.io.grpc.netty.*;
+import io.grpc.netty.shaded.io.netty.channel.nio.NioEventLoopGroup;
+import io.grpc.netty.shaded.io.netty.channel.socket.nio.NioSocketChannel;
+import io.grpc.netty.shaded.io.netty.util.concurrent.EventExecutor;
 import io.grpc.stub.*;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -19,8 +22,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseable {
     private static final int REPAIR_WRITER_QUEUE_CAPACITY = 64;
     private final ManagedChannel channel;
-    private final ExecutorService producer;
-    private final ExecutorService repairWriter;
+    private final NioEventLoopGroup eventLoopGroup;
+    private final ThreadPoolExecutor callExecutor;
+    private final ThreadPoolExecutor producer;
+    private final ThreadPoolExecutor repairWriter;
     private final ReplicaTransferLimits limits;
     private final NodeIdentity expectedServer;
     private final NodeIdentity localIdentity;
@@ -33,9 +38,29 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
         this.localIdentity=tls.localIdentity();
         var ssl=GrpcSslContexts.forClient().keyManager(tls.certificateChain().toFile(),tls.privateKey().toFile())
                 .trustManager(tls.trustCertificate().toFile()).build();
-        channel=NettyChannelBuilder.forAddress(address).sslContext(ssl).overrideAuthority(expectedServer.toString())
-                .maxInboundMessageSize(limits.maxInboundMessageBytes()).build();
-        producer=Executors.newSingleThreadExecutor(Thread.ofPlatform().name("replica-data-producer-",0).factory());
+        eventLoopGroup = new NioEventLoopGroup(
+                1, Thread.ofPlatform().name("replica-client-nio-", 0).factory());
+        for (EventExecutor exec : eventLoopGroup) {
+            exec.submit(() -> {});
+        }
+        callExecutor = new ThreadPoolExecutor(
+                2, 2, 0L, TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>(),
+                Thread.ofPlatform().name("replica-client-call-", 0).factory());
+        callExecutor.prestartAllCoreThreads();
+        channel=NettyChannelBuilder.forAddress(address)
+                .eventLoopGroup(eventLoopGroup)
+                .channelType(NioSocketChannel.class)
+                .executor(callExecutor)
+                .sslContext(ssl)
+                .overrideAuthority(expectedServer.toString())
+                .maxInboundMessageSize(limits.maxInboundMessageBytes())
+                .build();
+        producer = new ThreadPoolExecutor(
+                1, 1, 0L, TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>(),
+                Thread.ofPlatform().name("replica-data-producer-", 0).factory());
+        producer.prestartAllCoreThreads();
         repairWriter=new ThreadPoolExecutor(
                 1,
                 1,
@@ -44,6 +69,7 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
                 new ArrayBlockingQueue<>(REPAIR_WRITER_QUEUE_CAPACITY),
                 Thread.ofPlatform().name("replica-repair-writer-", 0).factory(),
                 new ThreadPoolExecutor.AbortPolicy());
+        repairWriter.prestartAllCoreThreads();
     }
 
     @Override public CompletionStage<TransferResult> stage(TransferRequest request, LocalArtifactPort.Source source) {
@@ -505,5 +531,12 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
     private static void awaitReady(ClientCallStreamObserver<?> stream, CompletableFuture<?> result) throws InterruptedException {
         while(!stream.isReady()){if(result.isDone())throw Status.CANCELLED.asRuntimeException();Thread.sleep(1);}
     }
-    @Override public void close(){channel.shutdownNow();try{channel.awaitTermination(5,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}producer.shutdownNow();repairWriter.shutdownNow();}
+    @Override public void close(){
+        channel.shutdownNow();
+        try{channel.awaitTermination(5,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        producer.shutdownNow();
+        repairWriter.shutdownNow();
+        callExecutor.shutdownNow();
+        eventLoopGroup.shutdownGracefully(0, 1, TimeUnit.SECONDS);
+    }
 }

@@ -38,6 +38,7 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
     private String composeFile;
     private String composeProjectName = "magrathea-ha3";
     private String volumeNamePrefix = "magrathea-ha3";
+    private String javaToolOptions = "";
     private final String accessKey;
     private final String secretKey;
     private final String imageTag;
@@ -133,6 +134,8 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
         }
         composeProjectName = "magrathea-ha3-soak-" + runId;
         volumeNamePrefix = profile.volumeNamePrefix() + "-" + runId;
+        javaToolOptions = profile.expectedJavaToolOptions() == null
+                ? "" : profile.expectedJavaToolOptions();
         if (volumeNamePrefix.length() > 63) {
             throw new IllegalArgumentException("disposable Compose volume prefix is too long");
         }
@@ -147,10 +150,6 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
         if (!profile.limitsAbsent()) {
             throw new IllegalStateException("the selected host-validation Compose file has no declared "
                     + "resource overrides for the requested bounded profile");
-        }
-        if (!profile.jvmDefaultsUnrestricted()) {
-            throw new IllegalStateException("the selected host-validation Compose file cannot enforce "
-                    + "the profile's JVM ceilings");
         }
         assertHostPortsAvailable();
         if (!Files.isRegularFile(caCertificate())) {
@@ -249,6 +248,23 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
             if (response.statusCode() != 200) return null;
             return objectMapper.readTree(response.body()).path("cluster");
         } catch (IOException failure) {
+            return null;
+        }
+    }
+
+    JsonNode jvmRuntimeMetrics(String service) {
+        Integer port = adminPorts.get(service);
+        if (port == null) return null;
+        try {
+            HttpRequest request = HttpRequest.newBuilder(
+                            URI.create("http://127.0.0.1:" + port + "/admin/reports/metrics"))
+                    .timeout(Duration.ofSeconds(3)).GET().build();
+            HttpResponse<String> response = adminClient.send(request,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() != 200) return null;
+            JsonNode metrics = objectMapper.readTree(response.body()).path("jvmMemoryAndThreads");
+            return metrics.isObject() ? metrics : null;
+        } catch (Exception ignored) {
             return null;
         }
     }
@@ -467,6 +483,7 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
                 "--stop-timeout", "45",
                 "-v", dataVol + ":/app/data/node",
                 "-v", secretsVol + ":/run/magrathea:ro",
+                "-e", "JAVA_TOOL_OPTIONS=" + javaToolOptions,
                 "-e", "SPRING_PROFILES_ACTIVE=storage-engine,cluster",
                 "-e", "MAGRATHEA_OBJECT_STORE_BACKEND=storage-engine",
                 "-e", "S3_API_ENABLED=true",
@@ -629,6 +646,7 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
         environment.put("MAGRATHEA_S3_SECRET_KEY", secretKey);
         environment.put("MAGRATHEA_IMAGE_TAG", imageTag);
         environment.put("MAGRATHEA_HA3_VOLUME_PREFIX", volumeNamePrefix);
+        environment.put("MAGRATHEA_JAVA_TOOL_OPTIONS", javaToolOptions);
         environment.put("COMPOSE_PROJECT_NAME", composeProjectName);
         Process process = processBuilder.start();
         ByteArrayOutputStream captured = new ByteArrayOutputStream();

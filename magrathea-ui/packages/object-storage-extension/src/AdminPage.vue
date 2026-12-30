@@ -494,6 +494,9 @@ function backendAttention(status: any): Array<{ name: string; message: string }>
   for (const [name, root] of Object.entries(status.storageRoots || {}) as Array<[string, any]>) {
     if (root.availability !== 'available') findings.push({ name: `${name} storage root`, message: `Storage root is ${root.availability}.` })
   }
+  if (status.cluster && status.cluster.degraded === true) {
+    findings.push({ name: 'Cluster status', message: 'Cluster reports degraded state; inspect quorum, member health, and repair backlog.' })
+  }
   return findings
 }
 
@@ -625,6 +628,22 @@ watch(() => route.fullPath, load)
       </ShellDisclosure>
       <ShellDisclosure title="Storage-root evidence" summary="Show configured paths and availability">
         <ul><li v-for="(root, name) in data.storageRoots" :key="name"><strong>{{ name }}</strong>: {{ root.path }} — {{ root.availability }}</li></ul>
+      </ShellDisclosure>
+      <ShellDisclosure v-if="data.cluster" title="Cluster topology, workers &amp; JVM runtime" summary="Show quorum, voter membership, replica repair, erasure-coding workers, and JVM memory">
+        <dl class="facts">
+          <dt>Cluster mode</dt><dd>{{ data.cluster.mode }} ({{ data.cluster.membershipAuthority }})</dd>
+          <dt>Quorum</dt><dd>{{ data.cluster.quorum?.available ? 'Available' : 'Unavailable' }} ({{ data.cluster.quorum?.requiredVoters }} of {{ data.cluster.quorum?.configuredVoters }} voters)</dd>
+          <dt>Repair backlog</dt><dd>{{ data.cluster.repairs?.backlog ?? 'Unavailable' }} (ensured {{ data.cluster.repairs?.ensured ?? 0 }}, published {{ data.cluster.repairs?.published ?? 0 }})</dd>
+          <template v-if="data.cluster.ecWorkers">
+            <dt>EC shard healing</dt><dd>scans {{ data.cluster.ecWorkers.ecShardHealing?.scans ?? 0 }} · succeeded {{ data.cluster.ecWorkers.ecShardHealing?.succeeded ?? 0 }} · blocked {{ data.cluster.ecWorkers.ecShardHealing?.blocked ?? 0 }}</dd>
+            <dt>EC reads &amp; rebalance</dt><dd>reads {{ data.cluster.ecWorkers.ecReads?.requests ?? 0 }} (reconstructed {{ data.cluster.ecWorkers.ecReads?.reconstructedReads ?? 0 }}) · rebalance committed {{ data.cluster.ecWorkers.ecRebalance?.committed ?? 0 }}</dd>
+            <dt>EC cleanup</dt><dd>claims {{ data.cluster.ecWorkers.ecCleanup?.claims ?? 0 }} · deletes {{ data.cluster.ecWorkers.ecCleanup?.deletes ?? 0 }}</dd>
+          </template>
+          <template v-if="data.cluster.jvmRuntime">
+            <dt>JVM heap</dt><dd>{{ bytes(data.cluster.jvmRuntime.heapUsedBytes) }} used / {{ bytes(data.cluster.jvmRuntime.heapCommittedBytes) }} committed</dd>
+            <dt>JVM non-heap &amp; direct</dt><dd>{{ bytes(data.cluster.jvmRuntime.nonHeapUsedBytes) }} non-heap · {{ bytes(data.cluster.jvmRuntime.directBufferUsedBytes) }} direct · {{ data.cluster.jvmRuntime.liveThreadCount }} threads</dd>
+          </template>
+        </dl>
       </ShellDisclosure>
     </template>
 

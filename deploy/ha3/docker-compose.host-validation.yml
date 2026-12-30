@@ -4,6 +4,7 @@ name: magrathea-ha3
 # docker-compose.yml bridge network. Distinct host ports preserve real TCP/mTLS boundaries.
 
 x-environment: &environment
+  JAVA_TOOL_OPTIONS: ${MAGRATHEA_JAVA_TOOL_OPTIONS:-}
   SPRING_PROFILES_ACTIVE: storage-engine,cluster
   MAGRATHEA_OBJECT_STORE_BACKEND: storage-engine
   S3_API_ENABLED: "true"

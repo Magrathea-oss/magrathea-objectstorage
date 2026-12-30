@@ -158,6 +158,34 @@ class Ha3ResourceProfileTest {
                 "a run without any profile file must be refused, not run on assumptions");
     }
 
+    @Test
+    void repositorySoakProfileDeclaresCompleteV2BoundedJvmContract() throws Exception {
+        Path checkoutRoot = Path.of("").toAbsolutePath().normalize();
+        if (!Files.isRegularFile(checkoutRoot.resolve(Ha3ResourceProfile.SOURCE_RESOURCE))
+                && checkoutRoot.getParent() != null
+                && Files.isRegularFile(checkoutRoot.getParent()
+                        .resolve(Ha3ResourceProfile.SOURCE_RESOURCE))) {
+            checkoutRoot = checkoutRoot.getParent();
+        }
+        Ha3ResourceProfile profile = Ha3ResourceProfile.load(checkoutRoot);
+
+        assertEquals("ha3-soak-bounded-jvm-v2", profile.identifier());
+        assertEquals("2.0.0", profile.version());
+        assertTrue(profile.missingDeclarations().isEmpty(),
+                () -> "repository profile reported missing: " + profile.missingDeclarations());
+        assertTrue(profile.limitsAbsent(),
+                "host-unrestricted cgroup limits remain explicitly absent");
+        assertFalse(profile.jvmDefaultsUnrestricted(),
+                "v2 profile explicitly declares fixed pre-touched G1 heap and active processor ergonomics");
+        assertEquals("-Xmx1536m", profile.heapOption());
+        assertEquals("-XX:+UseG1GC", profile.collectorOption());
+        assertEquals("8", profile.activeProcessorCountOption());
+        assertEquals(1.50, profile.maximumWindowMemoryGrowthRatio(), 0.0001);
+        assertEquals(0.25, profile.minimumHeadroomRatio(), 0.0001);
+        assertEquals(16L, profile.maximumRetainedTaskGrowth());
+        assertEquals(60L, profile.maximumConvergenceSeconds());
+    }
+
     private static Path writeProfile(Path directory, String json) throws Exception {
         Path root = projectRoot(directory);
         Files.writeString(root.resolve(Ha3ResourceProfile.SOURCE_RESOURCE), json);

@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.apache.ratis.client.RaftClient;
@@ -20,16 +22,98 @@ import org.apache.ratis.util.TimeDuration;
 import com.example.magrathea.storageengine.cluster.application.*;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
-/** Leader-mediated Ratis adapter. Every blocking client operation is isolated on boundedElastic. */
+/** Leader-mediated Ratis adapter. Every blocking client operation runs on a pre-warmed finite pool. */
 public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
+    private static final int CLIENT_IO_THREADS = 12;
+    private static final Scheduler RATIS_CLIENT_SCHEDULER = createPrewarmedClientScheduler();
+
+    private static Scheduler createPrewarmedClientScheduler() {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                CLIENT_IO_THREADS,
+                CLIENT_IO_THREADS,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>(),
+                runnable -> {
+                    Thread thread = Thread.ofPlatform().daemon().unstarted(runnable);
+                    thread.setName("ratis-control-client-io");
+                    return thread;
+                });
+        executor.prestartAllCoreThreads();
+        return Schedulers.fromExecutorService(executor, "ratis-control-client-io");
+    }
+
     private final RaftGroup group;
     private final RaftProperties properties;
     private final Parameters parameters;
+    private final Object clientMonitor = new Object();
+    private RaftClient sharedClient;
+    private volatile boolean closed;
 
     RatisControlPlaneAdapter(RaftGroup group, RaftProperties properties, Parameters parameters) {
         this.group = group; this.properties = properties; this.parameters = parameters;
+    }
+
+    private RaftClient acquireClient() {
+        synchronized (clientMonitor) {
+            if (closed || sharedClient == null) {
+                return RaftClient.newBuilder()
+                        .setRaftGroup(group)
+                        .setProperties(properties)
+                        .setParameters(parameters)
+                        .setRetryPolicy(RetryPolicies.retryUpToMaximumCountWithFixedSleep(30, TimeDuration.valueOf(100, TimeUnit.MILLISECONDS)))
+                        .build();
+            }
+            return sharedClient;
+        }
+    }
+
+    private void cacheOrCloseClient(RaftClient candidate, boolean healthy) {
+        RaftClient toClose = null;
+        synchronized (clientMonitor) {
+            if (!healthy || closed) {
+                if (sharedClient == candidate) {
+                    sharedClient = null;
+                }
+                toClose = candidate;
+            } else if (sharedClient == null) {
+                sharedClient = candidate;
+            } else if (sharedClient != candidate) {
+                toClose = candidate;
+            }
+        }
+        if (toClose != null) {
+            try {
+                toClose.close();
+            } catch (IOException ignored) {
+                // Best-effort teardown of evicted or temporary RaftClient.
+            }
+        }
+    }
+
+    void closeSharedClient() {
+        RaftClient closing;
+        synchronized (clientMonitor) {
+            closed = true;
+            closing = sharedClient;
+            sharedClient = null;
+        }
+        if (closing != null) {
+            try {
+                closing.close();
+            } catch (IOException ignored) {
+                // Best-effort shutdown.
+            }
+        }
+    }
+
+    void reopenSharedClientPool() {
+        synchronized (clientMonitor) {
+            closed = false;
+        }
     }
 
     @Override public Mono<MembershipSnapshot> membership() {
@@ -312,19 +396,23 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
 
     private Mono<String> invoke(byte[] command, boolean readOnly) {
         return Mono.fromCallable(() -> {
-            try (RaftClient client = RaftClient.newBuilder().setRaftGroup(group).setProperties(properties)
-                    .setParameters(parameters).setRetryPolicy(RetryPolicies.retryUpToMaximumCountWithFixedSleep(30, TimeDuration.valueOf(100, TimeUnit.MILLISECONDS))).build()) {
+            RaftClient client = acquireClient();
+            boolean healthy = false;
+            try {
                 RaftClientReply reply = readOnly
                         ? client.io().sendReadOnly(Message.valueOf(org.apache.ratis.thirdparty.com.google.protobuf.ByteString.copyFrom(command)))
                         : client.io().send(Message.valueOf(org.apache.ratis.thirdparty.com.google.protobuf.ByteString.copyFrom(command)));
                 if (!reply.isSuccess()) throw new IOException(String.valueOf(reply.getException()));
+                healthy = true;
                 return reply.getMessage().getContent().toStringUtf8();
             } catch (IOException | RuntimeException failure) {
                 if (failure instanceof ControlPlaneException exception) throw exception;
                 throw new ControlPlaneException(ControlPlaneException.Code.QUORUM_UNAVAILABLE,
                         "Ratis leader/quorum operation failed", failure);
+            } finally {
+                cacheOrCloseClient(client, healthy);
             }
-        }).subscribeOn(Schedulers.boundedElastic());
+        }).subscribeOn(RATIS_CLIENT_SCHEDULER);
     }
 
     private BucketNamespace bucketResult(String result) { String payload = success(result, "B"); return ControlPlaneCodec.decodeBucket(payload); }

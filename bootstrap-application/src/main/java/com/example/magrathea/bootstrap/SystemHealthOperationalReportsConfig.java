@@ -131,11 +131,12 @@ public class SystemHealthOperationalReportsConfig {
                         MetricsRegistryHealthSystemTask.TASK_ID, Map.of());
                     Map<String, Object> report = new LinkedHashMap<>();
                     report.put("reportType", "metrics");
-                    report.put("availability", String.valueOf(
-                        taskMap.getOrDefault("executionState", "pending-first-run")).equals("observed")
-                            ? "available" : "pending-first-run");
+                    report.put("availability", "available");
+                    report.put("registryHealthState", String.valueOf(
+                        taskMap.getOrDefault("executionState", "pending-first-run")));
                     report.put("executionOwner", "system-health-calendar");
                     report.put("requestTriggered", false);
+                    report.put("jvmMemoryAndThreads", JvmRuntimeTelemetrySnapshot.capture());
                     report.put("taskStatus", taskMap);
                     report.put("foregroundPressure", status.getOrDefault("foregroundPressure", Map.of()));
                     healthTasks.orderedStream()

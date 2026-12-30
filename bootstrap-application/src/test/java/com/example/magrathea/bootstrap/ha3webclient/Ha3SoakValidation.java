@@ -510,8 +510,16 @@ final class Ha3SoakValidation {
                 long memoryBytes = parseBytes(used);
                 double cpuPercent = Double.parseDouble(fields[2].replace("%", "").trim());
                 long pids = Long.parseLong(fields[3].trim());
+                JsonNode jvm = environment.jvmRuntimeMetrics(
+                        "magrathea-" + node.toLowerCase(Locale.ROOT));
+                long jvmHeapUsed = jvm == null ? 0L : jvm.path("heapUsedBytes").asLong(0L);
+                long jvmHeapCommitted = jvm == null ? 0L : jvm.path("heapCommittedBytes").asLong(0L);
+                long jvmNonHeapUsed = jvm == null ? 0L : jvm.path("nonHeapUsedBytes").asLong(0L);
+                long jvmDirectUsed = jvm == null ? 0L : jvm.path("directBufferUsedBytes").asLong(0L);
+                long jvmThreads = jvm == null ? 0L : jvm.path("liveThreadCount").asLong(0L);
                 ResourceSample sample = new ResourceSample(elapsedSeconds, window, node,
-                        memoryBytes, cpuPercent, pids, hostAvailable, headroomRatio, true);
+                        memoryBytes, cpuPercent, pids, hostAvailable, headroomRatio, true,
+                        jvmHeapUsed, jvmHeapCommitted, jvmNonHeapUsed, jvmDirectUsed, jvmThreads);
                 samples.add(sample);
                 observedNodes.add(node);
                 peaks.computeIfAbsent(node, ignored -> new ResourcePeak())
@@ -526,7 +534,7 @@ final class Ha3SoakValidation {
             }
             if (!observedNodes.contains("B")) {
                 ResourceSample stoppedB = new ResourceSample(elapsedSeconds, window, "B",
-                        0, 0, 0, hostAvailable, headroomRatio, false);
+                        0, 0, 0, hostAvailable, headroomRatio, false, 0, 0, 0, 0, 0);
                 samples.add(stoppedB);
                 peaks.computeIfAbsent("B", ignored -> new ResourcePeak()).observe(0, 0, 0);
                 windowPeaks.computeIfAbsent("B/" + window, ignored -> new ResourcePeak())
@@ -669,6 +677,27 @@ final class Ha3SoakValidation {
                 ? restartDurationMillis / 1000.0 : Double.POSITIVE_INFINITY;
         boolean convergencePasses = Double.isFinite(convergenceSeconds)
                 && convergenceSeconds <= profile.maximumConvergenceSeconds();
+        boolean sb27JvmTelemetryObserved = List.of("A", "B", "C").stream().allMatch(node ->
+                samples.stream().anyMatch(sample -> sample.node().equals(node)
+                        && "post-recovery".equals(sample.windowId())
+                        && sample.jvmHeapCommittedBytes() > 0
+                        && sample.jvmLiveThreads() > 0));
+        Map<String, Object> sb27JvmPeaks = new LinkedHashMap<>();
+        for (String node : List.of("A", "B", "C")) {
+            List<ResourceSample> nodeSamples = samples.stream()
+                    .filter(sample -> sample.node().equals(node)).toList();
+            sb27JvmPeaks.put(node, Map.of(
+                    "peakJvmHeapUsedBytes", nodeSamples.stream()
+                            .mapToLong(ResourceSample::jvmHeapUsedBytes).max().orElse(0L),
+                    "peakJvmHeapCommittedBytes", nodeSamples.stream()
+                            .mapToLong(ResourceSample::jvmHeapCommittedBytes).max().orElse(0L),
+                    "peakJvmNonHeapUsedBytes", nodeSamples.stream()
+                            .mapToLong(ResourceSample::jvmNonHeapUsedBytes).max().orElse(0L),
+                    "peakJvmDirectBufferUsedBytes", nodeSamples.stream()
+                            .mapToLong(ResourceSample::jvmDirectBufferUsedBytes).max().orElse(0L),
+                    "peakJvmLiveThreads", nodeSamples.stream()
+                            .mapToLong(ResourceSample::jvmLiveThreads).max().orElse(0L)));
+        }
         criteria.put("allNodesSampledInEveryWindow", coverageComplete);
         criteria.put("cgroupMemoryGrowthWithinBound", memoryGrowthWithinBound);
         criteria.put("allDeclaredCgroupResourceLimitsRespected", resourceEnvelopeWithinBounds);
@@ -677,7 +706,9 @@ final class Ha3SoakValidation {
         criteria.put("minimumHostAvailableMemoryMaintained", freeMemoryPasses);
         criteria.put("retainedTaskGrowthWithinBound", taskRetentionPasses);
         criteria.put("nodeBConvergenceWithinBound", convergencePasses);
-        measurements.put("samplingSource", "Docker cgroup v2 statistics; JVM heap/native metrics are tracked under SB-27");
+        criteria.put("sb27JvmTelemetryObserved", sb27JvmTelemetryObserved);
+        measurements.put("samplingSource", "Docker/Podman cgroup v2 statistics plus SB-27 /admin/reports/metrics JVM heap, non-heap, direct-buffer, and thread MXBean observations");
+        measurements.put("observedSb27JvmPeaksByNode", sb27JvmPeaks);
         measurements.put("samplingIntervalSeconds", profile.samplingIntervalSeconds());
         measurements.put("minimumObservedHostHeadroomRatio", minimumHeadroom);
         measurements.put("minimumObservedHostAvailableBytes", minimumAvailableBytes);
@@ -872,16 +903,22 @@ final class Ha3SoakValidation {
         Path sampleFile = result.resultDirectory().resolve("resource-samples.jsonl");
         StringBuilder sampleJson = new StringBuilder();
         for (ResourceSample sample : samples) {
-            sampleJson.append(JSON.writeValueAsString(Map.of(
-                    "elapsedSeconds", sample.elapsedSeconds(),
-                    "windowId", sample.windowId(),
-                    "node", sample.node(),
-                    "containerRunning", sample.containerRunning(),
-                    "cgroupMemoryBytes", sample.memoryBytes(),
-                    "cpuPercent", sample.cpuPercent(),
-                    "pids", sample.pids(),
-                    "hostAvailableBytes", sample.hostAvailableBytes(),
-                    "hostHeadroomRatio", sample.hostHeadroomRatio()))).append('\n');
+            Map<String, Object> sampleEntry = new LinkedHashMap<>();
+            sampleEntry.put("elapsedSeconds", sample.elapsedSeconds());
+            sampleEntry.put("windowId", sample.windowId());
+            sampleEntry.put("node", sample.node());
+            sampleEntry.put("containerRunning", sample.containerRunning());
+            sampleEntry.put("cgroupMemoryBytes", sample.memoryBytes());
+            sampleEntry.put("cpuPercent", sample.cpuPercent());
+            sampleEntry.put("pids", sample.pids());
+            sampleEntry.put("hostAvailableBytes", sample.hostAvailableBytes());
+            sampleEntry.put("hostHeadroomRatio", sample.hostHeadroomRatio());
+            sampleEntry.put("jvmHeapUsedBytes", sample.jvmHeapUsedBytes());
+            sampleEntry.put("jvmHeapCommittedBytes", sample.jvmHeapCommittedBytes());
+            sampleEntry.put("jvmNonHeapUsedBytes", sample.jvmNonHeapUsedBytes());
+            sampleEntry.put("jvmDirectBufferUsedBytes", sample.jvmDirectBufferUsedBytes());
+            sampleEntry.put("jvmLiveThreads", sample.jvmLiveThreads());
+            sampleJson.append(JSON.writeValueAsString(sampleEntry)).append('\n');
         }
         Files.writeString(sampleFile, sampleJson, StandardCharsets.UTF_8);
         Path failuresFile = result.resultDirectory().resolve("classified-failures.txt");
@@ -1317,7 +1354,10 @@ final class Ha3SoakValidation {
 
     private record ResourceSample(long elapsedSeconds, String windowId, String node,
             long memoryBytes, double cpuPercent, long pids, long hostAvailableBytes,
-            double hostHeadroomRatio, boolean containerRunning) {
+            double hostHeadroomRatio, boolean containerRunning,
+            long jvmHeapUsedBytes, long jvmHeapCommittedBytes,
+            long jvmNonHeapUsedBytes, long jvmDirectBufferUsedBytes,
+            long jvmLiveThreads) {
     }
 
     private record WriteRecord(byte[] sha256, int length) {

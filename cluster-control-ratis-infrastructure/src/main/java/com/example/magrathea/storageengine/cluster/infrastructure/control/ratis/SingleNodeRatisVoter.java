@@ -45,6 +45,8 @@ public final class SingleNodeRatisVoter implements AutoCloseable {
     private final RaftProperties clientProperties;
     private final Parameters clientParameters;
     private final PersistedNodeIdentityStore identityStore = new PersistedNodeIdentityStore();
+    private final List<RatisControlPlaneAdapter> issuedAdapters =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
     private RaftServer server;
     private ClusterControlStateMachine stateMachine;
 
@@ -122,6 +124,7 @@ public final class SingleNodeRatisVoter implements AutoCloseable {
                     .setOption(org.apache.ratis.server.storage.RaftStorage.StartupOption.RECOVER)
                     .build();
             server.start();
+            issuedAdapters.forEach(RatisControlPlaneAdapter::reopenSharedClientPool);
         } catch (IOException failure) {
             close();
             throw new ControlPlaneException(ControlPlaneException.Code.INTERNAL_FAILURE,
@@ -130,7 +133,10 @@ public final class SingleNodeRatisVoter implements AutoCloseable {
     }
 
     public RatisControlPlaneAdapter controlPlane() {
-        return new RatisControlPlaneAdapter(group, clientProperties, clientParameters);
+        RatisControlPlaneAdapter adapter =
+                new RatisControlPlaneAdapter(group, clientProperties, clientParameters);
+        issuedAdapters.add(adapter);
+        return adapter;
     }
 
     public synchronized boolean running() {
@@ -198,6 +204,7 @@ public final class SingleNodeRatisVoter implements AutoCloseable {
 
     @Override
     public synchronized void close() {
+        issuedAdapters.forEach(RatisControlPlaneAdapter::closeSharedClient);
         RaftServer closing = server;
         server = null;
         stateMachine = null;

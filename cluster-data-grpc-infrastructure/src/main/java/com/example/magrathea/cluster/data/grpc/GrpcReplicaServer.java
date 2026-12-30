@@ -5,7 +5,10 @@ import com.example.magrathea.storageengine.cluster.application.*;
 import com.google.protobuf.ByteString;
 import io.grpc.*;
 import io.grpc.netty.shaded.io.grpc.netty.*;
+import io.grpc.netty.shaded.io.netty.channel.nio.NioEventLoopGroup;
+import io.grpc.netty.shaded.io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.grpc.netty.shaded.io.netty.handler.ssl.ClientAuth;
+import io.grpc.netty.shaded.io.netty.util.concurrent.EventExecutor;
 import io.grpc.stub.*;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -26,7 +29,9 @@ public final class GrpcReplicaServer implements AutoCloseable {
     public static final int FRAME_BYTES = 65_536;
     public static final int MAX_INBOUND_MESSAGE_BYTES = 1_048_576;
     private final Server server;
-    private final ExecutorService ioExecutor;
+    private final NioEventLoopGroup bossGroup;
+    private final NioEventLoopGroup workerGroup;
+    private final ThreadPoolExecutor ioExecutor;
     private final ScheduledExecutorService timer;
     private final ThreadPoolExecutor probeExecutor;
     private final ReplicaFrameFaultAdapter frameFaults;
@@ -88,13 +93,27 @@ public final class GrpcReplicaServer implements AutoCloseable {
                               X509MaintenanceTimeAttestationSigner timeSigner) throws IOException {
         Objects.requireNonNull(tls, "cluster mode requires replica-data mTLS certificate, key, and trust paths");
         this.frameFaults = Objects.requireNonNull(frameFaults, "frameFaults");
-        ioExecutor = Executors.newFixedThreadPool(2, Thread.ofPlatform().name("replica-data-io-", 0).factory());
+        bossGroup = new NioEventLoopGroup(1, Thread.ofPlatform().name("replica-server-boss-", 0).factory());
+        workerGroup = new NioEventLoopGroup(2, Thread.ofPlatform().name("replica-server-worker-", 0).factory());
+        for (EventExecutor exec : bossGroup) {
+            exec.submit(() -> {});
+        }
+        for (EventExecutor exec : workerGroup) {
+            exec.submit(() -> {});
+        }
+        ioExecutor = new ThreadPoolExecutor(
+                2, 2, 0L, TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>(),
+                Thread.ofPlatform().name("replica-data-io-", 0).factory());
+        ioExecutor.prestartAllCoreThreads();
         timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("replica-data-timer-", 0).factory());
+        timer.submit(() -> {});
         probeExecutor = new ThreadPoolExecutor(
                 1, 1, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(16),
                 Thread.ofPlatform().name("replica-health-probe-", 0).factory(),
                 new ThreadPoolExecutor.AbortPolicy());
+        probeExecutor.prestartAllCoreThreads();
         var ssl = GrpcSslContexts.forServer(tls.certificateChain().toFile(), tls.privateKey().toFile())
                 .trustManager(tls.trustCertificate().toFile()).clientAuth(ClientAuth.REQUIRE).build();
         var identityInterceptor = new PeerIdentityInterceptor(tls.acceptedPeers());
@@ -106,9 +125,16 @@ public final class GrpcReplicaServer implements AutoCloseable {
                 new HealthService(tls.localIdentity(), artifacts,
                         probeExecutor, timeSigner),
                 identityInterceptor);
-        server = NettyServerBuilder.forAddress(address).sslContext(ssl).executor(ioExecutor)
+        server = NettyServerBuilder.forAddress(address)
+                .bossEventLoopGroup(bossGroup)
+                .workerEventLoopGroup(workerGroup)
+                .channelType(NioServerSocketChannel.class)
+                .sslContext(ssl)
+                .executor(ioExecutor)
                 .maxInboundMessageSize(limits.maxInboundMessageBytes())
-                .addService(transferService).addService(healthService).build();
+                .addService(transferService)
+                .addService(healthService)
+                .build();
     }
     public GrpcReplicaServer start() throws IOException { server.start(); return this; }
     public int port() { return server.getPort(); }
@@ -118,7 +144,16 @@ public final class GrpcReplicaServer implements AutoCloseable {
     public String terminalEvidenceStatus() {
         return frameFaults.terminalEvidenceStatus();
     }
-    @Override public void close() { server.shutdownNow(); try { server.awaitTermination(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } ioExecutor.shutdownNow(); timer.shutdownNow(); probeExecutor.shutdownNow(); frameFaults.close(); }
+    @Override public void close() {
+        server.shutdownNow();
+        try { server.awaitTermination(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        ioExecutor.shutdownNow();
+        timer.shutdownNow();
+        probeExecutor.shutdownNow();
+        bossGroup.shutdownGracefully(0, 1, TimeUnit.SECONDS);
+        workerGroup.shutdownGracefully(0, 1, TimeUnit.SECONDS);
+        frameFaults.close();
+    }
 
     private static final class HealthService
             extends ClusterHealthServiceGrpc.ClusterHealthServiceImplBase {

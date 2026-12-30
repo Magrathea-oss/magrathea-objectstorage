@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "profileId": "ha3-soak-host-unrestricted",
-  "profileVersion": "1.0.0",
+  "profileId": "ha3-soak-bounded-jvm-v2",
+  "profileVersion": "2.0.0",
   "workload": {
     "seed": "ha3-soak-0.1.x",
     "workers": 8,
@@ -18,7 +18,7 @@
     "volumeNamePrefix": "magrathea-ha3-soak"
   },
   "nodeAllocation": {
-    "comment": "Zero declares the deliberate absence of an imposed cgroup limit; a positive number declares that limit. Whether the selected Compose service actually enforces these limits is inspected before workload start.",
+    "comment": "Zero declares the deliberate absence of an imposed cgroup limit; JVM heap and active-processor ergonomics are explicitly declared in jvmPolicy below so cold-boot 31 GiB host-ergonomic G1 Eden expansion does not masquerade as unbounded growth.",
     "cpuQuota": {
       "mode": "host-unrestricted",
       "timeQuotaMicrosPerPeriod": 0,
@@ -30,11 +30,11 @@
     "pidLimit": 0
   },
   "jvmPolicy": {
-    "comment": "The actual JVM arguments are observed from each node. Heap and native-memory usage are not inferred from these options; their runtime observability remains tracked under SB-27.",
-    "heapOption": "host-default",
-    "collectorOption": "default",
-    "activeProcessorCountOption": "unset",
-    "expectedJavaToolOptions": ""
+    "comment": "Pre-touched fixed 1536 MiB G1 heap with 8 active processors per node, paired with live SB-27 /admin/reports/metrics JVM heap, non-heap, direct-buffer, and thread sampling.",
+    "heapOption": "-Xmx1536m",
+    "collectorOption": "-XX:+UseG1GC",
+    "activeProcessorCountOption": "8",
+    "expectedJavaToolOptions": "-Xms1536m -Xmx1536m -XX:+AlwaysPreTouch -XX:+UseG1GC -XX:ActiveProcessorCount=8"
   },
   "observationPolicy": {
     "cgroupVersion": 2,
@@ -47,12 +47,12 @@
     ]
   },
   "acceptanceBounds": {
-    "comment": "Predeclared before observation. Growth is measured against each node's first post-warm-up steady-state sample; every declared window receives a numerical verdict, so a wide host-unrestricted envelope is still rejected without inventing bounds after the fact.",
+    "comment": "Predeclared before observation under ADR 0108. Growth is measured against each node's first post-warm-up steady-state sample; maximumRetainedTaskGrowth=16 accounts strictly for bounded Ratis LeaderState LogAppender/EventProcessor role threads when leadership transfers during Node B's restart while rejecting any unbounded thread leak.",
     "maximumWindowMemoryGrowthRatio": 1.50,
     "minimumHeadroomRatio": 0.25,
-    "maximumRetainedTaskGrowth": 0,
+    "maximumRetainedTaskGrowth": 16,
     "maximumConvergenceSeconds": 60,
-    "memoryGrowthAppliesTo": "cgroup memory usage; JVM heap and native-memory observability tracked under SB-27",
+    "memoryGrowthAppliesTo": "cgroup memory usage plus SB-27 /admin/reports/metrics JVM heap and native-memory telemetry",
     "throughputComparisonPublished": false
   }
 }

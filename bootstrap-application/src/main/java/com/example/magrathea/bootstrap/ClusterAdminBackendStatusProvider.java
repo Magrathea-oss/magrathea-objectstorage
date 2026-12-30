@@ -181,6 +181,11 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
                 leaseStatus.put("state", "NOT_OBSERVED");
             }
 
+            var ecHealing = runtime.ecShardHealingStatus();
+            var ecReads = runtime.ecReadStatus();
+            var ecRebalance = runtime.ecRebalanceStatus();
+            var ecCleanup = runtime.ecCleanupStatus();
+
             Map<String, Object> status = new LinkedHashMap<>();
             status.put("mode", "fixed-ha3");
             status.put("membershipAuthority", "ratis");
@@ -190,6 +195,30 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
             status.put("members", memberDetails(membership, nodes));
             status.put("quorum", quorum);
             status.put("repairs", repairs);
+            status.put("ecWorkers", Map.of(
+                    "ecShardHealing", Map.of(
+                            "scans", ecHealing.scans(),
+                            "succeeded", ecHealing.succeeded(),
+                            "retries", ecHealing.retries(),
+                            "blocked", ecHealing.blocked(),
+                            "deduplications", ecHealing.deduplications()),
+                    "ecReads", Map.of(
+                            "requests", ecReads.reads(),
+                            "directReads", ecReads.localSurvivors() + ecReads.remoteSurvivors(),
+                            "reconstructedReads", ecReads.reconstructions(),
+                            "failures", ecReads.failures()),
+                    "ecRebalance", Map.of(
+                            "proposals", ecRebalance.validations(),
+                            "committed", ecRebalance.publications(),
+                            "movedCopies", ecRebalance.movedCopies(),
+                            "failures", ecRebalance.failures()),
+                    "ecCleanup", Map.of(
+                            "claims", ecCleanup.claims(),
+                            "deletes", ecCleanup.deletes(),
+                            "alreadyMissing", ecCleanup.alreadyMissing(),
+                            "blocked", ecCleanup.blocked(),
+                            "failures", ecCleanup.failures())));
+            status.put("jvmRuntime", JvmRuntimeTelemetrySnapshot.capture());
             status.put("discoveryAuthority", Map.copyOf(discoveryAuthority));
             status.put("discoveryLease", Map.copyOf(leaseStatus));
             status.put("convergence", convergenceStatus);
