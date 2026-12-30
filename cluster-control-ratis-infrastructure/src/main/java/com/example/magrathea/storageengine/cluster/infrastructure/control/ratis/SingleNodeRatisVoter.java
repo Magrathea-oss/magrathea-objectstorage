@@ -245,6 +245,10 @@ public final class SingleNodeRatisVoter implements AutoCloseable {
     }
 
     static RaftProperties baseProperties() {
+        if (System.getProperty("org.graalvm.nativeimage.imagecode") != null
+                && System.getProperty("org.apache.ratis.thirdparty.io.netty.noUnsafe") == null) {
+            System.setProperty("org.apache.ratis.thirdparty.io.netty.noUnsafe", "true");
+        }
         if (System.getProperty("org.apache.ratis.thirdparty.io.netty.eventLoopThreads") == null) {
             System.setProperty("org.apache.ratis.thirdparty.io.netty.eventLoopThreads", "2");
         }

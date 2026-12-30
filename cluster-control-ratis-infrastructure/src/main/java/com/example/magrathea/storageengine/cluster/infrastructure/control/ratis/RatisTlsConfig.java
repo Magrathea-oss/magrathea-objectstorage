@@ -5,6 +5,8 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Set;
 import org.apache.ratis.grpc.GrpcTlsConfig;
+import org.apache.ratis.security.TlsConf;
+import org.apache.ratis.thirdparty.io.netty.handler.ssl.SslProvider;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 
 /** Mandatory mounted mTLS material and stable peer-identity policy for one Ratis process. */
@@ -26,6 +28,15 @@ public record RatisTlsConfig(Path certificateChain, Path privateKey, Path trustC
     }
 
     GrpcTlsConfig grpcTlsConfig() {
+        if (System.getProperty("org.graalvm.nativeimage.imagecode") != null) {
+            return GrpcTlsConfig.newBuilder()
+                    .setPrivateKey(new TlsConf.PrivateKeyConf(privateKey.toFile()))
+                    .setKeyCertificates(new TlsConf.CertificatesConf(certificateChain.toFile()))
+                    .setTrustCertificates(new TlsConf.CertificatesConf(trustCertificate.toFile()))
+                    .setMutualTls(true)
+                    .setSslProvider(SslProvider.JDK)
+                    .build();
+        }
         return new GrpcTlsConfig(privateKey.toFile(), certificateChain.toFile(), trustCertificate.toFile(), true);
     }
 

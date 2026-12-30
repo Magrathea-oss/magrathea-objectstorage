@@ -25,6 +25,8 @@ public record ListObjectsV2Query(
     String prefix,
     @JacksonXmlProperty(localName = "Delimiter", namespace = S3_XML_NAMESPACE)
     String delimiter,
+    @JacksonXmlProperty(localName = "EncodingType", namespace = S3_XML_NAMESPACE)
+    String encodingType,
     @JacksonXmlProperty(localName = "MaxKeys", namespace = S3_XML_NAMESPACE)
     Integer maxKeys,
     @JacksonXmlProperty(localName = "KeyCount", namespace = S3_XML_NAMESPACE)
@@ -62,8 +64,24 @@ public record ListObjectsV2Query(
             String nextContinuationToken,
             String startAfter,
             List<ContentEntry> contents) {
-        this(name, prefix, null, maxKeys, keyCount, isTruncated,
+        this(name, prefix, null, null, maxKeys, keyCount, isTruncated,
             continuationToken, nextContinuationToken, startAfter, contents, null);
+    }
+
+    public ListObjectsV2Query(
+            String name,
+            String prefix,
+            String delimiter,
+            Integer maxKeys,
+            Integer keyCount,
+            Boolean isTruncated,
+            String continuationToken,
+            String nextContinuationToken,
+            String startAfter,
+            List<ContentEntry> contents,
+            List<CommonPrefixEntry> commonPrefixes) {
+        this(name, prefix, delimiter, null, maxKeys, keyCount, isTruncated,
+            continuationToken, nextContinuationToken, startAfter, contents, commonPrefixes);
     }
 
     public record ContentEntry(
@@ -90,12 +108,27 @@ public record ListObjectsV2Query(
             String continuationToken,
             String startAfter,
             ListObjectsV2ContinuationToken tokenCodec) {
+        return pageWithDelimiter(bucket, objects, prefix, delimiter, maxKeys, afterKey, continuationToken, startAfter, tokenCodec, null);
+    }
+
+    public static Mono<ListObjectsV2Query> pageWithDelimiter(
+            String bucket,
+            Flux<S3Object> objects,
+            String prefix,
+            String delimiter,
+            int maxKeys,
+            String afterKey,
+            String continuationToken,
+            String startAfter,
+            ListObjectsV2ContinuationToken tokenCodec,
+            String encodingType) {
         if (delimiter == null || delimiter.isEmpty()) {
-            return page(bucket, objects, prefix, maxKeys, afterKey, continuationToken, startAfter, tokenCodec);
+            return page(bucket, objects, prefix, maxKeys, afterKey, continuationToken, startAfter, tokenCodec, encodingType);
         }
         if (maxKeys < 0 || maxKeys > 1_000) {
             return Mono.error(new IllegalArgumentException("max-keys must be between 0 and 1000"));
         }
+        boolean urlEncode = "url".equals(encodingType);
         String effPrefix = prefix == null ? "" : prefix;
         String effAfter = afterKey == null ? "" : afterKey;
         return objects
@@ -111,9 +144,11 @@ public record ListObjectsV2Query(
                     int idx = k.indexOf(delimiter, effPrefix.length());
                     if (idx >= 0) {
                         String cp = k.substring(0, idx + delimiter.length());
-                        rolled.putIfAbsent(cp, new CommonPrefixEntry(cp));
+                        if (S3ObjectKeyOrder.compare(cp, effAfter) > 0) {
+                            rolled.putIfAbsent(cp, new CommonPrefixEntry(urlEncode ? ListObjectsQuery.encodeS3Url(cp) : cp));
+                        }
                     } else {
-                        rolled.put(k, new ContentEntry(k, obj.size(), obj.etag()));
+                        rolled.put(k, new ContentEntry(urlEncode ? ListObjectsQuery.encodeS3Url(k) : k, obj.size(), obj.etag()));
                     }
                 }
                 boolean truncated = rolled.size() > maxKeys;
@@ -136,14 +171,15 @@ public record ListObjectsV2Query(
                     : null;
                 return new ListObjectsV2Query(
                     bucket,
-                    effPrefix,
-                    delimiter,
+                    urlEncode ? ListObjectsQuery.encodeS3Url(effPrefix) : effPrefix,
+                    urlEncode ? ListObjectsQuery.encodeS3Url(delimiter) : delimiter,
+                    encodingType,
                     maxKeys,
                     count,
                     truncated,
                     continuationToken,
                     nextToken,
-                    startAfter,
+                    urlEncode ? ListObjectsQuery.encodeS3Url(startAfter) : startAfter,
                     pageContents.isEmpty() ? null : pageContents,
                     pagePrefixes.isEmpty() ? null : pagePrefixes);
             });
@@ -165,9 +201,23 @@ public record ListObjectsV2Query(
             String continuationToken,
             String startAfter,
             ListObjectsV2ContinuationToken tokenCodec) {
+        return page(bucket, objects, prefix, maxKeys, afterKey, continuationToken, startAfter, tokenCodec, null);
+    }
+
+    public static Mono<ListObjectsV2Query> page(
+            String bucket,
+            Flux<S3Object> objects,
+            String prefix,
+            int maxKeys,
+            String afterKey,
+            String continuationToken,
+            String startAfter,
+            ListObjectsV2ContinuationToken tokenCodec,
+            String encodingType) {
         if (maxKeys < 0 || maxKeys > 1_000) {
             return Mono.error(new IllegalArgumentException("max-keys must be between 0 and 1000"));
         }
+        boolean urlEncode = "url".equals(encodingType);
 
         Comparator<S3Object> byKey = Comparator.comparing(
             object -> object.key().key(), S3ObjectKeyOrder.UTF8);
@@ -194,7 +244,10 @@ public record ListObjectsV2Query(
                 int pageSize = Math.min(candidates.size(), maxKeys);
                 List<S3Object> page = candidates.subList(0, pageSize);
                 List<ContentEntry> entries = page.stream()
-                    .map(object -> new ContentEntry(object.key().key(), object.size(), object.etag()))
+                    .map(object -> new ContentEntry(
+                        urlEncode ? ListObjectsQuery.encodeS3Url(object.key().key()) : object.key().key(),
+                        object.size(),
+                        object.etag()))
                     .toList();
                 String nextToken = truncated
                     ? tokenCodec.encode(new ListObjectsV2ContinuationToken.Cursor(
@@ -202,14 +255,17 @@ public record ListObjectsV2Query(
                     : null;
                 return new ListObjectsV2Query(
                     bucket,
-                    prefix,
+                    urlEncode ? ListObjectsQuery.encodeS3Url(prefix) : prefix,
+                    null,
+                    encodingType,
                     maxKeys,
                     entries.size(),
                     truncated,
                     continuationToken,
                     nextToken,
-                    startAfter,
-                    entries);
+                    urlEncode ? ListObjectsQuery.encodeS3Url(startAfter) : startAfter,
+                    entries,
+                    null);
             });
     }
 

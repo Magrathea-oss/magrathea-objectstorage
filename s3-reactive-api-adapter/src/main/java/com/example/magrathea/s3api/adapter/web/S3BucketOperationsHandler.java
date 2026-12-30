@@ -180,6 +180,11 @@ public class S3BucketOperationsHandler {
         var bucket = request.pathVariable("bucket");
         var prefix = request.queryParam("prefix").orElse("");
         var marker = request.queryParam("marker").orElse("");
+        var delimiter = request.queryParam("delimiter").orElse(null);
+        var encodingType = request.queryParam("encoding-type").orElse(null);
+        if (encodingType != null && !"url".equals(encodingType)) {
+            return listObjectsV2Error("InvalidArgument", "Invalid Encoding Method specified in Request");
+        }
         int maxKeys;
         try {
             maxKeys = Integer.parseInt(request.queryParam("max-keys").orElse("1000"));
@@ -193,12 +198,23 @@ public class S3BucketOperationsHandler {
         return bucketService.findByName(bucket)
             .flatMap(b -> S3WebSupport.validateDataPlaneAccess(request, b)
                 .switchIfEmpty(Mono.defer(() -> {
-                    Flux<S3Object> candidates = maxKeys == 0
-                        ? Flux.empty()
-                        : objectService.findByBucketPage(new S3ObjectListingPageQuery(
-                            bucket, prefix, marker, maxKeys + 1,
-                            List.of(S3InternalObjectKeys.PREFIX)));
-                    return ListObjectsQuery.page(bucket, candidates, prefix, marker, maxKeys)
+                    Mono<ListObjectsQuery> queryMono;
+                    if (delimiter != null && !delimiter.isEmpty()) {
+                        Flux<S3Object> allObjects = maxKeys == 0
+                            ? Flux.empty()
+                            : objectService.findByBucket(bucket)
+                                .filter(o -> !o.key().key().startsWith(S3InternalObjectKeys.PREFIX));
+                        queryMono = ListObjectsQuery.pageWithDelimiter(
+                            bucket, allObjects, prefix, delimiter, marker, maxKeys, encodingType);
+                    } else {
+                        Flux<S3Object> candidates = maxKeys == 0
+                            ? Flux.empty()
+                            : objectService.findByBucketPage(new S3ObjectListingPageQuery(
+                                bucket, prefix, marker, maxKeys + 1,
+                                List.of(S3InternalObjectKeys.PREFIX)));
+                        queryMono = ListObjectsQuery.page(bucket, candidates, prefix, marker, maxKeys, encodingType);
+                    }
+                    return queryMono
                         .flatMap(result -> S3WebSupport.recordServerAccessLog(
                                 b, "REST.GET.BUCKET", request, null, 200, 0L, bucketService, objectService)
                             .then(Mono.defer(() -> {
@@ -219,6 +235,10 @@ public class S3BucketOperationsHandler {
         var bucket = request.pathVariable("bucket");
         var prefix = request.queryParam("prefix").orElse("");
         var delimiter = request.queryParam("delimiter").orElse(null);
+        var encodingType = request.queryParam("encoding-type").orElse(null);
+        if (encodingType != null && !"url".equals(encodingType)) {
+            return listObjectsV2Error("InvalidArgument", "Invalid Encoding Method specified in Request");
+        }
         var startAfter = request.queryParam("start-after").orElse(null);
         var continuationToken = request.queryParam("continuation-token").orElse(null);
         int maxKeys;
@@ -255,12 +275,12 @@ public class S3BucketOperationsHandler {
                                     bucket, prefix, pageAfterKey, maxKeys + 1,
                                     List.of(S3InternalObjectKeys.PREFIX))),
                             prefix, maxKeys, pageAfterKey, continuationToken, startAfter,
-                            continuationTokenCodec)
+                            continuationTokenCodec, encodingType)
                         : ListObjectsV2Query.pageWithDelimiter(bucket,
                             objectService.findByBucket(bucket)
                                 .filter(o -> !o.key().key().startsWith(S3InternalObjectKeys.PREFIX)),
                             prefix, delimiter, maxKeys, pageAfterKey, continuationToken, startAfter,
-                            continuationTokenCodec);
+                            continuationTokenCodec, encodingType);
                     return queryMono
                         .flatMap(result -> S3WebSupport.recordServerAccessLog(
                                 b, "REST.GET.BUCKET", request, null, 200, 0L, bucketService, objectService)

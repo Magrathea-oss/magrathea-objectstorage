@@ -562,6 +562,26 @@
                         <configuration>
                             <buildArgs combine.children="append">
                                 <buildArg>-march=native</buildArg>
+                                <buildArg>--initialize-at-run-time=io.grpc.netty.shaded.io.netty.handler.ssl,io.grpc.netty.shaded.io.netty.internal.tcnative,io.grpc.netty.shaded.io.netty.channel.epoll,io.grpc.netty.shaded.io.netty.channel.unix,org.apache.ratis.thirdparty.io.netty.handler.ssl,org.apache.ratis.thirdparty.io.netty.internal.tcnative,org.apache.ratis.thirdparty.io.netty.channel.epoll,io.netty.handler.ssl,io.netty.internal.tcnative</buildArg>
+                            </buildArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>native-cluster</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>${graalvm.buildtools.version}</version>
+                        <configuration>
+                            <imageName>magrathea-objectstorage-cluster</imageName>
+                            <buildArgs combine.children="append">
+                                <buildArg>-march=native</buildArg>
+                                <buildArg>--initialize-at-run-time=io.grpc.netty.shaded.io.netty.handler.ssl,io.grpc.netty.shaded.io.netty.internal.tcnative,io.grpc.netty.shaded.io.netty.channel.epoll,io.grpc.netty.shaded.io.netty.channel.unix,org.apache.ratis.thirdparty.io.netty.handler.ssl,org.apache.ratis.thirdparty.io.netty.internal.tcnative,org.apache.ratis.thirdparty.io.netty.channel.epoll,io.netty.handler.ssl,io.netty.internal.tcnative</buildArg>
                             </buildArgs>
                         </configuration>
                     </plugin>

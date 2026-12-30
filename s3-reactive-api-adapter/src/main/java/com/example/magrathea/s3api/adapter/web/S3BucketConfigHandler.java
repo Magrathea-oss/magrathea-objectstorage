@@ -1286,16 +1286,44 @@ public class S3BucketConfigHandler {
         return bucketService.findByName(bucketName)
             .flatMap(bucket -> xmlRequest.bodyToMono(ObjectLockConfigurationCommand.class)
                 .flatMap(command -> {
+                    if (command.objectLockEnabled() != null && !"Enabled".equals(command.objectLockEnabled())) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                            "ObjectLockEnabled must be Enabled");
+                    }
                     BucketObjectLockConfiguration lock;
                     if (!command.isEnabled()) {
                         lock = BucketObjectLockConfiguration.disabled();
+                    } else if (command.rule() != null && command.rule().defaultRetention() != null) {
+                        var dr = command.rule().defaultRetention();
+                        if (dr.mode() == null || (!"GOVERNANCE".equals(dr.mode()) && !"COMPLIANCE".equals(dr.mode()))) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                "DefaultRetention Mode must be GOVERNANCE or COMPLIANCE");
+                        }
+                        if (dr.days() != null && dr.years() != null) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                "DefaultRetention cannot specify both Days and Years");
+                        }
+                        if (dr.days() == null && dr.years() == null) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                "DefaultRetention must specify Days or Years");
+                        }
+                        int effectiveDays;
+                        if (dr.days() != null) {
+                            if (dr.days() <= 0) {
+                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                    "Default retention period must be a positive integer value");
+                            }
+                            effectiveDays = dr.days();
+                        } else {
+                            if (dr.years() <= 0) {
+                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                    "Default retention period must be a positive integer value");
+                            }
+                            effectiveDays = Math.multiplyExact(dr.years(), 365);
+                        }
+                        lock = BucketObjectLockConfiguration.of(dr.mode(), effectiveDays);
                     } else {
-                        var mode = command.rule() != null && command.rule().defaultRetention() != null
-                            ? command.rule().defaultRetention().mode() : "GOVERNANCE";
-                        var days = command.rule() != null && command.rule().defaultRetention() != null
-                            ? command.rule().defaultRetention().days() != null ? command.rule().defaultRetention().days() : 5
-                            : 5;
-                        lock = BucketObjectLockConfiguration.of(mode, days);
+                        lock = BucketObjectLockConfiguration.of("GOVERNANCE", 5);
                     }
                     return bucketService.updateBucket(
                             bucket.withBucketConfig(bucket.bucketConfig().withObjectLockConfiguration(lock)))
