@@ -11,14 +11,14 @@ a measured budget, a defect count, native-residual acceptance or readiness for R
 
 | Quantity | Count |
 |---|---:|
-| production_files | 771 |
-| production_modules | 20 |
+| production_files | 799 |
+| production_modules | 24 |
 | initial_candidates | 125 |
 | ledger_anchors | 145 |
-| scopes | 18188 |
-| outbound_events | 60276 |
+| scopes | 19045 |
+| outbound_events | 64062 |
 | unassigned_initial_candidates | 0 |
-| additional_files_owned_by_rx00_rx12 | 626 |
+| additional_files_owned_by_rx00_rx12 | 654 |
 | manual_review_groups | 31 |
 | manually_reviewed_scopes | 1533 |
 | files_with_targeted_reviews | 85 |
@@ -32,22 +32,22 @@ Member references retain the referencing scope; inherited/implicit generated bod
 
 | AST scope | Count |
 |---|---:|
-| constructor | 961 |
-| field | 6504 |
+| constructor | 998 |
+| field | 6753 |
 | initializer | 1 |
-| lambda | 3167 |
-| method | 5937 |
-| type | 1618 |
+| lambda | 3362 |
+| method | 6223 |
+| type | 1708 |
 
 ## Source identity
 
 Digests exclude checkout paths, timestamps, HEAD and generated UI/static resources.
 Ancillary identity covers reactor POMs, production resources and protobuf inputs, not library internals.
 
-- source_sha256: `380928acd20a2de21b3689421fee365791de006a987063c04df35d4b4309eff7`
-- ancillary_sha256: `b621756b4f637e93400e3cec38fda8bdd5d37987d1c91b3932009d19ac4a4d33`
+- source_sha256: `d2e45c1cb495437d0bcf1f4817d776b0ddde94d505ff8ef41b2660084765316c`
+- ancillary_sha256: `174f913e125214037daba5d08e9bdd86ee5867c217648b3802f71bb44a4394d1`
 - contract_sha256: `d9a70e9a3a6c7b541d038f0001cecbeae7e60f301f8f3698bb242d513971c0d1`
-- reviews_sha256: `6e0bf876c2cb217ef1ca2b1cbb9e4fd2529c87d214a14c69ad01e602a09e52a9`
+- reviews_sha256: `5c5a63e54a11f5479e0446b142a213e0afd52090fce7a1f7c67117820d88f877`
 - approval_sha256: `18ec9419fa57ff46aadd99afc26291aa449a4f337f158782a356bf8dfbda6ed3`
 - ledger_sha256: `0252d4dde453cb36b0d959d9b5383d3d1d647289895aa06f6f3a26ed09a73ee8`
 - initial_manifest_sha256: `9497e803da5628465b876cc106d6b8a622cba8001b3571d67208a098d2cee947`
@@ -59,7 +59,7 @@ Ancillary identity covers reactor POMs, production resources and protobuf inputs
 | Module | Files | Ledger anchors | Scopes |
 |---|---:|---:|---:|
 | `admin-api-adapter` | 12 | 2 | 395 |
-| `bootstrap-application` | 47 | 8 | 1358 |
+| `bootstrap-application` | 48 | 8 | 1388 |
 | `cluster-control-ratis-infrastructure` | 11 | 9 | 955 |
 | `cluster-data-grpc-infrastructure` | 13 | 8 | 434 |
 | `cluster-protocol` | 1 | 0 | 8 |
@@ -68,7 +68,8 @@ Ancillary identity covers reactor POMs, production resources and protobuf inputs
 | `object-store-reactive-infrastructure` | 5 | 1 | 45 |
 | `object-store-reactive-repository-application` | 32 | 0 | 277 |
 | `object-store-reactive-repository-storage-engine-infrastructure` | 30 | 15 | 1872 |
-| `s3-reactive-api-adapter` | 150 | 31 | 3928 |
+| `s3-reactive-api-adapter` | 150 | 31 | 3958 |
+| `s3tables-reactive-api-adapter` | 5 | 0 | 146 |
 | `samba-vfs-gateway-grpc-adapter` | 7 | 0 | 367 |
 | `storage-engine-cluster-application` | 119 | 16 | 2274 |
 | `storage-engine-domain` | 96 | 0 | 840 |
@@ -76,6 +77,9 @@ Ancillary identity covers reactor POMs, production resources and protobuf inputs
 | `storage-engine-reactive-application` | 43 | 3 | 945 |
 | `storage-engine-reactive-infrastructure` | 75 | 41 | 1818 |
 | `storage-engine-reactive-repository-application` | 21 | 1 | 177 |
+| `table-store-application` | 6 | 0 | 172 |
+| `table-store-domain` | 10 | 0 | 211 |
+| `table-store-infrastructure` | 6 | 0 | 268 |
 | `timemachine-reactive-api-adapter` | 8 | 0 | 550 |
 | `webdav-reactive-api-adapter` | 8 | 0 | 373 |
 
@@ -139,8 +143,8 @@ No native call site, runtime behavior or start of RX-01 is approved by this reco
 
 - Design decisions accepted: RXD-001, RXD-003, RXD-004
 - Technical decisions still open: RXD-002, RXD-005, RXD-006
-- Syntax scopes without attached manual review: 16655
-- Runtime contexts pending: 18188
+- Syntax scopes without attached manual review: 17512
+- Runtime contexts pending: 19045
 - `ready_for_next_wave=false`; assigning a file owner is not reviewing its scopes.
 
 The JSON lists every ledger file with no targeted scope review. Supporting-source guards are not

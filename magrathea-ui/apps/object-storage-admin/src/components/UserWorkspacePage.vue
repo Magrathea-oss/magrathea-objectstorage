@@ -42,8 +42,9 @@ import {
   type ByteUnit,
   type DroppedFileEntry,
 } from './workspace-formatters'
+import TablesLakehousePanel from './TablesLakehousePanel.vue'
 
-type ConsoleSection = 'overview' | 'buckets' | 'files' | 'users' | 'devices'
+type ConsoleSection = 'overview' | 'buckets' | 'files' | 'tables' | 'users' | 'devices'
 
 interface BucketProtectionProfile {
   versioning: 'Enabled' | 'Suspended' | 'Unversioned'
@@ -77,7 +78,7 @@ const currentPrefix = computed(() => (typeof route.query.prefix === 'string' ? r
 const activeSection = computed<ConsoleSection>(() => {
   if (currentBucket.value) return 'files'
   const q = typeof route.query.section === 'string' ? route.query.section : 'overview'
-  if (['overview', 'buckets', 'files', 'users', 'devices'].includes(q)) return q as ConsoleSection
+  if (['overview', 'buckets', 'files', 'tables', 'users', 'devices'].includes(q)) return q as ConsoleSection
   return 'overview'
 })
 
@@ -1455,6 +1456,16 @@ onMounted(() => {
             <span>File Manager</span>
           </button>
 
+          <button
+            type="button"
+            class="sidebar-link"
+            :class="{ 'is-active': activeSection === 'tables' }"
+            @click="navigateSection('tables')"
+          >
+            <span aria-hidden="true">📊</span>
+            <span>Tables &amp; Lakehouse</span>
+          </button>
+
           <ul v-if="buckets.length" class="sidebar-bucket-tree">
             <li v-for="b in buckets" :key="b.name">
               <button
@@ -2684,6 +2695,17 @@ rclone sync ./Documents magrathea:{{ assistantBucket || 'team-files' }}/Document
             <pre v-else class="preview-code"># Upcoming Magrathea Drive Desktop &amp; CLI (Files On-Demand + &lt; 1s real-time push sync)
 magrathea-sync mount {{ session.endpoint }}/{{ assistantBucket || 'team-files' }} ~/Magrathea/{{ assistantBucket || 'team-files' }}</pre>
           </ShellCard>
+        </template>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 6: S3 TABLES & APACHE ICEBERG LAKEHOUSE (KA-3)       -->
+        <!-- ============================================================ -->
+        <template v-if="activeSection === 'tables'">
+          <TablesLakehousePanel
+            :endpoint="session.endpoint"
+            :access-key="session.accessKey"
+            :secret-key="session.secretKey"
+          />
         </template>
       </div>
     </div>

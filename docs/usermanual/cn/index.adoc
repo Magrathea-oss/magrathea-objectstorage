@@ -144,6 +144,10 @@ image::08-admin-bucket-quota.png[浏览器访问 http://127.0.0.1:8081/workspace
 .查看 PARANOID_MODE 四阶段存储策略流水线（DEDUP、ZSTD 压缩、后量子 ML-KEM-1024 加密与 Reed-Solomon 4+2 纠删码）
 image::10-admin-storage-policies.png[浏览器访问 http://127.0.0.1:8081/admin/storage-policies/paranoid-mode-v2 展示包含 ML_KEM_1024_AES_256_GCM 与 4+2 纠删码的只读流水线详情]
 
+=== S3 Tables 与 Apache Iceberg 数据湖仓 (`/iceberg/v1` 与 `/tables`)
+
+无需部署外部 PostgreSQL 或 Hive Metastore，Magrathea 在 `:8080` 端口原生内置 **AWS S3 Tables REST API (`/tables`)** 与 **Apache Iceberg REST Catalog v1 (`/iceberg/v1`)**，并在工作台提供 **Tables & Lakehouse** 视图 (`/workspace?section=tables`)：支持 **Table Buckets**、**Namespaces** 与 **Iceberg v2** 分区表的原子多写 CAS 提交（冲突返回 `409 Conflict`）、快照时间旅行 (*Time-Travel*)、基于 `Range GET` 的 Parquet 页脚统计过滤与列裁剪下推、S3 `journal`/`inventory` 元数据表自动物化为 `s3_metadata` Parquet 表、后台快照过期与孤儿文件围栏清理，以及面向 **DuckDB**、**PyIceberg**、**Polars**、**Apache Spark** 与 **Trino** 的一键连接代码抽屉。
+
 === Webhook 事件通知、基于标签的访问控制 (ABAC) 与存储桶清单报表
 
 通过标准 S3 端口 (`:8080`)，每个存储桶还原生支持本地实时 `http://`/`https://` Webhook 或事件接收存储桶通知 (`?notification`)、基于项目/部门标签的动态访问授权 (**ABAC**, `?abac`)，以及附带 MD5 校验 `manifest.json`/`manifest.checksum` 的 `CSV`/`JSON` 清单报表与本地 `journal`/`inventory` 元数据表 (`?inventory`, `?metadataTable`)。

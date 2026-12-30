@@ -570,4 +570,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Pure-Java 21 NIO LSM/SSTable metadata index (`OrderedDiskReferenceIndex`, `O(1)` heap RAM for `1M+` objects under `-Xmx512m`), `< 20 ms` secondary metadata search (`SecondaryObjectMetadataIndex`, `GET /{bucket}?search`), stripe/window-targeted `Range GET` across EC and Post-Quantum `PARANOID_MODE`, and dynamic capacity-weighted cluster membership (`N >= 3`, `SNAPSHOT_VERSION_12`, `/admin/cluster/membership`)
 |✅ Accepted (2026-12-30)
 
+|link:../../adr/0142-s3-tables-apache-iceberg-rest-catalog-and-parquet-metadata-bridge.md[0142]
+|Wave 3 (`KA-3`) `table-store` Bounded Context (`table-store-domain`, `table-store-application`, `table-store-infrastructure`), `s3tables-reactive-api-adapter` (AWS `s3tables` `/tables` + Apache Iceberg REST Catalog v1 `/iceberg/v1`), zero-Hadoop pure-Java Apache Parquet (`PAR1`) columnar bridge for S3 `journal`/`inventory` Metadata Tables, calendar snapshot expiration & orphan cleanup, Ratis cluster CAS failover, and Web Console *Tables & Lakehouse* (`/workspace?section=tables`)
+|✅ Accepted (2026-12-30)
+
 |===

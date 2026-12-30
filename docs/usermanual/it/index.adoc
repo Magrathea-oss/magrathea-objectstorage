@@ -204,6 +204,15 @@ Da **Storage policies** (`/admin/storage-policies`) puoi ispezionare in sola let
 .Ispezione della pipeline a 4 stadi PARANOID_MODE (DEDUP, Compressione ZSTD, Cifratura Post-Quantum ML-KEM-1024 e Reed-Solomon 4+2)
 image::10-admin-storage-policies.png[Finestra del browser su http://127.0.0.1:8081/admin/storage-policies/paranoid-mode-v2 con il dettaglio read-only della pipeline a 5 riquadri e algoritmo ML_KEM_1024_AES_256_GCM]
 
+=== S3 Tables & Data Lakehouse Apache Iceberg (`/iceberg/v1` e `/tables`)
+
+Senza dover installare PostgreSQL o Hive Metastore esterni, Magrathea integra nativamente sulla porta `:8080` sia le **AWS S3 Tables REST API (`/tables`)** sia il catalogo **Apache Iceberg REST Catalog v1 (`/iceberg/v1`)**, gestibili anche visualmente dalla sezione **Tables & Lakehouse** (`/workspace?section=tables`):
+
+* **Commit Atomici Multi-Writer (CAS) e Snapshot Time-Travel:** crea **Table Buckets** (warehouse), **Namespaces** e tabelle **Apache Iceberg Format v2** con colonne tipizzate e partizioni (`identity`, `day`, `hour`, `bucket[N]`, `truncate[N]`). I writer concorrenti eseguono commit atomici tramite `/iceberg/v1/{warehouse}/transactions/commit` (`assert-ref-snapshot-id`, `assert-table-uuid`) o `/tables/.../metadata-location` (`versionToken`), rifiutando con `HTTP 409 Conflict` qualsiasi snapshot obsoleto.
+* **Pushdown Parquet su Footer e Colonne tramite `Range GET`:** i motori SQL/Python leggono tramite `HTTP 206 Partial Content` solo il footer Parquet (`PAR1`) e i blocchi delle colonne proiettate, saltando intere row-group fuori filtro anche su oggetti protetti da Erasure Coding o `PARANOID_MODE` Post-Quantum.
+* **Bridge S3 Metadata Tables & Pulizia Automatica:** attivando `MetadataTableConfiguration` (`journal` e `inventory`) su un bucket S3 standard, Magrathea materializza automaticamente vere tabelle Iceberg v2 in formato Parquet nel namespace `s3_metadata`, mentre il calendario di manutenzione esegue la scadenza degli snapshot storici (`minSnapshotsToKeep`, `maxSnapshotAgeHours`) e la rimozione dei file orfani rispettando il fence sui commit attivi.
+* **Connect Engine Drawer (DuckDB, PyIceberg, Polars, Apache Spark, Trino):** da **Tables & Lakehouse → Connect SQL / Python Engine** puoi copiare con un clic gli snippet precompilati per interrogare subito il Data Lakehouse.
+
 === Notifiche Webhook, Accesso Basato su Tag (ABAC) e Inventario Bucket
 
 Tramite l'endpoint S3 standard (`:8080`), ogni bucket supporta inoltre tre funzioni locali di automazione e governance senza dipendenze cloud esterne:

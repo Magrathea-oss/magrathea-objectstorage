@@ -144,6 +144,10 @@ Cada flujo escrito por **S3**, **WebDAV**, **SMB** o **Apple Time Machine** atra
 .Inspección del pipeline modular PARANOID_MODE (DEDUP, ZSTD, cifrado Post-Quantum ML-KEM-1024 y Reed-Solomon 4+2)
 image::10-admin-storage-policies.png[Ventana del navegador en http://127.0.0.1:8081/admin/storage-policies/paranoid-mode-v2 mostrando las etapas del pipeline con ML_KEM_1024_AES_256_GCM y Reed-Solomon 4+2]
 
+=== S3 Tables y Data Lakehouse Apache Iceberg (`/iceberg/v1` y `/tables`)
+
+Sin PostgreSQL ni Hive Metastore externos, Magrathea expone en `:8080` las **AWS S3 Tables REST API (`/tables`)** y **Apache Iceberg REST Catalog v1 (`/iceberg/v1`)**, junto con la vista **Tables & Lakehouse** (`/workspace?section=tables`): creación de **Table Buckets**, **Namespaces** y tablas **Iceberg v2** particionadas con commits atómicos CAS (`409 Conflict` ante colisiones), *time-travel* de snapshots, pushdown de columnas Parquet por `Range GET`, puente automático de `journal`/`inventory` hacia `s3_metadata`, limpieza programada de snapshots/huérfanos y *Connect Engine Drawer* para **DuckDB**, **PyIceberg**, **Polars**, **Apache Spark** y **Trino**.
+
 === Notificaciones Webhook, Acceso Basado en Etiquetas (ABAC) e Inventario
 
 A través del endpoint S3 (`:8080`), cada bucket admite también notificaciones JSON en tiempo real hacia webhooks `http://`/`https://` o buckets locales (`?notification`), autorización dinámica por etiquetas (**ABAC**, `?abac`) e informes de inventario `CSV`/`JSON` con `manifest.json` y `manifest.checksum` verificados por MD5 junto con tablas locales `journal` e `inventory` (`?inventory`, `?metadataTable`).

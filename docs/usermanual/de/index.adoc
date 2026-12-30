@@ -144,6 +144,10 @@ Jeder über **S3**, **WebDAV**, **SMB** oder **Apple Time Machine** geschriebene
 .Detailansicht der 4-stufigen PARANOID_MODE-Pipeline (DEDUP, ZSTD, Post-Quantum ML-KEM-1024 und Reed-Solomon 4+2)
 image::10-admin-storage-policies.png[Browserfenster unter http://127.0.0.1:8081/admin/storage-policies/paranoid-mode-v2 mit den Pipeline-Stufen ML_KEM_1024_AES_256_GCM und Reed-Solomon 4+2]
 
+=== S3 Tables & Apache-Iceberg-Data-Lakehouse (`/iceberg/v1` & `/tables`)
+
+Ohne externen PostgreSQL- oder Hive-Metastore stellt Magrathea auf Port `:8080` nativ die **AWS S3 Tables REST API (`/tables`)** und den **Apache Iceberg REST Catalog v1 (`/iceberg/v1`)** samt **Tables & Lakehouse**-Ansicht (`/workspace?section=tables`) bereit: **Table Buckets**, **Namespaces** und partitionierte **Iceberg-v2**-Tabellen mit atomaren CAS-Commits (`409 Conflict` bei veralteten Snapshots), Snapshot-*Time-Travel*, Parquet-Spalten-Pushdown per `Range GET`, automatischer `journal`-/`inventory`-Brücke nach `s3_metadata`, Kalender-Bereinigung abgelaufener Snapshots/Orphans und *Connect Engine Drawer* für **DuckDB**, **PyIceberg**, **Polars**, **Apache Spark** und **Trino**.
+
 === Webhook-Benachrichtigungen, Tag-basierter Zugriff (ABAC) & Bucket-Inventar
 
 Über den S3-Endpunkt (`:8080`) unterstützt jeder Bucket zudem lokale Echtzeit-Ereignisse per `http://`/`https://`-Webhook oder Event-Sink-Bucket (`?notification`), dynamische Tag-Autorisierung (**ABAC**, `?abac`) sowie `CSV`/`JSON`-Inventarberichte inklusive MD5-geprüfter `manifest.json`/`manifest.checksum` und lokaler `journal`-/`inventory`-Metadatentabellen (`?inventory`, `?metadataTable`).

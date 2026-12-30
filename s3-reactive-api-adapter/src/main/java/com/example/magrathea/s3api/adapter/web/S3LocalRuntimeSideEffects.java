@@ -316,8 +316,45 @@ public final class S3LocalRuntimeSideEffects {
     }
 
     // ─────────────────────────────────────────────────────
-    //  2. S3 Metadata Journal & Inventory Tables
+    //  2. S3 Metadata Journal & Inventory Tables (+ KA-3 Table-Store Bridge Hook)
     // ─────────────────────────────────────────────────────
+
+    public interface MetadataTableCatalogSink {
+        record JournalEvent(
+                String sourceBucket,
+                String eventName,
+                String operation,
+                String objectKey,
+                String versionId,
+                long sizeBytes,
+                String etag,
+                String storageClass,
+                Instant timestamp) {}
+
+        record InventoryRow(
+                String sourceBucket,
+                String objectKey,
+                String versionId,
+                boolean isLatest,
+                long sizeBytes,
+                String etag,
+                String storageClass,
+                Instant lastModified) {}
+
+        Mono<Void> onJournalRecord(String targetTableBucketOrDatabase, String tableName, JournalEvent event);
+
+        Mono<Void> onInventorySnapshot(
+                String targetTableBucketOrDatabase,
+                String tableName,
+                List<InventoryRow> rows,
+                Instant snapshotTime);
+    }
+
+    private static volatile MetadataTableCatalogSink metadataTableCatalogSink;
+
+    public static void registerMetadataTableCatalogSink(MetadataTableCatalogSink sink) {
+        metadataTableCatalogSink = sink;
+    }
 
     private static Mono<Void> recordMetadataTables(
             Bucket sourceBucket,
@@ -350,7 +387,10 @@ public final class S3LocalRuntimeSideEffects {
         Mono<Void> journalMono = journalActive
             ? Flux.fromIterable(tableRules)
                 .concatMap(rule -> appendJournalTableRecord(
-                    sourceBucket.name(), rule, journalLine, now, bucketService, objectService))
+                        sourceBucket.name(), rule, journalLine, now, bucketService, objectService)
+                    .then(forwardJournalToTableStore(
+                        sourceBucket.name(), rule, s3EventName, operation, objectKey,
+                        versionId, size, etag, storageClass, now)))
                 .then()
             : Mono.empty();
 
@@ -358,11 +398,72 @@ public final class S3LocalRuntimeSideEffects {
             ? collectLiveObjects(sourceBucket.name(), objectService)
                 .flatMap(objects -> Flux.fromIterable(tableRules)
                     .concatMap(rule -> writeMetadataInventorySnapshot(
-                        sourceBucket.name(), rule, objects, bucketService, objectService))
+                            sourceBucket.name(), rule, objects, bucketService, objectService)
+                        .then(forwardInventoryToTableStore(sourceBucket.name(), rule, objects, now)))
                     .then())
             : Mono.empty();
 
         return journalMono.then(inventoryMono);
+    }
+
+    private static Mono<Void> forwardJournalToTableStore(
+            String sourceBucketName,
+            BucketMetadataTableConfiguration.MetadataTableRule rule,
+            String eventName,
+            String operation,
+            String objectKey,
+            String versionId,
+            long size,
+            String etag,
+            String storageClass,
+            Instant now) {
+        MetadataTableCatalogSink sink = metadataTableCatalogSink;
+        if (sink == null || (objectKey != null && isInternalArtifactKey(objectKey))) {
+            return Mono.empty();
+        }
+        String target = (rule.metadataTableDatabase() == null || rule.metadataTableDatabase().isBlank())
+            ? sourceBucketName : rule.metadataTableDatabase().trim();
+        return sink.onJournalRecord(
+                target,
+                rule.metadataTableName().trim(),
+                new MetadataTableCatalogSink.JournalEvent(
+                    sourceBucketName,
+                    eventName == null ? "s3:ObjectCreated:Put" : eventName,
+                    operation == null ? "PUT" : operation,
+                    objectKey == null ? "" : objectKey,
+                    versionId == null ? "" : versionId,
+                    size,
+                    normalizeEtag(etag),
+                    storageClass == null ? "STANDARD" : storageClass,
+                    now))
+            .onErrorResume(ignored -> Mono.empty());
+    }
+
+    private static Mono<Void> forwardInventoryToTableStore(
+            String sourceBucketName,
+            BucketMetadataTableConfiguration.MetadataTableRule rule,
+            List<S3Object> liveObjects,
+            Instant now) {
+        MetadataTableCatalogSink sink = metadataTableCatalogSink;
+        if (sink == null) {
+            return Mono.empty();
+        }
+        String target = (rule.metadataTableDatabase() == null || rule.metadataTableDatabase().isBlank())
+            ? sourceBucketName : rule.metadataTableDatabase().trim();
+        List<MetadataTableCatalogSink.InventoryRow> rows = liveObjects.stream()
+            .filter(o -> !isInternalArtifactKey(o.key().key()))
+            .map(o -> new MetadataTableCatalogSink.InventoryRow(
+                sourceBucketName,
+                o.key().key(),
+                "",
+                true,
+                o.size(),
+                normalizeEtag(o.etag()),
+                o.storageClass() == null ? "STANDARD" : o.storageClass(),
+                o.createdAt() == null ? now : o.createdAt().toInstant()))
+            .toList();
+        return sink.onInventorySnapshot(target, rule.metadataTableName().trim(), rows, now)
+            .onErrorResume(ignored -> Mono.empty());
     }
 
     private static List<BucketMetadataTableConfiguration.MetadataTableRule> activeMetadataTableRules(BucketConfig cfg) {

@@ -22,9 +22,11 @@
         <module>samba-vfs-gateway-protocol</module>
         <module>samba-vfs-gateway-grpc-adapter</module>
         <module>timemachine-reactive-api-adapter</module>
+        <module>s3tables-reactive-api-adapter</module>
 
         <module>object-store-domain</module>
         <module>storage-engine-domain</module>
+        <module>table-store-domain</module>
 
         <!-- EP-10 cluster baseline: protocol and application boundaries precede infrastructure. -->
         <module>cluster-protocol</module>
@@ -42,6 +44,8 @@
         <module>object-store-reactive-application</module>
         <module>object-store-reactive-infrastructure</module>
         <module>object-store-reactive-repository-storage-engine-infrastructure</module>
+        <module>table-store-application</module>
+        <module>table-store-infrastructure</module>
 
         <!-- Must remain last: it aggregates classes and execution data from every production module. -->
         <module>coverage-report</module>
@@ -236,6 +240,26 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>timemachine-reactive-api-adapter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>s3tables-reactive-api-adapter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>table-store-domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>table-store-application</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>table-store-infrastructure</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

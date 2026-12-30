@@ -230,6 +230,7 @@ public class Wave2LsmRangeAndDynamicClusterSteps {
     // ── Scenario 2: Proportional Range GET on 256 MiB Post-Quantum PARANOID_MODE object ──
 
     @Configuration(proxyBeanMethods = false)
+    @org.springframework.context.annotation.Profile("wave2-counting-chunkstore")
     public static class CountingChunkStoreTestConfig {
         static final AtomicLong PHYSICAL_BYTES_READ = new AtomicLong();
 
@@ -317,7 +318,7 @@ public class Wave2LsmRangeAndDynamicClusterSteps {
 
         this.s3AppContext = new SpringApplicationBuilder(
                 MagratheaApplication.class, CountingChunkStoreTestConfig.class)
-            .profiles("storage-engine", "developer")
+            .profiles("storage-engine", "developer", "wave2-counting-chunkstore")
             .run(
                 "--server.port=0",
                 "--admin.api.enabled=false",

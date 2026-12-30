@@ -86,7 +86,18 @@ PY
   fi
 }
 
-# EP-10 domain layers cannot point to cluster application, generated protocol, or infrastructure.
+# EP-10 & KA-3 domain layers cannot point to cluster application, generated protocol, frameworks, or infrastructure.
+check_absent_production_dependency "table-store-domain" '*'
+for forbidden in \
+  '*-infrastructure' \
+  '*-adapter' \
+  'object-store-*' \
+  'storage-engine-*' \
+  'cluster-*' \
+  'spring-*' \
+  'ratis-*'; do
+  check_absent_production_dependency "table-store-application" "$forbidden"
+done
 for module in object-store-domain storage-engine-domain; do
   for forbidden in \
     storage-engine-cluster-application \
@@ -149,22 +160,25 @@ check_absent_production_dependency "cluster-data-grpc-infrastructure" "cluster-c
 check_absent_production_dependency "object-store-reactive-repository-storage-engine-infrastructure" "cluster-protocol"
 check_absent_production_dependency "object-store-reactive-repository-storage-engine-infrastructure" "cluster-control-ratis-infrastructure"
 check_absent_production_dependency "object-store-reactive-repository-storage-engine-infrastructure" "cluster-data-grpc-infrastructure"
-for forbidden in storage-engine-cluster-application 'cluster-*' webdav-reactive-api-adapter 'samba-vfs-gateway-*' timemachine-reactive-api-adapter; do
+for forbidden in storage-engine-cluster-application 'cluster-*' webdav-reactive-api-adapter 'samba-vfs-gateway-*' timemachine-reactive-api-adapter s3tables-reactive-api-adapter 'table-store-*'; do
   check_absent_production_dependency "s3-reactive-api-adapter" "$forbidden"
 done
 
-# G10, G11 & ADR 0136: S3, WebDAV, Samba VFS, and Time Machine adapters are strict 4-way peer siblings
-# over untouched object-store-reactive-application and must never depend on one another or on cluster/engine internals.
-for forbidden in s3-reactive-api-adapter storage-engine-cluster-application 'storage-engine-*' 'cluster-*' 'samba-vfs-gateway-*' timemachine-reactive-api-adapter; do
+# G10, G11, ADR 0136 & KA-3: S3, WebDAV, Samba VFS, Time Machine, and S3 Tables adapters are strict peer siblings
+# and must never depend on one another or on cluster/engine internals.
+for forbidden in s3-reactive-api-adapter webdav-reactive-api-adapter 'samba-vfs-gateway-*' timemachine-reactive-api-adapter 'object-store-*' 'storage-engine-*' 'cluster-*' '*-infrastructure'; do
+  check_absent_production_dependency "s3tables-reactive-api-adapter" "$forbidden"
+done
+for forbidden in s3-reactive-api-adapter s3tables-reactive-api-adapter storage-engine-cluster-application 'storage-engine-*' 'cluster-*' 'samba-vfs-gateway-*' timemachine-reactive-api-adapter; do
   check_absent_production_dependency "webdav-reactive-api-adapter" "$forbidden"
 done
 for forbidden in 'object-store-*' 'storage-engine-*' 'cluster-*' 'spring-*' 'ratis-*' 'testcontainers*'; do
   check_absent_production_dependency "samba-vfs-gateway-protocol" "$forbidden"
 done
-for forbidden in s3-reactive-api-adapter webdav-reactive-api-adapter timemachine-reactive-api-adapter storage-engine-cluster-application 'storage-engine-*' 'cluster-*'; do
+for forbidden in s3-reactive-api-adapter s3tables-reactive-api-adapter webdav-reactive-api-adapter timemachine-reactive-api-adapter storage-engine-cluster-application 'storage-engine-*' 'cluster-*'; do
   check_absent_production_dependency "samba-vfs-gateway-grpc-adapter" "$forbidden"
 done
-for forbidden in s3-reactive-api-adapter webdav-reactive-api-adapter 'samba-vfs-gateway-*' storage-engine-cluster-application 'storage-engine-*' 'cluster-*'; do
+for forbidden in s3-reactive-api-adapter s3tables-reactive-api-adapter webdav-reactive-api-adapter 'samba-vfs-gateway-*' storage-engine-cluster-application 'storage-engine-*' 'cluster-*'; do
   check_absent_production_dependency "timemachine-reactive-api-adapter" "$forbidden"
 done
 check_absent_production_dependency "cluster-protocol" "samba-vfs-gateway-*"

@@ -204,6 +204,15 @@ Open **Storage policies** (`/admin/storage-policies`) to inspect the active 4-st
 .Inspecting the 4-stage PARANOID_MODE Storage Policy pipeline (DEDUP, ZSTD Compression, Post-Quantum ML-KEM-1024 Encryption, and Reed-Solomon 4+2 Erasure Coding)
 image::10-admin-storage-policies.png[Browser window at http://127.0.0.1:8081/admin/storage-policies/paranoid-mode-v2 showing the read-only 5-card pipeline breakdown with ML_KEM_1024_AES_256_GCM and 4+2 erasure coding]
 
+=== S3 Tables & Apache Iceberg Data Lakehouse (`/iceberg/v1` & `/tables`)
+
+Without deploying external PostgreSQL or Hive Metastore servers, Magrathea exposes a built-in **AWS S3 Tables REST API (`/tables`)** and **Apache Iceberg REST Catalog v1 (`/iceberg/v1`)** directly on port `:8080`, paired with the **Tables & Lakehouse** workspace tab (`/workspace?section=tables`):
+
+* **Atomic Multi-Writer CAS Commits & Snapshot Time-Travel:** create **Table Buckets** (warehouses), **Namespaces**, and **Apache Iceberg Format v2** tables with typed columns and partition transforms (`identity`, `day`, `hour`, `bucket[N]`, `truncate[N]`). Concurrent writers commit via `/iceberg/v1/{warehouse}/transactions/commit` (`assert-ref-snapshot-id`, `assert-table-uuid`) or `/tables/.../metadata-location` (`versionToken`), failing closed with `HTTP 409 Conflict` on stale snapshots.
+* **Parquet Column & Footer Pushdown over `Range GET`:** query engines read only trailing Parquet footers (`PAR1`) and projected column byte ranges (`HTTP 206 Partial Content`), skipping non-matching row groups and unprojected columns—even on objects protected by Erasure Coding or Post-Quantum `PARANOID_MODE`.
+* **Live S3 Metadata Tables Bridge & Calendar Hygiene:** enabling `MetadataTableConfiguration` (`journal` and `inventory`) on any general-purpose S3 bucket automatically materializes queryable Apache Parquet Iceberg v2 tables under namespace `s3_metadata`, while background calendar tasks expire aged snapshots (`minSnapshotsToKeep`, `maxSnapshotAgeHours`) and reclaim orphan files outside the active-commit grace fence.
+* **Connect Engine Drawer (DuckDB, PyIceberg, Polars, Apache Spark, Trino):** open **Tables & Lakehouse → Connect SQL / Python Engine** in `/workspace?section=tables` to copy pre-filled `ATTACH ... TYPE ICEBERG` and `RestCatalog` snippets for your analytical engine.
+
 === Webhook Notifications, Tag-Based Access (ABAC), and Bucket Inventory
 
 Over the standard S3 endpoint (`:8080`), every bucket also supports three local automation and governance features with zero external cloud dependencies:

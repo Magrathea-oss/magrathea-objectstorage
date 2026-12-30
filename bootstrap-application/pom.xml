@@ -38,6 +38,25 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>s3tables-reactive-api-adapter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>table-store-domain</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>table-store-application</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>table-store-infrastructure</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>admin-api-adapter</artifactId>
         </dependency>
         <!-- Dependencies below ensure all module class files are available
