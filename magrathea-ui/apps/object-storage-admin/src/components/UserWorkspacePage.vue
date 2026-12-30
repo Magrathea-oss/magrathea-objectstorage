@@ -43,8 +43,9 @@ import {
   type DroppedFileEntry,
 } from './workspace-formatters'
 import TablesLakehousePanel from './TablesLakehousePanel.vue'
+import MagratheaDrivePanel from './MagratheaDrivePanel.vue'
 
-type ConsoleSection = 'overview' | 'buckets' | 'files' | 'tables' | 'users' | 'devices'
+type ConsoleSection = 'overview' | 'buckets' | 'files' | 'tables' | 'drive' | 'users' | 'devices'
 
 interface BucketProtectionProfile {
   versioning: 'Enabled' | 'Suspended' | 'Unversioned'
@@ -78,7 +79,7 @@ const currentPrefix = computed(() => (typeof route.query.prefix === 'string' ? r
 const activeSection = computed<ConsoleSection>(() => {
   if (currentBucket.value) return 'files'
   const q = typeof route.query.section === 'string' ? route.query.section : 'overview'
-  if (['overview', 'buckets', 'files', 'tables', 'users', 'devices'].includes(q)) return q as ConsoleSection
+  if (['overview', 'buckets', 'files', 'tables', 'drive', 'users', 'devices'].includes(q)) return q as ConsoleSection
   return 'overview'
 })
 
@@ -1466,6 +1467,16 @@ onMounted(() => {
             <span>Tables &amp; Lakehouse</span>
           </button>
 
+          <button
+            type="button"
+            class="sidebar-link"
+            :class="{ 'is-active': activeSection === 'drive' }"
+            @click="navigateSection('drive')"
+          >
+            <span aria-hidden="true">⇄</span>
+            <span>Magrathea Drive</span>
+          </button>
+
           <ul v-if="buckets.length" class="sidebar-bucket-tree">
             <li v-for="b in buckets" :key="b.name">
               <button
@@ -1553,12 +1564,14 @@ onMounted(() => {
             </article>
 
             <article class="kpi-card">
-              <span class="eyebrow-tag">Multi-Protocol Ingress</span>
-              <strong class="kpi-value">S3 · WebDAV · SMB</strong>
+              <span class="eyebrow-tag">Multi-Protocol Ingress (5/5 Active)</span>
+              <strong class="kpi-value">S3 · WebDAV · SMB · TM · Drive</strong>
               <div class="proto-badges">
                 <ShellBadge tone="positive" label="S3 :8080" />
                 <ShellBadge tone="positive" label="WebDAV /webdav" />
                 <ShellBadge tone="info" label="SMB :445" />
+                <ShellBadge tone="positive" label="Time Machine" />
+                <ShellBadge tone="positive" label="Drive /sync/v1" />
               </div>
             </article>
 
@@ -2662,7 +2675,7 @@ onMounted(() => {
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'webdav' }" @click="assistantProtocol = 'webdav'">WebDAV HTTP Drive</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'timemachine' }" @click="assistantProtocol = 'timemachine'">macOS Time Machine</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 's3' }" @click="assistantProtocol = 's3'">S3 CLI &amp; rclone</button>
-              <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'sync' }" @click="assistantProtocol = 'sync'">Magrathea Drive (incoming)</button>
+              <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'sync' }" @click="assistantProtocol = 'sync'">Magrathea Drive</button>
             </div>
 
             <pre v-if="assistantProtocol === 'smb'" class="preview-code"># macOS Finder (Cmd + K)
@@ -2692,8 +2705,9 @@ aws --endpoint-url {{ session.endpoint }} s3 ls s3://{{ assistantBucket || 'team
 # rclone sync
 rclone sync ./Documents magrathea:{{ assistantBucket || 'team-files' }}/Documents</pre>
 
-            <pre v-else class="preview-code"># Upcoming Magrathea Drive Desktop &amp; CLI (Files On-Demand + &lt; 1s real-time push sync)
-magrathea-sync mount {{ session.endpoint }}/{{ assistantBucket || 'team-files' }} ~/Magrathea/{{ assistantBucket || 'team-files' }}</pre>
+            <pre v-else class="preview-code"># Active Magrathea Drive Desktop &amp; CLI (Files On-Demand + &lt; 1s real-time push sync)
+magrathea --endpoint {{ session.endpoint }} sync pull {{ assistantBucket || 'team-files' }} ~/Magrathea/{{ assistantBucket || 'team-files' }} --on-demand
+magrathea --endpoint {{ session.endpoint }} sync push ~/Magrathea/{{ assistantBucket || 'team-files' }} {{ assistantBucket || 'team-files' }}</pre>
           </ShellCard>
         </template>
 
@@ -2703,6 +2717,18 @@ magrathea-sync mount {{ session.endpoint }}/{{ assistantBucket || 'team-files' }
         <template v-if="activeSection === 'tables'">
           <TablesLakehousePanel
             :endpoint="session.endpoint"
+            :access-key="session.accessKey"
+            :secret-key="session.secretKey"
+          />
+        </template>
+
+        <!-- ============================================================ -->
+        <!-- SECTION 7: MAGRATHEA DRIVE SYNC & FILES ON-DEMAND (KA-5)     -->
+        <!-- ============================================================ -->
+        <template v-if="activeSection === 'drive'">
+          <MagratheaDrivePanel
+            :endpoint="session.endpoint"
+            :buckets="buckets"
             :access-key="session.accessKey"
             :secret-key="session.secretKey"
           />

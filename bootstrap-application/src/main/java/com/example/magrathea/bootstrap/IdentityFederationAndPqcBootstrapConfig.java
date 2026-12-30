@@ -27,6 +27,7 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -313,6 +314,7 @@ public class IdentityFederationAndPqcBootstrapConfig {
 
     @Bean(name = "stsAndPqcSecurityWebFilterChain")
     @Order(7)
+    @ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
     public SecurityWebFilterChain stsAndPqcSecurityWebFilterChain(ServerHttpSecurity http) {
         ServerWebExchangeMatcher rootStsPost = exchange ->
             HttpMethod.POST.equals(exchange.getRequest().getMethod())
@@ -337,6 +339,7 @@ public class IdentityFederationAndPqcBootstrapConfig {
 
     @Bean
     @Order(-11)
+    @ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
     public RouterFunction<ServerResponse> stsAndPqcRouterFunction(
             ReactiveIdentityFederationService federationService,
             BuiltInOidcTokenVerifierAdapter oidcAdapter,

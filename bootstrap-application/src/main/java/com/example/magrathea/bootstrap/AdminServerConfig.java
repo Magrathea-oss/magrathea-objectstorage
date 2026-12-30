@@ -1,7 +1,10 @@
 package com.example.magrathea.bootstrap;
 
 import com.example.magrathea.admin.config.AdminSecurityConfig;
+import com.example.magrathea.admin.security.ScopedAdminTokenWebFilter;
 import com.example.magrathea.admin.web.AdminRouter;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -71,13 +74,24 @@ public class AdminServerConfig {
 
     private final AdminRouter adminRouter;
     private final SecurityWebFilterChain adminSecurityWebFilterChain;
+    private final ScopedAdminTokenWebFilter scopedAdminTokenWebFilter;
 
     public AdminServerConfig(
             AdminRouter adminRouter,
             @Qualifier("adminSecurityWebFilterChain")
             SecurityWebFilterChain adminSecurityWebFilterChain) {
+        this(adminRouter, adminSecurityWebFilterChain, null);
+    }
+
+    @Autowired
+    public AdminServerConfig(
+            AdminRouter adminRouter,
+            @Qualifier("adminSecurityWebFilterChain")
+            SecurityWebFilterChain adminSecurityWebFilterChain,
+            ObjectProvider<ScopedAdminTokenWebFilter> scopedTokenFilters) {
         this.adminRouter = adminRouter;
         this.adminSecurityWebFilterChain = adminSecurityWebFilterChain;
+        this.scopedAdminTokenWebFilter = scopedTokenFilters != null ? scopedTokenFilters.getIfAvailable() : null;
     }
 
     @Bean
@@ -122,6 +136,9 @@ public class AdminServerConfig {
                     exchange.getAttributes().put(AdminSecurityConfig.BOUNDARY_ATTRIBUTE, Boolean.TRUE);
                     return chain.filter(exchange);
                 });
+                if (scopedAdminTokenWebFilter != null) {
+                    filters.add(scopedAdminTokenWebFilter);
+                }
                 filters.add(springSecurity);
                 filters.addAll(strategies.webFilters());
             })

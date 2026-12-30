@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-objectstorage
+  labels:
+    app.kubernetes.io/name: magrathea-objectstorage
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: magrathea-objectstorage
+  ports:
+    - name: s3-data
+      port: {{ .Values.service.s3Port }}
+      targetPort: s3-data
+    - name: admin-ui
+      port: {{ .Values.service.adminPort }}
+      targetPort: admin-ui

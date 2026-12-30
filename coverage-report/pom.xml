@@ -27,6 +27,8 @@
         <dependency><groupId>com.example</groupId><artifactId>samba-vfs-gateway-grpc-adapter</artifactId></dependency>
         <dependency><groupId>com.example</groupId><artifactId>timemachine-reactive-api-adapter</artifactId></dependency>
         <dependency><groupId>com.example</groupId><artifactId>s3tables-reactive-api-adapter</artifactId></dependency>
+        <dependency><groupId>com.example</groupId><artifactId>sync-control-reactive-api-adapter</artifactId></dependency>
+        <dependency><groupId>com.example</groupId><artifactId>magrathea-cli</artifactId></dependency>
         <dependency><groupId>com.example</groupId><artifactId>table-store-domain</artifactId></dependency>
         <dependency><groupId>com.example</groupId><artifactId>table-store-application</artifactId></dependency>
         <dependency><groupId>com.example</groupId><artifactId>table-store-infrastructure</artifactId></dependency>

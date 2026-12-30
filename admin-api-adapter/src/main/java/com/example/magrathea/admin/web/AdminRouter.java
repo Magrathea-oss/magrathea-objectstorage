@@ -7,6 +7,7 @@ import com.example.magrathea.admin.application.port.AdminOperationalReportProvid
 import com.example.magrathea.admin.application.port.AdminReadinessContributor;
 import com.example.magrathea.admin.application.port.AdminS3AccessControlProvider;
 import com.example.magrathea.admin.application.port.AdminS3KeyManagementProvider;
+import com.example.magrathea.admin.security.ScopedAdminTokenService;
 import com.example.magrathea.storageengine.application.port.BucketCapacityPort;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
@@ -54,6 +55,7 @@ public class AdminRouter {
     private final ObjectProvider<AdminMultipartExpiryPolicyProvider> expiryPolicyProvider;
     private final ObjectProvider<AdminS3AccessControlProvider> accessControlProvider;
     private final ObjectProvider<AdminClusterMembershipProvider> clusterMembershipProvider;
+    private ObjectProvider<ScopedAdminTokenService> scopedTokenServices;
 
     public AdminRouter(
             ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
@@ -164,6 +166,11 @@ public class AdminRouter {
         this.expiryPolicyProvider = expiryPolicyProvider;
         this.accessControlProvider = accessControlProvider;
         this.clusterMembershipProvider = clusterMembershipProvider;
+    }
+
+    @Autowired(required = false)
+    public void setScopedTokenServices(ObjectProvider<ScopedAdminTokenService> scopedTokenServices) {
+        this.scopedTokenServices = scopedTokenServices;
     }
 
     public RouterFunction<ServerResponse> adminRoutes() {
@@ -475,15 +482,30 @@ public class AdminRouter {
             .flatMap(cmd -> provider.authenticateSession(new AdminS3AccessControlProvider.ConsoleLoginRequest(
                 cmd.username(),
                 cmd.password(),
-                Boolean.TRUE.equals(cmd.quickConnect()))))
-            .flatMap(session -> ok(Map.of(
-                "authenticated", true,
-                "accountType", session.accountType(),
-                "principal", session.principal(),
-                "accessKey", session.accessKey(),
-                "secretKey", session.secretKey(),
-                "region", session.region(),
-                "rules", session.rules())))
+                Boolean.TRUE.equals(cmd.quickConnect())))
+                .flatMap(session -> {
+                    Map<String, Object> body = new LinkedHashMap<>();
+                    body.put("authenticated", true);
+                    body.put("accountType", session.accountType());
+                    body.put("principal", session.principal());
+                    body.put("accessKey", session.accessKey());
+                    body.put("secretKey", session.secretKey());
+                    body.put("region", session.region());
+                    body.put("rules", session.rules());
+                    ScopedAdminTokenService tokenSvc = scopedTokenServices != null
+                        ? scopedTokenServices.getIfAvailable() : null;
+                    if (tokenSvc != null) {
+                        java.time.Duration ttl = cmd.ttlSeconds() != null
+                            ? java.time.Duration.ofSeconds(cmd.ttlSeconds()) : null;
+                        ScopedAdminTokenService.IssuedAdminToken issued = tokenSvc.issueToken(
+                            session.principal(), cmd.scopes(), ttl);
+                        body.put("adminToken", issued.token());
+                        body.put("adminTokenId", issued.tokenId());
+                        body.put("adminTokenScopes", issued.scopes());
+                        body.put("adminTokenExpiresAt", issued.expiresAt().toString());
+                    }
+                    return ok(body);
+                }))
             .onErrorResume(SecurityException.class, error ->
                 ServerResponse.status(HttpStatus.UNAUTHORIZED)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -1076,7 +1098,16 @@ public class AdminRouter {
 
     record UpdatePasswordCommand(String password) { }
 
-    record ConsoleLoginCommand(String username, String password, Boolean quickConnect) { }
+    record ConsoleLoginCommand(
+            String username,
+            String password,
+            Boolean quickConnect,
+            List<String> scopes,
+            Integer ttlSeconds) {
+        ConsoleLoginCommand(String username, String password, Boolean quickConnect) {
+            this(username, password, quickConnect, null, null);
+        }
+    }
 
     record StoragePolicyCommand(
             String storageClassId,

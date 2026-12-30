@@ -1,0 +1,46 @@
+{
+  "title": "Magrathea Object Storage — Multi-Protocol, LSM, PQC & Cluster Telemetry",
+  "uid": "magrathea-objstorage-v1",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Per-Protocol Request Rate (S3, WebDAV, SMB, TimeMachine, S3Tables, Drive Sync)",
+      "targets": [{ "expr": "sum by (protocol) (rate(magrathea_protocol_requests_total[1m]))" }]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Per-Request CPU Efficiency (CPU-ms/req & CPU-s/GiB)",
+      "targets": [{ "expr": "rate(process_cpu_seconds_total[1m]) * 1000 / clamp_min(sum(rate(magrathea_protocol_requests_total[1m])), 1)" }]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "P50 / P95 / P99 / P99.9 Latency by Protocol (ms)",
+      "targets": [{ "expr": "histogram_quantile(0.99, sum by (le, protocol) (rate(magrathea_protocol_duration_seconds_bucket[1m]))) * 1000" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "LSM OrderedDiskReferenceIndex SSTables, Block Cache Hit Ratio & WAN WAL Queue Depth",
+      "targets": [
+        { "expr": "magrathea_lsm_block_cache_hit_ratio" },
+        { "expr": "magrathea_wan_replication_wal_depth" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Ratis Consensus Quorum, Post-Quantum Key Generation & Cold-Tier Offloaded Bytes",
+      "targets": [
+        { "expr": "magrathea_cluster_quorum_healthy" },
+        { "expr": "magrathea_pqc_active_key_generation" },
+        { "expr": "magrathea_ilm_cold_tier_offloaded_bytes_total" }
+      ]
+    }
+  ]
+}

@@ -42,6 +42,15 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>sync-control-reactive-api-adapter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>magrathea-cli</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>table-store-domain</artifactId>
             <scope>compile</scope>
         </dependency>

@@ -76,6 +76,8 @@ COPY samba-vfs-gateway-protocol/pom.xml ./samba-vfs-gateway-protocol/
 COPY samba-vfs-gateway-grpc-adapter/pom.xml ./samba-vfs-gateway-grpc-adapter/
 COPY timemachine-reactive-api-adapter/pom.xml ./timemachine-reactive-api-adapter/
 COPY s3tables-reactive-api-adapter/pom.xml ./s3tables-reactive-api-adapter/
+COPY sync-control-reactive-api-adapter/pom.xml ./sync-control-reactive-api-adapter/
+COPY magrathea-cli/pom.xml ./magrathea-cli/
 COPY table-store-domain/pom.xml ./table-store-domain/
 COPY table-store-application/pom.xml ./table-store-application/
 COPY table-store-infrastructure/pom.xml ./table-store-infrastructure/
@@ -128,6 +130,8 @@ COPY samba-vfs-gateway-protocol/src ./samba-vfs-gateway-protocol/src/
 COPY samba-vfs-gateway-grpc-adapter/src ./samba-vfs-gateway-grpc-adapter/src/
 COPY timemachine-reactive-api-adapter/src ./timemachine-reactive-api-adapter/src/
 COPY s3tables-reactive-api-adapter/src ./s3tables-reactive-api-adapter/src/
+COPY sync-control-reactive-api-adapter/src ./sync-control-reactive-api-adapter/src/
+COPY magrathea-cli/src ./magrathea-cli/src/
 COPY table-store-domain/src ./table-store-domain/src/
 COPY table-store-application/src ./table-store-application/src/
 COPY table-store-infrastructure/src ./table-store-infrastructure/src/

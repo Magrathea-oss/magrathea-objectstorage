@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-objectstorage
+  labels:
+    app.kubernetes.io/name: magrathea-objectstorage
+spec:
+  serviceName: {{ .Release.Name }}-objectstorage-headless
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: magrathea-objectstorage
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: magrathea-objectstorage
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: objectstorage
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: s3-data
+              containerPort: {{ .Values.service.s3Port }}
+            - name: admin-ui
+              containerPort: {{ .Values.service.adminPort }}
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: {{ .Values.profiles | quote }}
+            - name: MAGRATHEA_OBJECT_STORE_BACKEND
+              value: "storage-engine"
+            - name: WEBDAV_API_ENABLED
+              value: {{ .Values.protocols.webdavEnabled | quote }}
+            - name: S3TABLES_API_ENABLED
+              value: {{ .Values.protocols.s3tablesEnabled | quote }}
+            - name: SYNC_API_ENABLED
+              value: {{ .Values.protocols.syncDriveEnabled | quote }}
+            - name: TIMEMACHINE_API_ENABLED
+              value: {{ .Values.protocols.timemachineEnabled | quote }}
+            - name: STORAGE_ENGINE_FILESYSTEM_ROOT
+              value: "/app/data/storage-engine"
+          livenessProbe:
+            httpGet:
+              path: /admin/live
+              port: admin-ui
+            initialDelaySeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /admin/ready
+              port: admin-ui
+            initialDelaySeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+  {{- if .Values.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.persistence.storageClass }}
+        storageClassName: {{ .Values.persistence.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
+  {{- end }}

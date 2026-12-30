@@ -1,0 +1,33 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/magrathea-oss/magrathea-objectstorage
+  tag: "0.1.0-native-alpine"
+  pullPolicy: IfNotPresent
+
+profiles: "storage-engine"
+
+protocols:
+  s3Enabled: true
+  webdavEnabled: true
+  s3tablesEnabled: true
+  syncDriveEnabled: true
+  timemachineEnabled: false
+
+service:
+  type: ClusterIP
+  s3Port: 8080
+  adminPort: 8081
+
+persistence:
+  enabled: true
+  size: 100Gi
+  storageClass: ""
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: "512Mi"
+  limits:
+    cpu: "4000m"
+    memory: "4Gi"

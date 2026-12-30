@@ -109,7 +109,8 @@ Pulse **Connect device** en cualquier bucket para obtener las direcciones listas
 
 * **macOS Finder (`Cmd + K`) y Explorador de Windows:** por **SMB** (`smb://<ip-servidor>/<bucket>`) o **WebDAV** (`http://<ip-servidor>:8080/webdav/<bucket>/`).
 * **Linux:** desde el gestor de archivos o mediante `mount -t cifs`.
-* **macOS Time Machine (descubrimiento Bonjour/mDNS sin Samba o SMB) y herramientas CLI (`AWS CLI`, `rclone`):** selección directa en *Ajustes del Sistema → General → Time Machine* con `TIMEMACHINE_API_ENABLED=true` o comandos preconfigurados en sus pestañas.
+* **macOS Time Machine (descubrimiento Bonjour/mDNS sin Samba o SMB) y CLI unificada (`magrathea`, `AWS CLI`, `rclone`):** selección directa en *Ajustes del Sistema → General → Time Machine* con `TIMEMACHINE_API_ENABLED=true`, gestión rápida mediante `magrathea` CLI (`status`, `token issue`, `bucket`, `key`, `table`, `replicate`, `perf`) y despliegue offline `airgap-install.tar.zst` / Helm / Grafana.
+* **Magrathea Drive (`/sync/v1` — 5.º Protocolo Activo y Files On-Demand):** disponible en **Magrathea Drive** (`/workspace?section=drive`) y mediante `magrathea sync` con stream push `< 1 s` de cambios entre protocolos, hidratación parcial `HTTP 206 Range`, protección de conflictos `If-Match` (`.conflict-local`), renombrado zero-copy `O(1)` y *Version Rewind*.
 
 .Asistente Connect Device con instrucciones listas para Finder, Windows Explorer y Linux
 image::06-workspace-connect-device.png[Ventana del navegador mostrando Connect devices en la pestaña SMB3 / Finder / Explorer]

@@ -109,7 +109,8 @@ image::05-workspace-version-rewind.png[Browserfenster mit Version timeline & Rew
 
 * **macOS Finder (`Cmd + K`) & Windows Explorer:** als Netzlaufwerk über **SMB** (`smb://<server-ip>/<bucket>`) oder **WebDAV** (`http://<server-ip>:8080/webdav/<bucket>/`).
 * **Linux:** direkt im Dateimanager oder per `mount -t cifs`.
-* **macOS Time Machine (Bonjour/mDNS ohne Samba oder SMB) & CLI-Tools (`AWS CLI`, `rclone`):** automatische Erkennung in *Systemeinstellungen → Allgemein → Time Machine* bei `TIMEMACHINE_API_ENABLED=true` sowie fertige Befehle in den jeweiligen Reitern.
+* **macOS Time Machine (Bonjour/mDNS ohne Samba oder SMB) & einheitliche CLI (`magrathea`, `AWS CLI`, `rclone`):** automatische Erkennung in *Systemeinstellungen → Allgemein → Time Machine* bei `TIMEMACHINE_API_ENABLED=true`, Verwaltung per `magrathea` CLI (`status`, `token issue`, `bucket`, `key`, `table`, `replicate`, `perf`) sowie Air-Gap-Paket `airgap-install.tar.zst`, Helm-Chart und Grafana-Dashboard.
+* **Magrathea Drive (`/sync/v1` — 5. aktives Protokoll & Files On-Demand):** direkt in der Seitenleiste unter **Magrathea Drive** (`/workspace?section=drive`) und über `magrathea sync` verfügbar — mit `< 1 s` Delta-Cursor-Push über alle Protokolle, *Files On-Demand* per `HTTP 206 Range GET`, `If-Match`-Konfliktschutz (`.conflict-local`), `O(1)` Zero-Copy-Verschieben und 1-Klick-*Version Rewind*.
 
 .Connect-Device-Assistent mit Einbindungsbefehlen für Finder, Windows Explorer und Linux
 image::06-workspace-connect-device.png[Browserfenster mit Connect-devices-Dialog auf dem Reiter SMB3 / Finder / Explorer]

@@ -32,6 +32,7 @@ import java.time.Clock;
  * {@code samba-vfs-gateway-grpc-adapter}, and {@code timemachine-reactive-api-adapter}.
  */
 @AutoConfiguration
+@ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(S3TablesProperties.class)
 public class S3TablesAutoConfiguration {
 

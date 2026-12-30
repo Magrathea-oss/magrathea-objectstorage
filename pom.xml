@@ -23,6 +23,8 @@
         <module>samba-vfs-gateway-grpc-adapter</module>
         <module>timemachine-reactive-api-adapter</module>
         <module>s3tables-reactive-api-adapter</module>
+        <module>sync-control-reactive-api-adapter</module>
+        <module>magrathea-cli</module>
 
         <module>object-store-domain</module>
         <module>storage-engine-domain</module>
@@ -248,6 +250,16 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>s3tables-reactive-api-adapter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>sync-control-reactive-api-adapter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>magrathea-cli</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

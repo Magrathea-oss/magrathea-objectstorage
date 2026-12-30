@@ -109,7 +109,8 @@ image::05-workspace-version-rewind.png[浏览器展示 Version timeline & Rewind
 
 * **macOS 访达 (`Cmd + K`) 与 Windows 资源管理器：** 支持 **SMB** (`smb://<服务器IP>/<存储桶>`) 或 **WebDAV** (`http://<服务器IP>:8080/webdav/<存储桶>/`)。
 * **Linux：** 通过桌面文件管理器或 `mount -t cifs` 挂载。
-* **macOS Time Machine（免 Samba Bonjour/mDNS 自动发现或 SMB）与命令行工具 (`AWS CLI`、`rclone`)：** 开启 `TIMEMACHINE_API_ENABLED=true` 后可在 macOS *系统设置 → 通用 → 时间机器* 中直接发现，也可在对应标签页复制预填命令。
+* **macOS Time Machine（免 Samba Bonjour/mDNS 自动发现或 SMB）与统一 `magrathea` CLI（及 `AWS CLI`、`rclone`）：** 开启 `TIMEMACHINE_API_ENABLED=true` 后可在 macOS *系统设置 → 通用 → 时间机器* 中直接发现；同时提供零依赖 `magrathea` CLI（`status`、`token issue` 作用域管理令牌、`bucket`、`key`、`table`、`replicate`、`perf`）及离线安装包 `airgap-install.tar.zst`、Helm Chart 与 Grafana 仪表盘。
+* **Magrathea Drive（`/sync/v1` —— 第 5 个正式启用协议与按需文件 Files On-Demand）：** 在侧边栏 **Magrathea Drive**（`/workspace?section=drive`）或通过 `magrathea sync` 使用，支持跨协议 `< 1 s` 增量游标实时推送、`HTTP 206 Range GET` 按需文件水合、`If-Match` 离线冲突保护（`.conflict-local`）、`O(1)` 零拷贝移动重命名与一键版本回滚（*Version Rewind*）。
 
 .Connect Device 助手提供适用于 macOS、Windows 与 Linux 的挂载地址
 image::06-workspace-connect-device.png[浏览器展示 Connect devices 面板中的 SMB3 / Finder / Explorer 标签页]
