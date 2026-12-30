@@ -1,5 +1,6 @@
 package com.example.magrathea.s3api.security;
 
+import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.valueobject.AbacConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketConfig;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
@@ -17,6 +18,7 @@ import org.springframework.web.reactive.function.server.HandlerStrategies;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.net.URLDecoder;
@@ -25,10 +27,41 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** Authorizes the exact handler selected by the sole S3 RouterFunction. */
 public final class S3ReactiveAuthorizationManager
         implements ReactiveAuthorizationManager<AuthorizationContext> {
+
+    public static final String CACHED_BUCKET_NAME_ATTRIBUTE =
+        S3ReactiveAuthorizationManager.class.getName() + ".cachedBucketName";
+    public static final String CACHED_BUCKET_OPTIONAL_ATTRIBUTE =
+        S3ReactiveAuthorizationManager.class.getName() + ".cachedBucketOptional";
+
+    @SuppressWarnings("unchecked")
+    public static Mono<Optional<Bucket>> resolveMemoizedBucket(
+            ServerWebExchange exchange,
+            ReactiveBucketService bucketService,
+            String bucketName) {
+        if (bucketService == null || bucketName == null || bucketName.isBlank()) {
+            return Mono.just(Optional.empty());
+        }
+        if (exchange != null && bucketName.equals(exchange.getAttribute(CACHED_BUCKET_NAME_ATTRIBUTE))) {
+            Object cached = exchange.getAttribute(CACHED_BUCKET_OPTIONAL_ATTRIBUTE);
+            if (cached instanceof Optional<?> opt) {
+                return Mono.just((Optional<Bucket>) opt);
+            }
+        }
+        return bucketService.findByName(bucketName)
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty())
+            .doOnNext(opt -> {
+                if (exchange != null) {
+                    exchange.getAttributes().put(CACHED_BUCKET_NAME_ATTRIBUTE, bucketName);
+                    exchange.getAttributes().put(CACHED_BUCKET_OPTIONAL_ATTRIBUTE, opt);
+                }
+            });
+    }
 
     private final S3SecurityAuthorizer authorizer;
     private final S3SecurityAuditSink auditSink;
@@ -91,7 +124,7 @@ public final class S3ReactiveAuthorizationManager
         S3SecurityProperties.BucketRule bucketRule = props.bucketRule(resource.bucket());
         String ownerAccount = bucketRule != null ? bucketRule.getOwner() : null;
 
-        return loadBucketSecurityMetadata(resource.bucket())
+        return loadBucketSecurityMetadata(context.getExchange(), resource.bucket())
             .flatMap(meta -> loadEffectiveResourceTags(resource, meta, context)
                 .flatMap(effectiveTags -> {
                     S3IamPolicyEngine.PolicyEvalContext baseContext =
@@ -149,9 +182,14 @@ public final class S3ReactiveAuthorizationManager
             S3RouteAuthorization.Resource resource,
             BucketSecurityMetadata meta,
             AuthorizationContext context) {
-        Map<String, String> tags = new LinkedHashMap<>(meta.bucketTags());
         String taggingHeader = context.getExchange().getRequest().getHeaders().getFirst("x-amz-tagging");
-        if (taggingHeader != null && !taggingHeader.isBlank()) {
+        boolean hasTaggingHeader = taggingHeader != null && !taggingHeader.isBlank();
+        boolean requiresExistingObjectTags = requiresExistingObjectTags(meta);
+        if (!requiresExistingObjectTags && !hasTaggingHeader && meta.bucketTags().isEmpty()) {
+            return Mono.just(Map.of());
+        }
+        Map<String, String> tags = new LinkedHashMap<>(meta.bucketTags());
+        if (hasTaggingHeader) {
             for (String pair : taggingHeader.split("&")) {
                 int eq = pair.indexOf('=');
                 if (eq > 0) {
@@ -163,10 +201,11 @@ public final class S3ReactiveAuthorizationManager
                 }
             }
         }
-        if (objectService == null
+        if (!requiresExistingObjectTags
+                || objectService == null
                 || resource.bucket() == null || resource.bucket().isBlank()
                 || resource.key() == null || resource.key().isBlank()) {
-            return Mono.just(Map.copyOf(tags));
+            return Mono.just(tags.isEmpty() ? Map.of() : Map.copyOf(tags));
         }
         return objectService.findByBucketAndKey(ObjectKey.of(resource.bucket(), resource.key()))
             .map(obj -> {
@@ -181,6 +220,17 @@ public final class S3ReactiveAuthorizationManager
             })
             .defaultIfEmpty(Map.copyOf(tags))
             .onErrorReturn(Map.copyOf(tags));
+    }
+
+    private boolean requiresExistingObjectTags(BucketSecurityMetadata meta) {
+        if (meta.abacConfiguration() != null) {
+            return true;
+        }
+        String bucketPolicy = meta.bucketPolicy();
+        if (bucketPolicy != null && (bucketPolicy.contains("Tag") || bucketPolicy.contains("tag"))) {
+            return true;
+        }
+        return authorizer.hasAnyTagConditionPolicies();
     }
 
     private static S3IamPolicyEngine.PolicyEvalContext withResourceTags(
@@ -214,12 +264,17 @@ public final class S3ReactiveAuthorizationManager
             merged);
     }
 
-    private Mono<BucketSecurityMetadata> loadBucketSecurityMetadata(String bucketName) {
+    private Mono<BucketSecurityMetadata> loadBucketSecurityMetadata(
+            ServerWebExchange exchange, String bucketName) {
         if (bucketService == null || bucketName == null || bucketName.isBlank()) {
             return Mono.just(BucketSecurityMetadata.EMPTY);
         }
-        return bucketService.findByName(bucketName)
-            .map(bucket -> {
+        return resolveMemoizedBucket(exchange, bucketService, bucketName)
+            .map(bucketOpt -> {
+                if (bucketOpt.isEmpty()) {
+                    return BucketSecurityMetadata.EMPTY;
+                }
+                Bucket bucket = bucketOpt.get();
                 BucketConfig cfg = bucket.bucketConfig();
                 if (cfg == null) {
                     return BucketSecurityMetadata.EMPTY;
@@ -238,9 +293,12 @@ public final class S3ReactiveAuthorizationManager
                         });
                     }
                 });
-                return new BucketSecurityMetadata(policy, restrictPublic, abac, Map.copyOf(bucketTags));
-            })
-            .defaultIfEmpty(BucketSecurityMetadata.EMPTY);
+                if (policy == null && !restrictPublic && abac == null && bucketTags.isEmpty()) {
+                    return BucketSecurityMetadata.EMPTY;
+                }
+                return new BucketSecurityMetadata(policy, restrictPublic, abac,
+                    bucketTags.isEmpty() ? Map.of() : Map.copyOf(bucketTags));
+            });
     }
 
     private record BucketSecurityMetadata(

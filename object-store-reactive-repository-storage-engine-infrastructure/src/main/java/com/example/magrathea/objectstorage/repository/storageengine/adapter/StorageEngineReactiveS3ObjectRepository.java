@@ -1049,6 +1049,9 @@ public class StorageEngineReactiveS3ObjectRepository
     private Mono<ObjectConfigMetadataStore.StoredObjectConfig> findObjectConfig(
             String bucketName,
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
+        if (!objectConfigStore.hasPersistedConfig(bucketName, key.key())) {
+            return Mono.empty();
+        }
         return Mono.fromCallable(() -> objectConfigStore.find(bucketName, key.key()))
             .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
             .flatMap(Mono::justOrEmpty);
@@ -1490,11 +1493,23 @@ public class StorageEngineReactiveS3ObjectRepository
             return hex.append('"').toString();
         }
 
-        private static MessageDigest md5() {
+        private static final ThreadLocal<MessageDigest> THREAD_LOCAL_MD5 = ThreadLocal.withInitial(() -> {
             try {
                 return MessageDigest.getInstance("MD5");
             } catch (NoSuchAlgorithmException e) {
                 throw new IllegalStateException("MD5 algorithm unavailable", e);
+            }
+        });
+
+        private static MessageDigest md5() {
+            try {
+                return (MessageDigest) THREAD_LOCAL_MD5.get().clone();
+            } catch (CloneNotSupportedException fallback) {
+                try {
+                    return MessageDigest.getInstance("MD5");
+                } catch (NoSuchAlgorithmException e) {
+                    throw new IllegalStateException("MD5 algorithm unavailable", e);
+                }
             }
         }
     }
@@ -1556,6 +1571,7 @@ public class StorageEngineReactiveS3ObjectRepository
         manifestByKey.clear();
         referenceStore.reloadFromDisk();
         versionStore.reloadFromDisk();
+        objectConfigStore.reloadFromDisk();
     }
 
     private boolean isManifestLiveAnywhere(java.util.UUID manifestId) {
@@ -1827,10 +1843,12 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public Mono<ObjectVersionEntry> findLatestVersionEntry(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
-        return Mono.fromCallable(() -> versionStore.findLatest(key.bucket(), key.key())
-                .map(stored -> stored.toDomainEntry(key, true)))
-            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
-            .flatMap(Mono::justOrEmpty);
+        if (!versionStore.hasAnyHistory()) {
+            return Mono.empty();
+        }
+        return Mono.defer(() -> Mono.justOrEmpty(
+            versionStore.findLatest(key.bucket(), key.key())
+                .map(stored -> stored.toDomainEntry(key, true))));
     }
 
     @Override
@@ -2356,13 +2374,18 @@ public class StorageEngineReactiveS3ObjectRepository
             });
     }
 
-    private static String sha256Hex(byte[] bytes) {
+    private static final ThreadLocal<MessageDigest> THREAD_LOCAL_SHA256 = ThreadLocal.withInitial(() -> {
         try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return java.util.HexFormat.of().formatHex(digest.digest(bytes));
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }
+    });
+
+    private static String sha256Hex(byte[] bytes) {
+        MessageDigest digest = THREAD_LOCAL_SHA256.get();
+        digest.reset();
+        return java.util.HexFormat.of().formatHex(digest.digest(bytes));
     }
 
     /**

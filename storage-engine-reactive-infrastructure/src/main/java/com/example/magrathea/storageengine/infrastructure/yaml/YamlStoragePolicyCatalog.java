@@ -186,17 +186,55 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
         Map<String, StoragePolicy> byClassId = new LinkedHashMap<>();
         Map<String, PolicyIdentity> identityByClassId = new LinkedHashMap<>();
 
-        // Collect all YAML resources under the classpath prefix
+        // Collect all YAML resources under the classpath prefix (file: in unpacked builds/tests,
+        // falling back to nested fat-JAR classpath pattern resolution in packaged deployments).
         List<URL> resources = findClasspathResources(prefix);
-        for (URL url : resources) {
-            try (InputStream in = url.openStream()) {
-                parseAndRegister(in, url.toString(), byId, byClassId, identityByClassId);
+        if (!resources.isEmpty()) {
+            for (URL url : resources) {
+                try (InputStream in = url.openStream()) {
+                    parseAndRegister(in, url.toString(), byId, byClassId, identityByClassId);
+                } catch (IOException e) {
+                    log.error("Failed to read classpath policy resource {}: {} — skipping",
+                            url, e.getMessage(), e);
+                }
+            }
+            return new Map[]{byId, byClassId, identityByClassId};
+        }
+
+        for (org.springframework.core.io.Resource res : findPackagedClasspathResources(prefix)) {
+            try (InputStream in = res.getInputStream()) {
+                parseAndRegister(in, res.getDescription(), byId, byClassId, identityByClassId);
             } catch (IOException e) {
-                log.error("Failed to read classpath policy resource {}: {} — skipping",
-                        url, e.getMessage(), e);
+                log.error("Failed to read packaged classpath policy resource {}: {} — skipping",
+                        res.getDescription(), e.getMessage(), e);
             }
         }
         return new Map[]{byId, byClassId, identityByClassId};
+    }
+
+    private static List<org.springframework.core.io.Resource> findPackagedClasspathResources(String prefix) {
+        ClassLoader cl = Thread.currentThread().getContextClassLoader();
+        if (cl == null) {
+            cl = YamlStoragePolicyCatalog.class.getClassLoader();
+        }
+        String cleanPrefix = prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix;
+        var resolver = new org.springframework.core.io.support.PathMatchingResourcePatternResolver(cl);
+        Map<String, org.springframework.core.io.Resource> byName = new java.util.TreeMap<>();
+        for (String ext : List.of("*.yaml", "*.yml")) {
+            try {
+                for (org.springframework.core.io.Resource res :
+                        resolver.getResources("classpath*:" + cleanPrefix + "/" + ext)) {
+                    String filename = res.getFilename();
+                    if (filename != null && res.isReadable()) {
+                        byName.putIfAbsent(filename, res);
+                    }
+                }
+            } catch (IOException e) {
+                log.warn("Cannot enumerate packaged classpath resources under '{}/{}': {}",
+                        cleanPrefix, ext, e.getMessage());
+            }
+        }
+        return List.copyOf(byName.values());
     }
 
     private static List<URL> findClasspathResources(String prefix) {

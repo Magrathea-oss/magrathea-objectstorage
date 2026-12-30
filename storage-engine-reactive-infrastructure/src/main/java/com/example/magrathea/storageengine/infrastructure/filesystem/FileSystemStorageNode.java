@@ -102,13 +102,15 @@ public class FileSystemStorageNode {
 
             try {
                 Files.write(pending.tempData(), data, StandardOpenOption.CREATE_NEW);
-                faultInjector.afterChunkTempFileWritten(
-                        new FileSystemWriteFaultInjector.ChunkWriteContext(
-                                nodeId, chunkId, pending.tempData(), pending.finalData(), data.length));
-                String persistedChecksum = sha256Hex(pending.tempData());
-                if (!checksumHex.equals(persistedChecksum)) {
-                    throw new ChunkIntegrityException(
-                            "Persisted temporary chunk checksum mismatch before commit: " + chunkId.value());
+                if (!faultInjector.isNoOp()) {
+                    faultInjector.afterChunkTempFileWritten(
+                            new FileSystemWriteFaultInjector.ChunkWriteContext(
+                                    nodeId, chunkId, pending.tempData(), pending.finalData(), data.length));
+                    String persistedChecksum = sha256Hex(pending.tempData());
+                    if (!checksumHex.equals(persistedChecksum)) {
+                        throw new ChunkIntegrityException(
+                                "Persisted temporary chunk checksum mismatch before commit: " + chunkId.value());
+                    }
                 }
                 AtomicChunkWriteProtocol.commit(pending, checksumHex);
             } catch (Exception e) {
@@ -296,29 +298,31 @@ public class FileSystemStorageNode {
                 && interrupted.preserveTemporaryArtifacts();
     }
 
-    private static String sha256Hex(Path path) throws IOException {
+    private static final ThreadLocal<MessageDigest> THREAD_LOCAL_SHA256 = ThreadLocal.withInitial(() -> {
         try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            try (var input = Files.newInputStream(path)) {
-                byte[] block = new byte[64 * 1024];
-                int read;
-                while ((read = input.read(block)) >= 0) {
-                    digest.update(block, 0, read);
-                }
-            }
-            return HexFormat.of().formatHex(digest.digest());
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 not available", e);
         }
+    });
+
+    private static String sha256Hex(Path path) throws IOException {
+        MessageDigest digest = THREAD_LOCAL_SHA256.get();
+        digest.reset();
+        try (var input = Files.newInputStream(path)) {
+            byte[] block = new byte[64 * 1024];
+            int read;
+            while ((read = input.read(block)) >= 0) {
+                digest.update(block, 0, read);
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     static String sha256Hex(byte[] data) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(md.digest(data));
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("SHA-256 not available", e);
-        }
+        MessageDigest md = THREAD_LOCAL_SHA256.get();
+        md.reset();
+        return HexFormat.of().formatHex(md.digest(data));
     }
 
     // ─────────────────────────────────────────────────────

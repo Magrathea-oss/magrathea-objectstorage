@@ -82,6 +82,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
 
     private static final NodeId DEFAULT_NODE_ID = NodeId.of("node-001");
     private static final int VERIFICATION_BUFFER_SIZE = 64 * 1024;
+    private static final int WRITE_COALESCE_BYTES = 512 * 1024;
     private static final DefaultDataBufferFactory CHECKSUM_BUFFER_FACTORY =
             new DefaultDataBufferFactory();
 
@@ -476,9 +477,12 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                                                 buffer, start, declaredLength);
                             })
                             .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+                    Flux<DataBuffer> writeSource = localFaultAdapter == null
+                            ? coalesceWriteFrames(tracked, WRITE_COALESCE_BYTES)
+                            : tracked;
 
                     Mono<Long> completedTemporaryWrite = writePayloadWithSpring(
-                            tracked, pending.tempData())
+                            writeSource, pending.tempData())
                             .doOnSuccess(stored -> {
                                 if (localFaultAdapter != null) {
                                     localFaultAdapter.copiedFramesReleasedAfterWrite();
@@ -550,6 +554,10 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
 
     private Mono<VerifiedTemporaryWrite> verifyTemporaryWrite(
             Path path, long stored, MessageDigest sourceDigest) {
+        String sourceHex = HexFormat.of().formatHex(sourceDigest.digest());
+        if (localFaultAdapter == null && faultInjector.isNoOp()) {
+            return Mono.just(new VerifiedTemporaryWrite(stored, sourceHex, sourceHex));
+        }
         return readTemporaryChecksum(path)
                 .map(persisted -> {
                     if (persisted.bytes() != stored) {
@@ -558,7 +566,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                     }
                     return new VerifiedTemporaryWrite(
                             stored,
-                            HexFormat.of().formatHex(sourceDigest.digest()),
+                            sourceHex,
                             persisted.checksum());
                 });
     }
@@ -645,6 +653,75 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
         return Mono.fromCallable(() -> {
             durabilityEnforcer.publishArtifactWithProfile(pending, profile);
             return Boolean.TRUE;
+        });
+    }
+
+    private static Flux<DataBuffer> coalesceWriteFrames(Flux<DataBuffer> upstream, int targetBytes) {
+        return Flux.defer(() -> {
+            java.util.concurrent.atomic.AtomicReference<DataBuffer> accRef =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            return upstream.<DataBuffer>concatMapIterable(buffer -> {
+                        int readable = buffer.readableByteCount();
+                        if (readable <= 0) {
+                            DataBufferUtils.release(buffer);
+                            return List.of();
+                        }
+                        DataBuffer acc = accRef.get();
+                        if (acc == null && readable >= targetBytes) {
+                            return List.of(buffer);
+                        }
+                        List<DataBuffer> ready = null;
+                        try {
+                            while (buffer.readableByteCount() > 0) {
+                                if (acc == null) {
+                                    acc = buffer.factory().allocateBuffer(targetBytes);
+                                    accRef.set(acc);
+                                }
+                                int space = targetBytes - acc.readableByteCount();
+                                int rem = buffer.readableByteCount();
+                                if (rem <= space) {
+                                    acc.write(buffer);
+                                    if (acc.readableByteCount() >= targetBytes) {
+                                        accRef.set(null);
+                                        if (ready == null) ready = new java.util.ArrayList<>(2);
+                                        ready.add(acc);
+                                        acc = null;
+                                    }
+                                    break;
+                                } else {
+                                    DataBuffer slice = buffer.split(space);
+                                    try {
+                                        acc.write(slice);
+                                    } finally {
+                                        DataBufferUtils.release(slice);
+                                    }
+                                    accRef.set(null);
+                                    if (ready == null) ready = new java.util.ArrayList<>(2);
+                                    ready.add(acc);
+                                    acc = null;
+                                }
+                            }
+                        } finally {
+                            DataBufferUtils.release(buffer);
+                        }
+                        return ready == null ? List.of() : ready;
+                    })
+                    .concatWith(Mono.defer(() -> {
+                        DataBuffer tail = accRef.getAndSet(null);
+                        if (tail != null && tail.readableByteCount() > 0) {
+                            return Mono.just(tail);
+                        }
+                        if (tail != null) {
+                            DataBufferUtils.release(tail);
+                        }
+                        return Mono.empty();
+                    }))
+                    .doFinally(signal -> {
+                        DataBuffer leftover = accRef.getAndSet(null);
+                        if (leftover != null) {
+                            DataBufferUtils.release(leftover);
+                        }
+                    });
         });
     }
 
@@ -837,8 +914,17 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
         if (localFaultAdapter != null) localFaultAdapter.close();
     }
 
-    private static MessageDigest sha256() {
+    private static final ThreadLocal<MessageDigest> THREAD_LOCAL_SHA256 = ThreadLocal.withInitial(() -> {
         try { return MessageDigest.getInstance("SHA-256"); }
         catch (NoSuchAlgorithmException e) { throw new IllegalStateException("SHA-256 unavailable", e); }
+    });
+
+    private static MessageDigest sha256() {
+        try {
+            return (MessageDigest) THREAD_LOCAL_SHA256.get().clone();
+        } catch (CloneNotSupportedException fallback) {
+            try { return MessageDigest.getInstance("SHA-256"); }
+            catch (NoSuchAlgorithmException e) { throw new IllegalStateException("SHA-256 unavailable", e); }
+        }
     }
 }

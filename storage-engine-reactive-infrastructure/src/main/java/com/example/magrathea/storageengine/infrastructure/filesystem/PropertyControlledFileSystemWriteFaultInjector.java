@@ -45,6 +45,13 @@ public final class PropertyControlledFileSystemWriteFaultInjector implements Fil
     }
 
     @Override
+    public boolean isNoOp() {
+        return !interruptAfterChunkTempWrite
+                && !interruptAfterManifestTempWrite
+                && enospcOnChunkWriteAttempt <= 0;
+    }
+
+    @Override
     public void afterChunkTempFileWritten(ChunkWriteContext context) {
         long attempt = chunkWriteAttempts.incrementAndGet();
         if (enospcOnChunkWriteAttempt > 0 && attempt == enospcOnChunkWriteAttempt) {

@@ -413,8 +413,15 @@ public class ReactiveObjectService {
      * If the object is not found, returns {@code Mono.empty()}.</p>
      */
     public Mono<S3Object> getObject(ObjectKey objectKey) {
-        return bucketQueryRepository.findByName(objectKey.bucket())
-            .switchIfEmpty(Mono.error(new BucketNotFoundException(objectKey.bucket())))
+        return getObject(null, objectKey);
+    }
+
+    public Mono<S3Object> getObject(Bucket preResolvedBucket, ObjectKey objectKey) {
+        Mono<Bucket> bucketMono = preResolvedBucket != null
+            ? Mono.just(preResolvedBucket)
+            : bucketQueryRepository.findByName(objectKey.bucket())
+                .switchIfEmpty(Mono.error(new BucketNotFoundException(objectKey.bucket())));
+        return bucketMono
             .flatMap(bucket -> queryRepository.findByBucketAndKey(bucket.id(), objectKey));
     }
 
@@ -496,11 +503,30 @@ public class ReactiveObjectService {
             Map<String, String> userMetadata,
             Flux<DataBuffer> content,
             ConditionalWritePrecondition precondition) {
+        return saveVersionedObjectWithContent(
+            null, key, storageClass, checksum, encryption, contentType,
+            contentLength, userMetadata, content, precondition);
+    }
+
+    public Mono<VersionedObjectResult> saveVersionedObjectWithContent(
+            Bucket preResolvedBucket,
+            ObjectKey key,
+            String storageClass,
+            ObjectChecksum checksum,
+            EncryptionConfiguration encryption,
+            String contentType,
+            long contentLength,
+            Map<String, String> userMetadata,
+            Flux<DataBuffer> content,
+            ConditionalWritePrecondition precondition) {
         java.util.Objects.requireNonNull(precondition, "precondition must not be null");
         var active = ActiveS3Object.create(key, storageClass,
             userMetadata, encryption, checksum, contentLength,
             ZonedDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
-        return verifyBucketExists(key.bucket()).flatMap(bucket -> {
+        Mono<Bucket> bucketMono = preResolvedBucket != null
+            ? Mono.just(preResolvedBucket)
+            : verifyBucketExists(key.bucket());
+        return bucketMono.flatMap(bucket -> {
             if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
                 if (!precondition.isUnconditional()
                         && !(commandRepository instanceof ConditionalS3ObjectWriteRepository)) {

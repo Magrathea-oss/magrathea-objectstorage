@@ -97,12 +97,22 @@ final class S3ObjectVersionStore {
         DurableJson.wipeDirectory(versionsRoot);
     }
 
+    boolean hasAnyHistory() {
+        return !historiesByCoordinate.isEmpty();
+    }
+
     boolean hasHistory(String bucket, String key) {
+        if (historiesByCoordinate.isEmpty()) {
+            return false;
+        }
         StoredVersionHistory history = historiesByCoordinate.get(coordinate(bucket, key));
         return history != null && !history.versions().isEmpty();
     }
 
     boolean hasVersionsInBucket(String bucket) {
+        if (historiesByCoordinate.isEmpty()) {
+            return false;
+        }
         for (StoredVersionHistory history : historiesByCoordinate.tailMap(coordinate(bucket, ""), true).values()) {
             if (!bucket.equals(history.bucket())) {
                 return false;
@@ -115,6 +125,9 @@ final class S3ObjectVersionStore {
     }
 
     Optional<StoredVersion> findLatest(String bucket, String key) {
+        if (historiesByCoordinate.isEmpty()) {
+            return Optional.empty();
+        }
         StoredVersionHistory history = historiesByCoordinate.get(coordinate(bucket, key));
         if (history == null || history.versions().isEmpty()) {
             return Optional.empty();

@@ -15,12 +15,12 @@ a measured budget, a defect count, native-residual acceptance or readiness for R
 | production_modules | 20 |
 | initial_candidates | 125 |
 | ledger_anchors | 145 |
-| scopes | 17487 |
-| outbound_events | 57189 |
+| scopes | 17563 |
+| outbound_events | 57643 |
 | unassigned_initial_candidates | 0 |
 | additional_files_owned_by_rx00_rx12 | 613 |
 | manual_review_groups | 31 |
-| manually_reviewed_scopes | 1534 |
+| manually_reviewed_scopes | 1533 |
 | files_with_targeted_reviews | 85 |
 | ledger_files_without_targeted_review | 102 |
 | numeric_bindings | 39 |
@@ -33,21 +33,21 @@ Member references retain the referencing scope; inherited/implicit generated bod
 | AST scope | Count |
 |---|---:|
 | constructor | 931 |
-| field | 6259 |
+| field | 6288 |
 | initializer | 1 |
-| lambda | 3059 |
-| method | 5668 |
-| type | 1569 |
+| lambda | 3075 |
+| method | 5697 |
+| type | 1571 |
 
 ## Source identity
 
 Digests exclude checkout paths, timestamps, HEAD and generated UI/static resources.
 Ancillary identity covers reactor POMs, production resources and protobuf inputs, not library internals.
 
-- source_sha256: `f316bda244e245bbec31abe296bf92f0f9350de995c356d14f08a043ee0c4a8c`
-- ancillary_sha256: `ab78557f51045492be4be779757c1eff134b201483b09d407d3e38e724de20d1`
+- source_sha256: `c1a1204b6ce40bc6fba813a02bf7fc9f14eea4842615b15ef3d151e63883e40a`
+- ancillary_sha256: `b621756b4f637e93400e3cec38fda8bdd5d37987d1c91b3932009d19ac4a4d33`
 - contract_sha256: `d9a70e9a3a6c7b541d038f0001cecbeae7e60f301f8f3698bb242d513971c0d1`
-- reviews_sha256: `b1bf95672a3cebfbb3e2ce760c7799a63a1fd8121e6895d9ab50b93b525ffe94`
+- reviews_sha256: `383ed218e8afc4d88ce08c83b0a710f7cf05c95e071d375e2dfe1de0adff0786`
 - approval_sha256: `18ec9419fa57ff46aadd99afc26291aa449a4f337f158782a356bf8dfbda6ed3`
 - ledger_sha256: `0252d4dde453cb36b0d959d9b5383d3d1d647289895aa06f6f3a26ed09a73ee8`
 - initial_manifest_sha256: `9497e803da5628465b876cc106d6b8a622cba8001b3571d67208a098d2cee947`
@@ -64,17 +64,17 @@ Ancillary identity covers reactor POMs, production resources and protobuf inputs
 | `cluster-data-grpc-infrastructure` | 13 | 8 | 429 |
 | `cluster-protocol` | 1 | 0 | 8 |
 | `object-store-domain` | 64 | 0 | 962 |
-| `object-store-reactive-application` | 3 | 2 | 166 |
+| `object-store-reactive-application` | 3 | 2 | 168 |
 | `object-store-reactive-infrastructure` | 5 | 1 | 45 |
 | `object-store-reactive-repository-application` | 29 | 0 | 236 |
-| `object-store-reactive-repository-storage-engine-infrastructure` | 25 | 15 | 1504 |
-| `s3-reactive-api-adapter` | 150 | 31 | 3878 |
+| `object-store-reactive-repository-storage-engine-infrastructure` | 25 | 15 | 1516 |
+| `s3-reactive-api-adapter` | 150 | 31 | 3910 |
 | `samba-vfs-gateway-grpc-adapter` | 7 | 0 | 366 |
 | `storage-engine-cluster-application` | 117 | 16 | 2217 |
 | `storage-engine-domain` | 96 | 0 | 823 |
 | `storage-engine-fault-injection-application` | 26 | 8 | 440 |
-| `storage-engine-reactive-application` | 43 | 3 | 918 |
-| `storage-engine-reactive-infrastructure` | 75 | 41 | 1791 |
+| `storage-engine-reactive-application` | 43 | 3 | 922 |
+| `storage-engine-reactive-infrastructure` | 75 | 41 | 1817 |
 | `storage-engine-reactive-repository-application` | 21 | 1 | 177 |
 | `timemachine-reactive-api-adapter` | 8 | 0 | 550 |
 | `webdav-reactive-api-adapter` | 8 | 0 | 373 |
@@ -115,7 +115,7 @@ Every target scope and supporting source is SHA-bound; stale or incomplete revie
 | `RXB-S3-LIFECYCLE` | 528 | OBS-HEALTH |
 | `RXB-S3-LIST-V2` | 61 | RXD-002, RXD-005, RXD-006 |
 | `RXB-SIGNED-TIME` | 89 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY, OBS-TIME-ATTESTATION, OBS-TIME-PROOF, OBS-TIME-SIGNER, OBS-TIME-VERIFIER, OBS-TIME-CHALLENGE |
-| `RXB-SSE` | 68 | OBS-S3, RXD-001, RXD-006 |
+| `RXB-SSE` | 67 | OBS-S3, RXD-001, RXD-006 |
 | `RXB-VOTER-LIFECYCLE` | 64 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY |
 | `RXB-WIRING` | 22 | OBS-HEALTH, RXD-002, RXD-005 |
 
@@ -139,8 +139,8 @@ No native call site, runtime behavior or start of RX-01 is approved by this reco
 
 - Design decisions accepted: RXD-001, RXD-003, RXD-004
 - Technical decisions still open: RXD-002, RXD-005, RXD-006
-- Syntax scopes without attached manual review: 15953
-- Runtime contexts pending: 17487
+- Syntax scopes without attached manual review: 16030
+- Runtime contexts pending: 17563
 - `ready_for_next_wave=false`; assigning a file owner is not reviewing its scopes.
 
 The JSON lists every ledger file with no targeted scope review. Supporting-source guards are not

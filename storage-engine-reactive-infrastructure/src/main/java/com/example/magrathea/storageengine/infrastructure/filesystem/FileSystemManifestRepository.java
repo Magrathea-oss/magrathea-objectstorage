@@ -678,14 +678,20 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
         return sha256Hex(data, 0, data.length);
     }
 
+    private static final ThreadLocal<MessageDigest> THREAD_LOCAL_SHA256 =
+        ThreadLocal.withInitial(() -> {
+            try {
+                return MessageDigest.getInstance("SHA-256");
+            } catch (NoSuchAlgorithmException e) {
+                throw new RuntimeException("SHA-256 not available", e);
+            }
+        });
+
     private static String sha256Hex(byte[] data, int offset, int length) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            md.update(data, offset, length);
-            return HexFormat.of().formatHex(md.digest());
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("SHA-256 not available", e);
-        }
+        MessageDigest md = THREAD_LOCAL_SHA256.get();
+        md.reset();
+        md.update(data, offset, length);
+        return HexFormat.of().formatHex(md.digest());
     }
 
     // ─────────────────────────────────────────────────────

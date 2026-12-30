@@ -28,9 +28,9 @@ public final class S3StreamingBody {
     }
 
     public static Flux<DataBuffer> bounded(Flux<DataBuffer> content) {
-        // Reserve one slot for the buffer actively crossing the adapter/consumer boundary.
-        // Three queued requests plus that active buffer stay within the four-buffer ceiling.
-        return content.limitRate(UPSTREAM_REQUEST_BATCH, 1);
+        // Request at most DEMAND_WINDOW (4) buffers and replenish in batches of 3 (lowTide = 3)
+        // instead of per-frame request(1), keeping upstream demand strictly <= DEMAND_WINDOW.
+        return content.limitRate(DEMAND_WINDOW, UPSTREAM_REQUEST_BATCH);
     }
 
     public static Flux<DataBuffer> sliceRange(

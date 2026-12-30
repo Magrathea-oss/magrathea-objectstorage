@@ -34,6 +34,19 @@ public final class S3SecurityAuthorizer {
         return policyStore;
     }
 
+    public boolean hasAnyTagConditionPolicies() {
+        Map<String, String> policies = properties.getPrincipalPolicies();
+        if (policies == null || policies.isEmpty()) {
+            return false;
+        }
+        for (String policy : policies.values()) {
+            if (policy != null && (policy.contains("Tag") || policy.contains("tag"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public AuthorizationResult authorize(String principal, ServerHttpRequest request) {
         RequestResource resource = RequestResource.from(request);
         return authorize(principal,

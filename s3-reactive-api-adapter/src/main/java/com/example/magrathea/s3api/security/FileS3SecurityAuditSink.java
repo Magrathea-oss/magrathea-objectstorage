@@ -29,7 +29,18 @@ public final class FileS3SecurityAuditSink
         implements S3SecurityAuditSink, S3SecurityAuditCommitSource {
 
     static final int WRITER_QUEUE_CAPACITY = 1024;
+    private static final int MAX_GROUP_COMMIT_BATCH = 256;
+    private static final byte[] LINE_SEPARATOR_BYTES =
+        System.lineSeparator().getBytes(StandardCharsets.UTF_8);
     private static final String GENESIS_HASH = S3SecurityAuditCommitSource.GENESIS_SHA256;
+    private static final ThreadLocal<MessageDigest> THREAD_LOCAL_SHA256 =
+        ThreadLocal.withInitial(() -> {
+            try {
+                return MessageDigest.getInstance("SHA-256");
+            } catch (Exception e) {
+                throw new IllegalStateException("SHA-256 unavailable", e);
+            }
+        });
 
     private final Path file;
     private final AsynchronousFileChannel channel;
@@ -126,12 +137,41 @@ public final class FileS3SecurityAuditSink
                 }
                 String serializedFields = serializeFields(append.event());
                 String nextHash = chainHash(lastHash, serializedFields);
-                String line = serializedFields + "\t" + nextHash
-                    + System.lineSeparator();
-                append.prepare(
-                    ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)),
-                    appendPosition,
-                    nextHash);
+                if (queuedAppends.isEmpty()) {
+                    String line = serializedFields + "\t" + nextHash
+                        + System.lineSeparator();
+                    append.prepare(
+                        ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)),
+                        appendPosition,
+                        nextHash,
+                        List.of());
+                } else {
+                    List<AuditAppend> followers = new ArrayList<>(
+                        Math.min(queuedAppends.size(), MAX_GROUP_COMMIT_BATCH - 1));
+                    StringBuilder batchLines = new StringBuilder(
+                        (followers.size() + 2) * 192);
+                    batchLines.append(serializedFields).append('\t')
+                        .append(nextHash).append(System.lineSeparator());
+                    String runningHash = nextHash;
+                    while (followers.size() < MAX_GROUP_COMMIT_BATCH - 1
+                            && !queuedAppends.isEmpty()) {
+                        AuditAppend follower = queuedAppends.pollFirst();
+                        if (follower == null) {
+                            break;
+                        }
+                        String followerFields = serializeFields(follower.event());
+                        runningHash = chainHash(runningHash, followerFields);
+                        batchLines.append(followerFields).append('\t')
+                            .append(runningHash).append(System.lineSeparator());
+                        followers.add(follower);
+                    }
+                    append.prepare(
+                        ByteBuffer.wrap(
+                            batchLines.toString().getBytes(StandardCharsets.UTF_8)),
+                        appendPosition,
+                        runningHash,
+                        followers);
+                }
             }
             writeNext(append);
         } catch (RuntimeException failure) {
@@ -152,6 +192,7 @@ public final class FileS3SecurityAuditSink
         if (!append.terminal().compareAndSet(false, true)) {
             return;
         }
+        List<AuditAppend> followers = append.followers();
         AuditAppend next;
         synchronized (writerMonitor) {
             if (activeAppend != append) {
@@ -165,6 +206,12 @@ public final class FileS3SecurityAuditSink
             next = activeAppend;
         }
         append.sink().success();
+        for (int i = 0; i < followers.size(); i++) {
+            AuditAppend follower = followers.get(i);
+            if (follower.terminal().compareAndSet(false, true)) {
+                follower.sink().success();
+            }
+        }
         if (next != null) {
             startAppend(next);
         }
@@ -174,6 +221,7 @@ public final class FileS3SecurityAuditSink
         if (!append.terminal().compareAndSet(false, true)) {
             return;
         }
+        List<AuditAppend> followers = append.followers();
         Throwable reported = failure;
         AuditAppend next;
         synchronized (writerMonitor) {
@@ -190,6 +238,12 @@ public final class FileS3SecurityAuditSink
             next = activeAppend;
         }
         append.sink().error(reported);
+        for (int i = 0; i < followers.size(); i++) {
+            AuditAppend follower = followers.get(i);
+            if (follower.terminal().compareAndSet(false, true)) {
+                follower.sink().error(reported);
+            }
+        }
         if (next != null) {
             startAppend(next);
         }
@@ -399,15 +453,12 @@ public final class FileS3SecurityAuditSink
     }
 
     private static String chainHash(String previousHash, String serializedFields) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            digest.update(previousHash.getBytes(StandardCharsets.UTF_8));
-            digest.update((byte) '\n');
-            digest.update(serializedFields.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest.digest());
-        } catch (Exception e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
+        MessageDigest digest = THREAD_LOCAL_SHA256.get();
+        digest.reset();
+        digest.update(previousHash.getBytes(StandardCharsets.UTF_8));
+        digest.update((byte) '\n');
+        digest.update(serializedFields.getBytes(StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     private static String encode(String value) {
@@ -461,6 +512,7 @@ public final class FileS3SecurityAuditSink
         private ByteBuffer bytes;
         private long position;
         private String nextHash;
+        private List<AuditAppend> followers = List.of();
 
         private AuditAppend(AuditEvent event, MonoSink<Void> sink) {
             this.event = event;
@@ -483,10 +535,16 @@ public final class FileS3SecurityAuditSink
             return terminal;
         }
 
-        private void prepare(ByteBuffer bytes, long position, String nextHash) {
+        private void prepare(
+                ByteBuffer bytes,
+                long position,
+                String nextHash,
+                List<AuditAppend> followers) {
             this.bytes = bytes;
             this.position = position;
             this.nextHash = nextHash;
+            this.followers = followers == null || followers.isEmpty()
+                ? List.of() : List.copyOf(followers);
         }
 
         private ByteBuffer bytes() {
@@ -499,6 +557,10 @@ public final class FileS3SecurityAuditSink
 
         private String nextHash() {
             return nextHash;
+        }
+
+        private List<AuditAppend> followers() {
+            return followers;
         }
 
         private void advance(int written) {

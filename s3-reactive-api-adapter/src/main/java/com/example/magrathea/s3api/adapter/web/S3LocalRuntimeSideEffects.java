@@ -72,6 +72,9 @@ public final class S3LocalRuntimeSideEffects {
         if (isInternalArtifactKey(objectKey)) {
             return Mono.empty();
         }
+        if (!hasAnyMutationSideEffect(sourceBucket)) {
+            return Mono.empty();
+        }
         return bucketService.findByName(sourceBucket.name())
             .defaultIfEmpty(sourceBucket)
             .flatMap(freshBucket -> dispatchNotifications(
@@ -81,6 +84,27 @@ public final class S3LocalRuntimeSideEffects {
                     bucketService, objectService))
                 .then(materializeInventoryForBucket(freshBucket, bucketService, objectService)))
             .onErrorResume(ignored -> Mono.empty());
+    }
+
+    private static boolean hasAnyMutationSideEffect(Bucket bucket) {
+        BucketConfig cfg = bucket.bucketConfig();
+        if (cfg == null) {
+            return false;
+        }
+        BucketNotificationConfiguration notif = cfg.getNotificationConfiguration().orElse(null);
+        if (notif != null && notif.hasNotification()) {
+            return true;
+        }
+        if (!activeMetadataTableRules(cfg).isEmpty()
+                && (isMetadataJournalActive(cfg) || isMetadataInventoryActive(cfg))) {
+            return true;
+        }
+        for (BucketInventoryConfiguration inv : cfg.getAllInventoryConfigurations().values()) {
+            if (inv != null && inv.enabled()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static Mono<Void> materializeInventoryForBucket(

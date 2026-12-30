@@ -115,7 +115,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
                     return encryptCustomerPut(exchange, chain, resource, targetSseC.key());
                 }
                 if (!selectsStoragePolicyCrypt(exchange)) {
-                    return resolveDefaultEncryption(resource.bucket())
+                    return resolveDefaultEncryption(exchange, resource.bucket())
                         .flatMap(resolved -> resolved
                             .map(enc -> encryptPut(exchange, chain, resource, enc))
                             .orElseGet(() -> chain.filter(exchange)));
@@ -170,22 +170,22 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         return upper.contains("CRYPT") || upper.contains("PARANOID");
     }
 
-    private Mono<Optional<ResolvedEncryption>> resolveDefaultEncryption(String bucketName) {
+    private Mono<Optional<ResolvedEncryption>> resolveDefaultEncryption(
+            ServerWebExchange exchange, String bucketName) {
         if (isEncryptedBucket(bucketName)) {
             return Mono.just(Optional.of(new ResolvedEncryption("AES256", null)));
         }
         if (bucketService == null) {
             return Mono.just(Optional.empty());
         }
-        return bucketService.findByName(bucketName)
-            .map(bucket -> {
-                if (bucket.bucketConfig() == null) {
+        return S3ReactiveAuthorizationManager.resolveMemoizedBucket(exchange, bucketService, bucketName)
+            .map(bucketOpt -> {
+                if (bucketOpt.isEmpty() || bucketOpt.get().bucketConfig() == null) {
                     return Optional.<ResolvedEncryption>empty();
                 }
-                return bucket.bucketConfig().getEncryptionConfiguration()
+                return bucketOpt.get().bucketConfig().getEncryptionConfiguration()
                     .map(S3ServerSideEncryptionWebFilter::toResolvedEncryption);
-            })
-            .defaultIfEmpty(Optional.empty());
+            });
     }
 
     private static ResolvedEncryption toResolvedEncryption(BucketEncryptionConfiguration cfg) {
@@ -448,12 +448,31 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
 
     private record RequestResource(String bucket, String key) {
         static RequestResource from(ServerWebExchange exchange) {
-            String[] path = Arrays.stream(exchange.getRequest().getURI().getRawPath().split("/"))
-                .filter(segment -> !segment.isBlank())
-                .toArray(String[]::new);
-            String bucket = path.length > 0 ? path[0] : "";
-            String key = path.length > 1 ? String.join("/", Arrays.copyOfRange(path, 1, path.length)) : "";
-            return new RequestResource(bucket, key);
+            String rawPath = exchange.getRequest().getURI().getRawPath();
+            if (rawPath == null || rawPath.isEmpty()) {
+                return new RequestResource("", "");
+            }
+            int len = rawPath.length();
+            int start = 0;
+            while (start < len && rawPath.charAt(start) == '/') {
+                start++;
+            }
+            if (start >= len) {
+                return new RequestResource("", "");
+            }
+            int slash = rawPath.indexOf('/', start);
+            if (slash < 0) {
+                return new RequestResource(rawPath.substring(start), "");
+            }
+            String bucket = rawPath.substring(start, slash);
+            int keyStart = slash + 1;
+            while (keyStart < len && rawPath.charAt(keyStart) == '/') {
+                keyStart++;
+            }
+            if (keyStart >= len) {
+                return new RequestResource(bucket, "");
+            }
+            return new RequestResource(bucket, rawPath.substring(keyStart));
         }
     }
 }

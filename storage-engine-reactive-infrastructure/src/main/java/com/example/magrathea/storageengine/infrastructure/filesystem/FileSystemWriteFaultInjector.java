@@ -24,6 +24,10 @@ public interface FileSystemWriteFaultInjector {
         // disabled by default
     }
 
+    default boolean isNoOp() {
+        return false;
+    }
+
     static FileSystemWriteFaultInjector disabled() {
         return Disabled.INSTANCE;
     }
@@ -44,6 +48,11 @@ public interface FileSystemWriteFaultInjector {
     }
 
     enum Disabled implements FileSystemWriteFaultInjector {
-        INSTANCE
+        INSTANCE;
+
+        @Override
+        public boolean isNoOp() {
+            return true;
+        }
     }
 }

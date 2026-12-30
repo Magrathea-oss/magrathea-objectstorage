@@ -331,6 +331,14 @@ final class S3AwsSignedChunkedBodyDecoder {
             }
         }
 
+        private static final ThreadLocal<Mac> THREAD_LOCAL_HMAC_SHA256 = ThreadLocal.withInitial(() -> {
+            try {
+                return Mac.getInstance("HmacSHA256");
+            } catch (Exception ex) {
+                throw new IllegalStateException("HmacSHA256 unavailable", ex);
+            }
+        });
+
         private static MessageDigest newSha256() {
             try {
                 return MessageDigest.getInstance("SHA-256");
@@ -341,7 +349,7 @@ final class S3AwsSignedChunkedBodyDecoder {
 
         private static String hmacHex(byte[] key, String data) {
             try {
-                Mac mac = Mac.getInstance("HmacSHA256");
+                Mac mac = THREAD_LOCAL_HMAC_SHA256.get();
                 mac.init(new SecretKeySpec(key, "HmacSHA256"));
                 return HexFormat.of().formatHex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
             } catch (Exception ex) {

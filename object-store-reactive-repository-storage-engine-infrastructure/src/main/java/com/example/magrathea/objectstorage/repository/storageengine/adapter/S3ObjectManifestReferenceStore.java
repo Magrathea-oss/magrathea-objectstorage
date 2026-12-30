@@ -604,13 +604,19 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         return payload;
     }
 
+    private static final ThreadLocal<java.security.MessageDigest> THREAD_LOCAL_SHA256 =
+        ThreadLocal.withInitial(() -> {
+            try {
+                return java.security.MessageDigest.getInstance("SHA-256");
+            } catch (java.security.NoSuchAlgorithmException e) {
+                throw new IllegalStateException("SHA-256 unavailable", e);
+            }
+        });
+
     private static String sha256Hex(byte[] bytes) {
-        try {
-            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-            return java.util.HexFormat.of().formatHex(digest.digest(bytes));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
+        java.security.MessageDigest digest = THREAD_LOCAL_SHA256.get();
+        digest.reset();
+        return java.util.HexFormat.of().formatHex(digest.digest(bytes));
     }
 
     private static int indexOfMarker(byte[] haystack, byte[] needle) {

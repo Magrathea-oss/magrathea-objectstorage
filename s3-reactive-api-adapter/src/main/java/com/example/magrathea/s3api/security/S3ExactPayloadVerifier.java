@@ -44,11 +44,23 @@ final class S3ExactPayloadVerifier {
         }
     }
 
-    private static MessageDigest sha256() {
+    private static final ThreadLocal<MessageDigest> THREAD_LOCAL_SHA256 = ThreadLocal.withInitial(() -> {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException error) {
             throw new IllegalStateException("SHA-256 unavailable", error);
+        }
+    });
+
+    private static MessageDigest sha256() {
+        try {
+            return (MessageDigest) THREAD_LOCAL_SHA256.get().clone();
+        } catch (CloneNotSupportedException fallback) {
+            try {
+                return MessageDigest.getInstance("SHA-256");
+            } catch (NoSuchAlgorithmException error) {
+                throw new IllegalStateException("SHA-256 unavailable", error);
+            }
         }
     }
 

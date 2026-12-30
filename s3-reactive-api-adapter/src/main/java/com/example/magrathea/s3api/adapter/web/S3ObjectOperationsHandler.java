@@ -29,6 +29,7 @@ import com.example.magrathea.s3api.dto.command.DeleteObjectsCommand;
 import com.example.magrathea.s3api.security.S3CustomerEncryptionSupport;
 import com.example.magrathea.s3api.security.S3EncryptionException;
 import com.example.magrathea.s3api.security.S3PayloadHashMismatchException;
+import com.example.magrathea.s3api.security.S3ReactiveAuthorizationManager;
 import com.example.magrathea.s3api.security.S3ServerSideEncryptionWebFilter;
 import com.example.magrathea.s3api.security.S3StreamingPayloadException;
 import com.example.magrathea.s3api.dto.command.RestoreObjectCommand;
@@ -85,12 +86,12 @@ public class S3ObjectOperationsHandler {
     }
 
     private Mono<Optional<Bucket>> resolveBucketOptional(String bucketName) {
-        if (bucketService == null || bucketName == null || bucketName.isBlank()) {
-            return Mono.just(Optional.empty());
-        }
-        return bucketService.findByName(bucketName)
-            .map(Optional::of)
-            .defaultIfEmpty(Optional.empty());
+        return resolveBucketOptional(null, bucketName);
+    }
+
+    private Mono<Optional<Bucket>> resolveBucketOptional(ServerRequest request, String bucketName) {
+        return S3ReactiveAuthorizationManager.resolveMemoizedBucket(
+            request != null ? request.exchange() : null, bucketService, bucketName);
     }
 
     private static Map<String, String> buildExtraHeaders(
@@ -179,12 +180,13 @@ public class S3ObjectOperationsHandler {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                 invalidCondition.getMessage());
         }
-        return resolveBucketOptional(objectKey.bucket())
+        return resolveBucketOptional(request, objectKey.bucket())
             .flatMap(bucketOpt -> {
                 var bucket = bucketOpt.orElse(null);
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)
                     .switchIfEmpty(Mono.defer(() -> S3WebSupport.validatePutObjectInlineAcl(bucket, request)))
                     .switchIfEmpty(Mono.defer(() -> objectService.saveVersionedObjectWithContent(
+                            bucket,
                             objectKey,
                             effectiveStorageClass,
                             checksum,
@@ -311,7 +313,7 @@ public class S3ObjectOperationsHandler {
         var sourceObjectKey = ObjectKey.of(copySource.bucket(), copySource.key());
         var targetKey = S3RequestExtractor.extractObjectKey(request);
 
-        return resolveBucketOptional(targetKey.bucket())
+        return resolveBucketOptional(request, targetKey.bucket())
             .flatMap(targetBucketOpt -> S3WebSupport.validateDataPlaneAccess(request, targetBucketOpt.orElse(null))
                 .switchIfEmpty(Mono.defer(() -> {
                     if (copySource.versionId() != null) {
@@ -693,7 +695,7 @@ public class S3ObjectOperationsHandler {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var rangeHeader = request.headers().firstHeader("Range");
         var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
-        return resolveBucketOptional(objectKey.bucket())
+        return resolveBucketOptional(request, objectKey.bucket())
             .flatMap(bucketOpt -> {
                 var bucket = bucketOpt.orElse(null);
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)
@@ -912,7 +914,7 @@ public class S3ObjectOperationsHandler {
     public Mono<ServerResponse> headObject(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
-        return resolveBucketOptional(objectKey.bucket())
+        return resolveBucketOptional(request, objectKey.bucket())
             .flatMap(bucketOpt -> {
                 var bucket = bucketOpt.orElse(null);
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)
@@ -947,7 +949,7 @@ public class S3ObjectOperationsHandler {
                                 .switchIfEmpty(Mono.defer(() -> ServerResponse.notFound().build()))
                                 .onErrorResume(Throwable.class, e -> ServerResponse.notFound().build());
                         }
-                        return objectService.getObject(objectKey)
+                        return objectService.getObject(bucket, objectKey)
                             .flatMap(obj -> {
                                 var ssecAccess = S3CustomerEncryptionSupport.checkReadAccess(
                                     request, obj.userMetadata());
@@ -1148,7 +1150,7 @@ public class S3ObjectOperationsHandler {
     /** GET /{bucket}/{key}?torrent -- GetObjectTorrent */
     public Mono<ServerResponse> getObjectTorrent(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
-        return resolveBucketOptional(objectKey.bucket())
+        return resolveBucketOptional(request, objectKey.bucket())
             .flatMap(bucketOpt -> {
                 var bucket = bucketOpt.orElse(null);
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)
@@ -1179,7 +1181,7 @@ public class S3ObjectOperationsHandler {
     public Mono<ServerResponse> restoreObject(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
-        return resolveBucketOptional(objectKey.bucket())
+        return resolveBucketOptional(request, objectKey.bucket())
             .flatMap(bucketOpt -> {
                 var bucket = bucketOpt.orElse(null);
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)
@@ -1320,7 +1322,7 @@ public class S3ObjectOperationsHandler {
     public Mono<ServerResponse> selectObjectContent(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
-        return resolveBucketOptional(objectKey.bucket())
+        return resolveBucketOptional(request, objectKey.bucket())
             .flatMap(bucketOpt -> {
                 var bucket = bucketOpt.orElse(null);
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)

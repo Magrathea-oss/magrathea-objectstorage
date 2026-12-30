@@ -25,6 +25,7 @@ import java.util.List;
 public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
 
     static final int SHARD_SIZE = 1024 * 1024;
+    private static final byte[] ZERO_SHARD = new byte[SHARD_SIZE];
     private static final DataBufferFactory BUFFER_FACTORY = new DefaultDataBufferFactory();
 
     private final int dataBlocks;
@@ -74,7 +75,7 @@ public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
 
     private final class StripeAccumulator {
         private final StorageUnit unit;
-        private final byte[] stripe = new byte[stripeSize];
+        private byte[][] currentData = new byte[dataBlocks][];
         private int length;
         private int stripeIndex;
 
@@ -86,12 +87,22 @@ public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
             List<StorageUnit> completed = new ArrayList<>();
             try {
                 while (buffer.readableByteCount() > 0) {
-                    int copied = Math.min(stripeSize - length, buffer.readableByteCount());
-                    buffer.read(stripe, length, copied);
+                    int shardIdx = length / SHARD_SIZE;
+                    int shardOff = length % SHARD_SIZE;
+                    byte[] targetShard = currentData[shardIdx];
+                    if (targetShard == null) {
+                        targetShard = new byte[SHARD_SIZE];
+                        currentData[shardIdx] = targetShard;
+                    }
+                    int copied = Math.min(SHARD_SIZE - shardOff, buffer.readableByteCount());
+                    buffer.read(targetShard, shardOff, copied);
                     length += copied;
                     if (length == stripeSize) {
-                        completed.addAll(encode(Arrays.copyOf(stripe, stripeSize), length, stripeIndex++));
+                        byte[][] fullData = currentData;
+                        currentData = new byte[dataBlocks][];
+                        int fullLen = length;
                         length = 0;
+                        completed.addAll(encode(fullData, fullLen, stripeIndex++));
                     }
                 }
                 return completed;
@@ -104,24 +115,25 @@ public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
             if (length == 0) {
                 return Flux.empty();
             }
-            List<StorageUnit> encoded = encode(Arrays.copyOf(stripe, stripeSize), length, stripeIndex++);
+            byte[][] partialData = currentData;
+            currentData = new byte[dataBlocks][];
+            int partialLen = length;
             length = 0;
-            return Flux.fromIterable(encoded);
+            return Flux.fromIterable(encode(partialData, partialLen, stripeIndex++));
         }
 
-        private List<StorageUnit> encode(byte[] stripeBytes, int logicalLength, int index) {
-            byte[][] data = new byte[dataBlocks][SHARD_SIZE];
+        private List<StorageUnit> encode(byte[][] data, int logicalLength, int index) {
             long[] logicalSizes = new long[dataBlocks];
             for (int shard = 0; shard < dataBlocks; shard++) {
                 int offset = shard * SHARD_SIZE;
                 int available = Math.max(0, Math.min(SHARD_SIZE, logicalLength - offset));
                 logicalSizes[shard] = available;
-                if (available > 0) {
-                    System.arraycopy(stripeBytes, offset, data[shard], 0, available);
+                if (data[shard] == null) {
+                    data[shard] = ZERO_SHARD;
                 }
             }
 
-            byte[][] parity = GaloisField256Codec.encodeParity(data, parityBlocks);
+            byte[][] parity = GaloisField256Codec.encodeParity(data, parityBlocks, logicalSizes);
 
             List<StorageUnit> units = new ArrayList<>(dataBlocks + parityBlocks);
             for (int shard = 0; shard < dataBlocks; shard++) {

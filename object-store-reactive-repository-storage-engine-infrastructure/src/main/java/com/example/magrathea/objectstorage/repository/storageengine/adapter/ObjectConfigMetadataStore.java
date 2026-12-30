@@ -10,6 +10,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.UnaryOperator;
 
@@ -33,6 +35,7 @@ final class ObjectConfigMetadataStore {
 
     private final Path configRoot;
     private final ReentrantLock[] locks;
+    private final Set<Path> presentConfigPaths = ConcurrentHashMap.newKeySet();
 
     ObjectConfigMetadataStore(Path configRoot) {
         this.configRoot = java.util.Objects.requireNonNull(configRoot);
@@ -42,9 +45,31 @@ final class ObjectConfigMetadataStore {
         }
         try {
             Files.createDirectories(configRoot);
+            reloadFromDisk();
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to create object config metadata directory", e);
         }
+    }
+
+    void reloadFromDisk() {
+        presentConfigPaths.clear();
+        if (!Files.isDirectory(configRoot)) {
+            return;
+        }
+        try (var paths = Files.walk(configRoot)) {
+            paths.filter(Files::isRegularFile)
+                .filter(path -> path.getFileName().toString().endsWith(".json"))
+                .forEach(path -> presentConfigPaths.add(path.toAbsolutePath().normalize()));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to scan object config metadata directory", e);
+        }
+    }
+
+    boolean hasPersistedConfig(String bucket, String key) {
+        if (presentConfigPaths.isEmpty()) {
+            return false;
+        }
+        return presentConfigPaths.contains(configPath(bucket, key).toAbsolutePath().normalize());
     }
 
     Optional<StoredObjectConfig> find(String bucket, String key) {
@@ -63,7 +88,9 @@ final class ObjectConfigMetadataStore {
             StoredObjectConfig current = find(bucket, key).orElse(StoredObjectConfig.EMPTY);
             StoredObjectConfig next = mutation.apply(current);
             if (!next.equals(current)) {
-                DurableJson.writeAtomic(configPath(bucket, key), next);
+                Path target = configPath(bucket, key);
+                DurableJson.writeAtomic(target, next);
+                presentConfigPaths.add(target.toAbsolutePath().normalize());
             }
         } finally {
             lock.unlock();
@@ -74,7 +101,9 @@ final class ObjectConfigMetadataStore {
         ReentrantLock lock = lockFor(bucket, key);
         lock.lock();
         try {
-            DurableJson.delete(configPath(bucket, key));
+            Path target = configPath(bucket, key);
+            DurableJson.delete(target);
+            presentConfigPaths.remove(target.toAbsolutePath().normalize());
         } finally {
             lock.unlock();
         }
@@ -88,7 +117,9 @@ final class ObjectConfigMetadataStore {
         try {
             StoredObjectConfig current = find(bucket, key).orElse(StoredObjectConfig.EMPTY);
             if (current.equals(expected)) {
-                DurableJson.delete(configPath(bucket, key));
+                Path target = configPath(bucket, key);
+                DurableJson.delete(target);
+                presentConfigPaths.remove(target.toAbsolutePath().normalize());
             }
         } finally {
             lock.unlock();
@@ -97,6 +128,7 @@ final class ObjectConfigMetadataStore {
 
     /** Clears all persisted per-object config documents (test reset). */
     void wipe() {
+        presentConfigPaths.clear();
         DurableJson.wipeDirectory(configRoot);
     }
 

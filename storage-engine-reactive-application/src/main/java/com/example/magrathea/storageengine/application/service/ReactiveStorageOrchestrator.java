@@ -572,6 +572,17 @@ public class ReactiveStorageOrchestrator {
                         && step.expectedStatus() == StepExecutionStatus.EXECUTED);
     }
 
+    private static boolean storagePolicyCryptIsExecuted(PersistencePlan plan) {
+        return plan.steps().stream()
+                .anyMatch(step -> step.stepId() == StepId.CRYPT
+                        && step.expectedStatus() == StepExecutionStatus.EXECUTED
+                        && step.config()
+                                .filter(StepConfig.CryptStepConfig.class::isInstance)
+                                .map(StepConfig.CryptStepConfig.class::cast)
+                                .map(c -> c.config().algorithm().isStoragePolicyCrypt())
+                                .orElse(true));
+    }
+
     private Mono<StorageContext> prepareDedupLookup(StorageContext context) {
         return Mono.just(context.withStageDecision(
                 "dedup-lookup",
@@ -1139,7 +1150,7 @@ public class ReactiveStorageOrchestrator {
                     "ENABLED_TRANSFORM_NOT_APPLIED",
                     "Enabled COMPRESS step produced no physical framed compression evidence");
         }
-        if (encryptionDecoderPort != null && stepIsExecuted(plan, StepId.CRYPT)) {
+        if (encryptionDecoderPort != null && storagePolicyCryptIsExecuted(plan)) {
             if (encryptionDescriptor.isEmpty()) {
                 throw new ManifestTransformPlanValidator.TransformPlanContradictionException(
                         "ENABLED_TRANSFORM_NOT_APPLIED",
@@ -1913,6 +1924,12 @@ public class ReactiveStorageOrchestrator {
                         return Mono.error(new IllegalStateException(
                                 "Committed ERASURE_CODING descriptor requires an EC reconstruction port (wiring error)"));
                     }
+                    BoundedEcReconstructionPort.VerifiedStripe healthyFastPath =
+                            tryAssembleHealthyDataStripe(
+                                    stripeIndex, layout.stripeLogicalLength(), dataBlocks, survivors);
+                    if (healthyFastPath != null) {
+                        return Mono.just(healthyFastPath);
+                    }
                     BoundedEcReconstructionPort.ReconstructionRequest request =
                             new BoundedEcReconstructionPort.ReconstructionRequest(
                                     3,
@@ -1931,6 +1948,49 @@ public class ReactiveStorageOrchestrator {
         // The logical stripe is a bounded per-stripe output (at most k shard sizes); it is
         // emitted as one response-native buffer per stripe without whole-object materialization.
         return List.of(responseBufferFactory.wrap(result.logicalBytes()));
+    }
+
+    private static BoundedEcReconstructionPort.VerifiedStripe tryAssembleHealthyDataStripe(
+            long stripeIndex,
+            long stripeLogicalLength,
+            int dataBlocks,
+            List<BoundedEcReconstructionPort.ShardSurvivor> survivors) {
+        int shardSize = Math.toIntExact(EcShardLayout.SHARD_SIZE_BYTES);
+        byte[][] orderedData = new byte[dataBlocks][];
+        long snapshotBytes = 0L;
+        for (BoundedEcReconstructionPort.ShardSurvivor survivor : survivors) {
+            int idx = survivor.shardIndex();
+            if (idx < 0 || idx >= dataBlocks || orderedData[idx] != null) {
+                return null;
+            }
+            byte[] bytes = survivor.bytes();
+            if (bytes == null || bytes.length != shardSize) {
+                return null;
+            }
+            orderedData[idx] = bytes;
+            snapshotBytes += bytes.length;
+        }
+        int logicalLen = Math.toIntExact(stripeLogicalLength);
+        byte[] logicalStripe = new byte[logicalLen];
+        int outOffset = 0;
+        for (int i = 0; i < dataBlocks && outOffset < logicalLen; i++) {
+            int copied = Math.min(shardSize, logicalLen - outOffset);
+            System.arraycopy(orderedData[i], 0, logicalStripe, outOffset, copied);
+            outOffset += copied;
+        }
+        BoundedEcReconstructionPort.WorkspaceUsage workspace =
+                new BoundedEcReconstructionPort.WorkspaceUsage(
+                        dataBlocks,
+                        shardSize,
+                        logicalLen,
+                        dataBlocks,
+                        dataBlocks,
+                        snapshotBytes,
+                        logicalLen,
+                        0,
+                        0);
+        return new BoundedEcReconstructionPort.VerifiedStripe(
+                stripeIndex, stripeLogicalLength, logicalStripe, workspace);
     }
 
     private Mono<StorageContext> prepareResponseStreaming(StorageContext context) {

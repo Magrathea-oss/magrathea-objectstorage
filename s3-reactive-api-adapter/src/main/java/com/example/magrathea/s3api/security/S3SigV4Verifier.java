@@ -9,8 +9,11 @@ import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -26,13 +29,44 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 public final class S3SigV4Verifier {
 
     private static final String ALGORITHM = "AWS4-HMAC-SHA256";
     private static final DateTimeFormatter AMZ_DATE = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
-    private static final DateTimeFormatter SHORT_DATE = DateTimeFormatter.BASIC_ISO_DATE.withZone(ZoneOffset.UTC);
+    private static final int MAX_SIGNING_KEY_CACHE_ENTRIES = 4096;
+
+    private static final ConcurrentHashMap<SigningKeyCacheKey, CachedSigningKey> SIGNING_KEY_CACHE =
+        new ConcurrentHashMap<>(64);
+
+    private static final ThreadLocal<MessageDigest> THREAD_LOCAL_SHA256 = ThreadLocal.withInitial(() -> {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    });
+
+    private static final ThreadLocal<Mac> THREAD_LOCAL_HMAC_SHA256 = ThreadLocal.withInitial(() -> {
+        try {
+            return Mac.getInstance("HmacSHA256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("HmacSHA256 unavailable", e);
+        }
+    });
+
+    private record SigningKeyCacheKey(
+            String accessKey,
+            String secretKey,
+            String date,
+            String region,
+            String service) {
+    }
+
+    private record CachedSigningKey(byte[] rawKey, SecretKeySpec macKeySpec) {
+    }
 
     private final S3SecurityProperties properties;
     private final S3CredentialStore credentialStore;
@@ -106,35 +140,34 @@ public final class S3SigV4Verifier {
         // The header value participates in the SigV4 canonical request here. Exact request-body
         // replay validation is performed by S3SecurityWebFilter after the signature has been accepted.
 
-        List<String> signedHeaderNames = Arrays.stream(signedHeaders.split(";"))
-            .map(s -> s.toLowerCase(Locale.ROOT).trim())
-            .filter(s -> !s.isBlank())
-            .toList();
+        List<String> signedHeaderNames = parseSignedHeaderNames(signedHeaders);
         if (signedHeaderNames.isEmpty()) {
             return VerificationResult.denied("AuthorizationHeaderMalformed", "SignedHeaders is empty");
         }
+        HttpHeaders requestHeaders = request.getHeaders();
         for (String headerName : signedHeaderNames) {
-            if (request.getHeaders().getFirst(headerName) == null && !"host".equals(headerName)) {
+            if (requestHeaders.getFirst(headerName) == null && !"host".equals(headerName)) {
                 return VerificationResult.denied("SignatureDoesNotMatch", "Signed header is missing: " + headerName);
             }
         }
 
         String scopeString = scope.date() + "/" + scope.region() + "/" + scope.service() + "/" + scope.terminal();
         String canonicalRequest = canonicalRequest(request, signedHeaderNames, signedHeaders, payloadHash);
-        String stringToSign = String.join("\n",
-            ALGORITHM,
-            amzDate,
-            scopeString,
-            sha256Hex(canonicalRequest));
-        byte[] signingKey = signingKey(credentialEntry.get().secretKey(), scope.date(), scope.region(), scope.service());
-        String expectedSignature = hmacHex(signingKey, stringToSign);
+        String stringToSign = ALGORITHM + "\n" + amzDate + "\n" + scopeString + "\n" + sha256Hex(canonicalRequest);
+        CachedSigningKey cachedKey = cachedSigningKey(
+            credentialEntry.get().accessKey(),
+            credentialEntry.get().secretKey(),
+            scope.date(),
+            scope.region(),
+            scope.service());
+        String expectedSignature = hmacHex(cachedKey.macKeySpec(), stringToSign);
         if (!constantTimeEquals(expectedSignature, signature)) {
             return VerificationResult.denied("SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided");
         }
 
         return VerificationResult.allowed(
             credentialEntry.get(),
-            new ChunkSigningContext(signingKey, amzDate, scopeString, expectedSignature));
+            new ChunkSigningContext(cachedKey.rawKey(), amzDate, scopeString, expectedSignature));
     }
 
     private VerificationResult verifyPresignedQuery(ServerHttpRequest request) {
@@ -245,13 +278,14 @@ public final class S3SigV4Verifier {
             canonicalHeaders(request, signedHeaderNames),
             signedHeaders.toLowerCase(Locale.ROOT),
             payloadHash);
-        String stringToSign = String.join("\n",
-            ALGORITHM,
-            amzDate,
-            scopeString,
-            sha256Hex(canonicalRequest));
-        byte[] signingKey = signingKey(credentialEntry.get().secretKey(), scope.date(), scope.region(), scope.service());
-        String expectedSignature = hmacHex(signingKey, stringToSign);
+        String stringToSign = ALGORITHM + "\n" + amzDate + "\n" + scopeString + "\n" + sha256Hex(canonicalRequest);
+        CachedSigningKey cachedKey = cachedSigningKey(
+            credentialEntry.get().accessKey(),
+            credentialEntry.get().secretKey(),
+            scope.date(),
+            scope.region(),
+            scope.service());
+        String expectedSignature = hmacHex(cachedKey.macKeySpec(), stringToSign);
         if (!constantTimeEquals(expectedSignature, signature)) {
             return VerificationResult.denied("SignatureDoesNotMatch",
                 "The request signature we calculated does not match the signature you provided");
@@ -309,12 +343,33 @@ public final class S3SigV4Verifier {
         return pairs.stream().sorted().collect(Collectors.joining("&"));
     }
 
+    private static List<String> parseSignedHeaderNames(String signedHeaders) {
+        int len = signedHeaders.length();
+        List<String> names = new ArrayList<>(6);
+        int start = 0;
+        for (int i = 0; i <= len; i++) {
+            if (i == len || signedHeaders.charAt(i) == ';') {
+                String token = signedHeaders.substring(start, i).trim();
+                if (!token.isEmpty()) {
+                    names.add(token.toLowerCase(Locale.ROOT));
+                }
+                start = i + 1;
+            }
+        }
+        return names;
+    }
+
     private static Map<String, String> parseAuthorization(String value) {
-        Map<String, String> fields = new HashMap<>();
-        for (String part : value.split(",")) {
-            int idx = part.indexOf('=');
-            if (idx > 0) {
-                fields.put(part.substring(0, idx).trim(), part.substring(idx + 1).trim());
+        Map<String, String> fields = new HashMap<>(4);
+        int len = value.length();
+        int start = 0;
+        for (int i = 0; i <= len; i++) {
+            if (i == len || value.charAt(i) == ',') {
+                int eq = value.indexOf('=', start);
+                if (eq > start && eq < i) {
+                    fields.put(value.substring(start, eq).trim(), value.substring(eq + 1, i).trim());
+                }
+                start = i + 1;
             }
         }
         return fields;
@@ -322,13 +377,20 @@ public final class S3SigV4Verifier {
 
     private static String canonicalRequest(ServerHttpRequest request, List<String> signedHeaderNames,
                                            String signedHeaders, String payloadHash) {
-        return String.join("\n",
-            request.getMethod().name(),
-            canonicalUri(request.getURI()),
-            canonicalQueryString(request.getQueryParams()),
-            canonicalHeaders(request, signedHeaderNames),
-            signedHeaders,
-            payloadHash);
+        String method = request.getMethod().name();
+        String uri = canonicalUri(request.getURI());
+        String query = canonicalQueryString(request.getQueryParams());
+        String headers = canonicalHeaders(request, signedHeaderNames);
+        StringBuilder sb = new StringBuilder(
+            method.length() + uri.length() + query.length() + headers.length()
+                + signedHeaders.length() + payloadHash.length() + 5);
+        sb.append(method).append('\n')
+          .append(uri).append('\n')
+          .append(query).append('\n')
+          .append(headers).append('\n')
+          .append(signedHeaders).append('\n')
+          .append(payloadHash);
+        return sb.toString();
     }
 
     private static String canonicalUri(URI uri) {
@@ -337,7 +399,10 @@ public final class S3SigV4Verifier {
     }
 
     private static String canonicalQueryString(MultiValueMap<String, String> params) {
-        List<String> pairs = new ArrayList<>();
+        if (params == null || params.isEmpty()) {
+            return "";
+        }
+        List<String> pairs = new ArrayList<>(params.size());
         params.forEach((key, values) -> {
             if (values == null || values.isEmpty()) {
                 pairs.add(encode(key) + "=");
@@ -345,15 +410,35 @@ public final class S3SigV4Verifier {
                 values.forEach(value -> pairs.add(encode(key) + "=" + encode(value == null ? "" : value)));
             }
         });
-        return pairs.stream().sorted().collect(Collectors.joining("&"));
+        if (pairs.size() == 1) {
+            return pairs.getFirst();
+        }
+        pairs.sort(Comparator.naturalOrder());
+        return String.join("&", pairs);
     }
 
     private static String canonicalHeaders(ServerHttpRequest request, List<String> signedHeaderNames) {
         HttpHeaders headers = request.getHeaders();
-        return signedHeaderNames.stream()
-            .sorted(Comparator.naturalOrder())
-            .map(name -> name + ":" + normalizeHeaderValue(headerValue(headers, request, name)) + "\n")
-            .collect(Collectors.joining());
+        List<String> ordered = isAlreadySorted(signedHeaderNames)
+            ? signedHeaderNames
+            : signedHeaderNames.stream().sorted(Comparator.naturalOrder()).toList();
+        StringBuilder sb = new StringBuilder(ordered.size() * 48);
+        for (int i = 0; i < ordered.size(); i++) {
+            String name = ordered.get(i);
+            sb.append(name).append(':');
+            appendNormalizedHeaderValue(sb, headerValue(headers, request, name));
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static boolean isAlreadySorted(List<String> names) {
+        for (int i = 1; i < names.size(); i++) {
+            if (names.get(i - 1).compareTo(names.get(i)) > 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String headerValue(HttpHeaders headers, ServerHttpRequest request, String lowerName) {
@@ -364,16 +449,38 @@ public final class S3SigV4Verifier {
             }
             return request.getURI().getAuthority();
         }
-        for (Map.Entry<String, List<String>> entry : headers.headerSet()) {
-            if (entry.getKey().equalsIgnoreCase(lowerName)) {
-                return String.join(",", entry.getValue());
-            }
+        List<String> values = headers.get(lowerName);
+        if (values == null || values.isEmpty()) {
+            return "";
         }
-        return "";
+        return values.size() == 1 ? values.getFirst() : String.join(",", values);
     }
 
-    private static String normalizeHeaderValue(String value) {
-        return value == null ? "" : value.trim().replaceAll("\\s+", " ");
+    private static void appendNormalizedHeaderValue(StringBuilder out, String value) {
+        if (value == null || value.isEmpty()) {
+            return;
+        }
+        int start = 0;
+        int end = value.length();
+        while (start < end && Character.isWhitespace(value.charAt(start))) {
+            start++;
+        }
+        while (end > start && Character.isWhitespace(value.charAt(end - 1))) {
+            end--;
+        }
+        boolean prevWs = false;
+        for (int i = start; i < end; i++) {
+            char c = value.charAt(i);
+            if (Character.isWhitespace(c)) {
+                if (!prevWs) {
+                    out.append(' ');
+                    prevWs = true;
+                }
+            } else {
+                out.append(c);
+                prevWs = false;
+            }
+        }
     }
 
     private static String encode(String value) {
@@ -383,12 +490,26 @@ public final class S3SigV4Verifier {
     }
 
     private static String sha256Hex(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
+        MessageDigest digest = THREAD_LOCAL_SHA256.get();
+        digest.reset();
+        return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static CachedSigningKey cachedSigningKey(
+            String accessKey, String secretKey, String date, String region, String service) {
+        SigningKeyCacheKey cacheKey = new SigningKeyCacheKey(
+            accessKey == null ? "" : accessKey, secretKey, date, region, service);
+        CachedSigningKey hit = SIGNING_KEY_CACHE.get(cacheKey);
+        if (hit != null) {
+            return hit;
         }
+        if (SIGNING_KEY_CACHE.size() >= MAX_SIGNING_KEY_CACHE_ENTRIES) {
+            SIGNING_KEY_CACHE.clear();
+        }
+        byte[] raw = signingKey(secretKey, date, region, service);
+        CachedSigningKey created = new CachedSigningKey(raw, new SecretKeySpec(raw, "HmacSHA256"));
+        SIGNING_KEY_CACHE.put(cacheKey, created);
+        return created;
     }
 
     private static byte[] signingKey(String secretKey, String date, String region, String service) {
@@ -398,39 +519,88 @@ public final class S3SigV4Verifier {
         return hmac(kService, "aws4_request");
     }
 
-    private static String hmacHex(byte[] key, String data) {
-        return HexFormat.of().formatHex(hmac(key, data));
+    private static String hmacHex(SecretKeySpec keySpec, String data) {
+        try {
+            Mac mac = THREAD_LOCAL_HMAC_SHA256.get();
+            mac.init(keySpec);
+            return HexFormat.of().formatHex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
+        } catch (InvalidKeyException e) {
+            throw new IllegalStateException("HmacSHA256 invalid key", e);
+        }
     }
 
     private static byte[] hmac(byte[] key, String data) {
         try {
-            Mac mac = Mac.getInstance("HmacSHA256");
+            Mac mac = THREAD_LOCAL_HMAC_SHA256.get();
             mac.init(new SecretKeySpec(key, "HmacSHA256"));
             return mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            throw new IllegalStateException("HmacSHA256 unavailable", e);
+        } catch (InvalidKeyException e) {
+            throw new IllegalStateException("HmacSHA256 invalid key", e);
         }
     }
 
     private static boolean constantTimeEquals(String left, String right) {
-        if (left == null || right == null) {
+        if (left == null || right == null || left.length() != right.length()) {
             return false;
         }
-        return MessageDigest.isEqual(left.getBytes(StandardCharsets.UTF_8), right.getBytes(StandardCharsets.UTF_8));
+        return MessageDigest.isEqual(left.getBytes(StandardCharsets.US_ASCII), right.getBytes(StandardCharsets.US_ASCII));
     }
 
     private record CredentialScope(String accessKey, String date, String region, String service, String terminal) {
         static CredentialScope parse(String credential) {
-            String[] parts = credential.split("/");
-            if (parts.length != 5) {
+            int s1 = credential.indexOf('/');
+            if (s1 <= 0) return null;
+            int s2 = credential.indexOf('/', s1 + 1);
+            if (s2 <= s1 + 1) return null;
+            int s3 = credential.indexOf('/', s2 + 1);
+            if (s3 <= s2 + 1) return null;
+            int s4 = credential.indexOf('/', s3 + 1);
+            if (s4 <= s3 + 1 || credential.indexOf('/', s4 + 1) >= 0 || s4 + 1 >= credential.length()) {
                 return null;
             }
-            try {
-                LocalDate.parse(parts[1], DateTimeFormatter.BASIC_ISO_DATE);
-            } catch (DateTimeParseException e) {
+            String datePart = credential.substring(s1 + 1, s2);
+            if (!isValidBasicIsoDate(datePart)) {
                 return null;
             }
-            return new CredentialScope(parts[0], parts[1], parts[2], parts[3], parts[4]);
+            return new CredentialScope(
+                credential.substring(0, s1),
+                datePart,
+                credential.substring(s2 + 1, s3),
+                credential.substring(s3 + 1, s4),
+                credential.substring(s4 + 1));
+        }
+
+        private static boolean isValidBasicIsoDate(String date) {
+            int len = date.length();
+            if (len == 8 || (len == 9 && date.charAt(8) == 'Z')) {
+                for (int i = 0; i < 8; i++) {
+                    char c = date.charAt(i);
+                    if (c < '0' || c > '9') {
+                        return false;
+                    }
+                }
+                int year = (date.charAt(0) - '0') * 1000
+                    + (date.charAt(1) - '0') * 100
+                    + (date.charAt(2) - '0') * 10
+                    + (date.charAt(3) - '0');
+                int month = (date.charAt(4) - '0') * 10 + (date.charAt(5) - '0');
+                int day = (date.charAt(6) - '0') * 10 + (date.charAt(7) - '0');
+                try {
+                    LocalDate.of(year, month, day);
+                    return true;
+                } catch (DateTimeException ex) {
+                    return false;
+                }
+            }
+            if (len > 8) {
+                try {
+                    LocalDate.parse(date, DateTimeFormatter.BASIC_ISO_DATE);
+                    return true;
+                } catch (DateTimeParseException ex) {
+                    return false;
+                }
+            }
+            return false;
         }
     }
 

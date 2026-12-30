@@ -2,26 +2,85 @@ package com.example.magrathea.storageengine.infrastructure.pipeline;
 
 import com.example.magrathea.storageengine.domain.valueobject.ErasureCodingConfig;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-/** Shared systematic GF(256) codec used by bounded EC encoding and reconstruction. */
+/**
+ * Shared systematic GF(256) codec used by bounded EC encoding and reconstruction.
+ *
+ * <p>Uses a 64 KiB L1-cache-resident precomputed multiplication table ({@code MUL_TABLE[256][256]})
+ * over {@code x^8 + x^4 + x^3 + x^2 + 1} ({@code 0x11d}) paired with 64-bit word-strided
+ * {@link VarHandle} XOR (auto-vectorized by HotSpot C2 into SIMD {@code VPXOR}) for unit
+ * coefficients and 4-way unrolled zero-branch table lookups for non-unit coefficients.</p>
+ */
 public final class GaloisField256Codec {
     private static final ConcurrentMap<Geometry, int[][]> GENERATORS =
             new ConcurrentHashMap<>();
+    private static final VarHandle LONG_VIEW =
+            MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+    private static final byte[][] MUL_TABLE = buildMultiplicationTable();
 
     private GaloisField256Codec() {
     }
 
+    private static byte[][] buildMultiplicationTable() {
+        byte[][] table = new byte[256][256];
+        for (int left = 0; left < 256; left++) {
+            byte[] row = table[left];
+            for (int right = 0; right < 256; right++) {
+                row[right] = (byte) polynomialMultiply(left, right);
+            }
+        }
+        return table;
+    }
+
+    private static void xorScaled(byte[] dst, byte[] src, int coefficient, int length) {
+        int coeff = coefficient & 0xff;
+        if (coeff == 0) {
+            return;
+        }
+        if (coeff == 1) {
+            int limit = length & ~7;
+            for (int offset = 0; offset < limit; offset += 8) {
+                long d = (long) LONG_VIEW.get(dst, offset);
+                long s = (long) LONG_VIEW.get(src, offset);
+                LONG_VIEW.set(dst, offset, d ^ s);
+            }
+            for (int offset = limit; offset < length; offset++) {
+                dst[offset] ^= src[offset];
+            }
+            return;
+        }
+        byte[] row = MUL_TABLE[coeff];
+        int limit = length - 3;
+        int offset = 0;
+        for (; offset < limit; offset += 4) {
+            dst[offset] ^= row[src[offset] & 0xff];
+            dst[offset + 1] ^= row[src[offset + 1] & 0xff];
+            dst[offset + 2] ^= row[src[offset + 2] & 0xff];
+            dst[offset + 3] ^= row[src[offset + 3] & 0xff];
+        }
+        for (; offset < length; offset++) {
+            dst[offset] ^= row[src[offset] & 0xff];
+        }
+    }
+
     public static byte[][] encodeParity(byte[][] dataShards, int parityBlocks) {
+        return encodeParity(dataShards, parityBlocks, null);
+    }
+
+    public static byte[][] encodeParity(byte[][] dataShards, int parityBlocks, long[] logicalSizes) {
         validateDataShards(dataShards);
         ErasureCodingConfig.of(dataShards.length, parityBlocks);
         byte[][] parity = new byte[parityBlocks][];
         for (int parityIndex = 0; parityIndex < parityBlocks; parityIndex++) {
             parity[parityIndex] = encodeShard(dataShards,
-                    dataShards.length + parityIndex, dataShards.length, parityBlocks);
+                    dataShards.length + parityIndex, dataShards.length, parityBlocks, logicalSizes);
         }
         return parity;
     }
@@ -75,9 +134,7 @@ public final class GaloisField256Codec {
                     continue;
                 }
                 byte[] input = selected[selectedIndex];
-                for (int offset = 0; offset < shardSize; offset++) {
-                    reconstructed[offset] ^= (byte) multiply(input[offset] & 0xff, coefficient);
-                }
+                xorScaled(reconstructed, input, coefficient, shardSize);
             }
             shards[dataIndex] = reconstructed;
         }
@@ -85,6 +142,11 @@ public final class GaloisField256Codec {
 
     static byte[] encodeShard(byte[][] dataShards, int shardIndex, int dataBlocks,
                               int parityBlocks) {
+        return encodeShard(dataShards, shardIndex, dataBlocks, parityBlocks, null);
+    }
+
+    static byte[] encodeShard(byte[][] dataShards, int shardIndex, int dataBlocks,
+                              int parityBlocks, long[] logicalSizes) {
         validateDataShards(dataShards);
         if (dataShards.length != dataBlocks) {
             throw new IllegalArgumentException(
@@ -102,12 +164,15 @@ public final class GaloisField256Codec {
         int shardSize = dataShards[0].length;
         byte[] encoded = new byte[shardSize];
         for (int dataIndex = 0; dataIndex < dataBlocks; dataIndex++) {
+            int activeLen = (logicalSizes != null && dataIndex < logicalSizes.length)
+                    ? (int) Math.max(0L, Math.min(shardSize, logicalSizes[dataIndex]))
+                    : shardSize;
+            if (activeLen <= 0) {
+                continue;
+            }
             int coefficient = generatorCoefficient(shardIndex, dataIndex, dataBlocks,
                     parityBlocks);
-            byte[] input = dataShards[dataIndex];
-            for (int offset = 0; offset < shardSize; offset++) {
-                encoded[offset] ^= (byte) multiply(input[offset] & 0xff, coefficient);
-            }
+            xorScaled(encoded, dataShards[dataIndex], coefficient, activeLen);
         }
         return encoded;
     }
@@ -229,8 +294,13 @@ public final class GaloisField256Codec {
         return result;
     }
 
-    /** Multiplication modulo x^8+x^4+x^3+x^2+1 (0x11d). */
+    /** O(1) L1-table multiplication modulo x^8+x^4+x^3+x^2+1 (0x11d). */
     private static int multiply(int left, int right) {
+        return MUL_TABLE[left & 0xff][right & 0xff] & 0xff;
+    }
+
+    /** Reference polynomial multiplication used once at class initialization to build MUL_TABLE. */
+    private static int polynomialMultiply(int left, int right) {
         int result = 0;
         int a = left;
         int b = right;

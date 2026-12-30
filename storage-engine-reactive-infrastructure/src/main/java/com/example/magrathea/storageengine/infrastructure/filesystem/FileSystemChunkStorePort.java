@@ -52,7 +52,6 @@ public class FileSystemChunkStorePort implements ChunkStorePort {
     public Mono<byte[]> read(ChunkId chunkId) {
         return Flux.fromIterable(cluster.nodes())
                 .concatMap(node -> node.read(chunkId)
-                        .subscribeOn(Schedulers.boundedElastic())
                         .onErrorResume(NoSuchFileException.class, ignored -> Mono.empty()))
                 .next()
                 .switchIfEmpty(Mono.error(new NoSuchFileException("Chunk not found: " + chunkId.value())));
@@ -62,7 +61,6 @@ public class FileSystemChunkStorePort implements ChunkStorePort {
     public Mono<byte[]> read(StorageArtifactReferenceDescriptor artifact) {
         return Flux.fromIterable(cluster.nodes())
                 .concatMap(node -> readFromNode(node, artifact)
-                        .subscribeOn(Schedulers.boundedElastic())
                         .onErrorResume(NoSuchFileException.class, ignored -> Mono.empty()))
                 .next()
                 .switchIfEmpty(Mono.error(new NoSuchFileException(
