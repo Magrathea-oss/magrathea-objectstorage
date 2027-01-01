@@ -215,23 +215,34 @@ public class S3BucketConfigHandler {
                 lifecycle -> lifecycle.rules() != null && !lifecycle.rules().isEmpty()
             )),
             Map.entry(ConfigType.POLICY, policyStrategy()),
-            Map.entry(ConfigType.ENCRYPTION, xmlStrategy(
-                "NoSuchEncryptionConfiguration", "The encryption configuration does not exist",
-                EncryptionConfigurationCommand.class,
+            Map.entry(ConfigType.ENCRYPTION, new ConfigStrategy<>(
+                "ServerSideEncryptionConfigurationNotFoundError",
+                "The server side encryption configuration was not found",
+                MediaType.APPLICATION_XML,
                 (request, bucket) -> bucketConfig(bucket, BucketConfig::getEncryptionConfiguration),
-                (bucket, cmd) -> new BucketEncryptionConfiguration(bucket.name(), cmd.effectiveRuleId(), cmd.effectiveAlgorithm(), cmd.effectiveKmsKeyId()),
-                Bucket::withEncryptionConfiguration,
+                this::readStrictBucketEncryption,
+                (bucket, value) -> Mono.just(bucket.withEncryptionConfiguration(value)),
                 Bucket::withEncryptionConfigurationDeleted,
-                ec -> BucketEncryptionQuery.from(Optional.of(ec))
+                S3BucketConfigHandler::toBucketEncryptionXml,
+                value -> value.hasEncryption() || blockedEncryptionType(value).isPresent(),
+                this::rejectEncryptionOnLoggingTarget
             )),
-            Map.entry(ConfigType.LOGGING, xmlStrategy(
-                "NoSuchLoggingConfiguration", "The logging configuration does not exist",
-                LoggingConfigurationCommand.class,
+            Map.entry(ConfigType.LOGGING, new ConfigStrategy<>(
+                "NoSuchLoggingConfiguration",
+                "The logging configuration does not exist",
+                MediaType.APPLICATION_XML,
                 (request, bucket) -> bucketConfig(bucket, BucketConfig::getLoggingConfiguration),
-                (bucket, cmd) -> new BucketLoggingConfiguration(bucket.name(), cmd.effectiveTargetBucket(), cmd.effectiveTargetPrefix()),
-                Bucket::withLoggingConfiguration,
+                (request, bucket) -> readXmlBody(request, LoggingConfigurationCommand.class)
+                    .map(cmd -> new BucketLoggingConfiguration(
+                        bucket.name(), cmd.effectiveTargetBucket(), cmd.effectiveTargetPrefix())),
+                (bucket, value) -> Mono.just(
+                    (value.targetBucket() == null || value.targetBucket().isBlank())
+                        ? bucket.withLoggingConfigurationDeleted()
+                        : bucket.withLoggingConfiguration(value)),
                 Bucket::withLoggingConfigurationDeleted,
-                lc -> BucketLoggingQuery.from(Optional.of(lc))
+                lc -> BucketLoggingQuery.from(Optional.of(lc)),
+                value -> value.targetBucket() != null && !value.targetBucket().isBlank(),
+                this::noConfigRejection
             )),
             Map.entry(ConfigType.WEBSITE, xmlStrategy(
                 "NoSuchWebsiteConfiguration", "The website configuration does not exist",
@@ -494,6 +505,255 @@ public class S3BucketConfigHandler {
         private MalformedPublicAccessBlockXmlException(String message) {
             super(message);
         }
+    }
+
+    private static final class MalformedBucketEncryptionXmlException extends RuntimeException {
+        private MalformedBucketEncryptionXmlException(String message) {
+            super(message);
+        }
+    }
+
+    private static final class InvalidBucketEncryptionArgumentException extends RuntimeException {
+        private InvalidBucketEncryptionArgumentException(String message) {
+            super(message);
+        }
+    }
+
+    static boolean isSseCBlocked(Bucket bucket) {
+        if (bucket == null || bucket.bucketConfig() == null) {
+            return false;
+        }
+        return bucket.bucketConfig().getEncryptionConfiguration()
+            .map(cfg -> "blocked:SSE-C".equals(cfg.ruleId()))
+            .orElse(false);
+    }
+
+    static Optional<String> blockedEncryptionType(BucketEncryptionConfiguration cfg) {
+        if (cfg == null || cfg.ruleId() == null) {
+            return Optional.empty();
+        }
+        if ("blocked:SSE-C".equals(cfg.ruleId())) {
+            return Optional.of("SSE-C");
+        }
+        if ("blocked:NONE".equals(cfg.ruleId())) {
+            return Optional.of("NONE");
+        }
+        return Optional.empty();
+    }
+
+    private static String toBucketEncryptionXml(BucketEncryptionConfiguration cfg) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+        sb.append("<ServerSideEncryptionConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Rule>");
+        if (cfg.hasEncryption()) {
+            sb.append("<ApplyServerSideEncryptionByDefault>");
+            sb.append("<SSEAlgorithm>").append(escapeXml(cfg.algorithm())).append("</SSEAlgorithm>");
+            if (cfg.kmsKeyId() != null && !cfg.kmsKeyId().isBlank()) {
+                sb.append("<KMSMasterKeyID>").append(escapeXml(cfg.kmsKeyId())).append("</KMSMasterKeyID>");
+            }
+            sb.append("</ApplyServerSideEncryptionByDefault>");
+        }
+        var blocked = blockedEncryptionType(cfg);
+        if (blocked.isPresent()) {
+            sb.append("<BlockedEncryptionTypes><EncryptionType>")
+                .append(blocked.get())
+                .append("</EncryptionType></BlockedEncryptionTypes>");
+        }
+        sb.append("</Rule></ServerSideEncryptionConfiguration>");
+        return sb.toString();
+    }
+
+    private static String escapeXml(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("\"", "&quot;").replace("'", "&apos;");
+    }
+
+    private Mono<BucketEncryptionConfiguration> readStrictBucketEncryption(ServerRequest request, Bucket bucket) {
+        return DataBufferUtils.join(request.bodyToFlux(DataBuffer.class), MAX_CONFIGURATION_XML_BYTES)
+            .flatMap(buffer -> {
+                byte[] bytes = new byte[buffer.readableByteCount()];
+                try {
+                    buffer.read(bytes);
+                } finally {
+                    DataBufferUtils.release(buffer);
+                }
+                try {
+                    var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                    factory.setNamespaceAware(true);
+                    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                    factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+                    factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+                    factory.setExpandEntityReferences(false);
+                    var doc = factory.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(bytes));
+                    var root = doc.getDocumentElement();
+                    String rootName = root == null ? null : (root.getLocalName() != null ? root.getLocalName() : root.getNodeName());
+                    if ("EncryptionConfiguration".equals(rootName)) {
+                        String legacyAlgorithm = null;
+                        String legacyKmsKeyId = null;
+                        var legacyChildren = root.getChildNodes();
+                        for (int i = 0; i < legacyChildren.getLength(); i++) {
+                            var child = legacyChildren.item(i);
+                            if (child.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) {
+                                continue;
+                            }
+                            String name = child.getLocalName() != null ? child.getLocalName() : child.getNodeName();
+                            String val = child.getTextContent() == null ? "" : child.getTextContent().trim();
+                            if ("Algorithm".equals(name) || "SSEAlgorithm".equals(name)) {
+                                legacyAlgorithm = val;
+                            } else if ("KmsKeyId".equals(name) || "KMSMasterKeyID".equals(name)) {
+                                if (!val.isEmpty()) {
+                                    legacyKmsKeyId = val;
+                                }
+                            } else {
+                                return Mono.error(new MalformedBucketEncryptionXmlException("Unexpected element under EncryptionConfiguration: " + name));
+                            }
+                        }
+                        if (legacyAlgorithm == null || (!"AES256".equals(legacyAlgorithm) && !"aws:kms".equals(legacyAlgorithm) && !"aws:kms:dsse".equals(legacyAlgorithm))) {
+                            return Mono.error(new MalformedBucketEncryptionXmlException("Invalid legacy encryption algorithm"));
+                        }
+                        if ("AES256".equals(legacyAlgorithm) && legacyKmsKeyId != null) {
+                            return Mono.error(new InvalidBucketEncryptionArgumentException("KMSMasterKeyID cannot be specified with AES256"));
+                        }
+                        return Mono.just(new BucketEncryptionConfiguration(bucket.name(), "default", legacyAlgorithm, legacyKmsKeyId));
+                    }
+                    if (!"ServerSideEncryptionConfiguration".equals(rootName)) {
+                        return Mono.error(new MalformedBucketEncryptionXmlException("Expected ServerSideEncryptionConfiguration"));
+                    }
+                    java.util.List<org.w3c.dom.Node> rules = new java.util.ArrayList<>();
+                    var rootChildren = root.getChildNodes();
+                    for (int i = 0; i < rootChildren.getLength(); i++) {
+                        var child = rootChildren.item(i);
+                        if (child.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) {
+                            continue;
+                        }
+                        String name = child.getLocalName() != null ? child.getLocalName() : child.getNodeName();
+                        if (!"Rule".equals(name)) {
+                            return Mono.error(new MalformedBucketEncryptionXmlException("Unexpected element under ServerSideEncryptionConfiguration: " + name));
+                        }
+                        rules.add(child);
+                    }
+                    if (rules.size() != 1) {
+                        return Mono.error(new MalformedBucketEncryptionXmlException("Expected exactly one Rule element"));
+                    }
+                    var ruleNode = rules.get(0);
+                    java.util.Set<String> seenRuleChildren = new java.util.HashSet<>();
+                    String sseAlgorithm = null;
+                    String kmsKeyId = null;
+                    String ruleId = "default";
+                    boolean hasApplyByDefault = false;
+                    boolean hasBlockedTypes = false;
+                    var ruleChildren = ruleNode.getChildNodes();
+                    for (int i = 0; i < ruleChildren.getLength(); i++) {
+                        var child = ruleChildren.item(i);
+                        if (child.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) {
+                            continue;
+                        }
+                        String name = child.getLocalName() != null ? child.getLocalName() : child.getNodeName();
+                        if (!seenRuleChildren.add(name)) {
+                            return Mono.error(new MalformedBucketEncryptionXmlException("Duplicate element under Rule: " + name));
+                        }
+                        switch (name) {
+                            case "ApplyServerSideEncryptionByDefault" -> {
+                                hasApplyByDefault = true;
+                                java.util.Set<String> seenDef = new java.util.HashSet<>();
+                                var defChildren = child.getChildNodes();
+                                for (int j = 0; j < defChildren.getLength(); j++) {
+                                    var dc = defChildren.item(j);
+                                    if (dc.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) {
+                                        continue;
+                                    }
+                                    String dName = dc.getLocalName() != null ? dc.getLocalName() : dc.getNodeName();
+                                    if (!seenDef.add(dName)) {
+                                        return Mono.error(new MalformedBucketEncryptionXmlException("Duplicate element: " + dName));
+                                    }
+                                    String val = dc.getTextContent() == null ? "" : dc.getTextContent().trim();
+                                    if ("SSEAlgorithm".equals(dName)) {
+                                        if (!"AES256".equals(val) && !"aws:kms".equals(val) && !"aws:kms:dsse".equals(val)) {
+                                            return Mono.error(new MalformedBucketEncryptionXmlException("Invalid SSEAlgorithm: " + val));
+                                        }
+                                        sseAlgorithm = val;
+                                    } else if ("KMSMasterKeyID".equals(dName)) {
+                                        if (!val.isEmpty()) {
+                                            kmsKeyId = val;
+                                        }
+                                    } else {
+                                        return Mono.error(new MalformedBucketEncryptionXmlException("Unknown element in ApplyServerSideEncryptionByDefault: " + dName));
+                                    }
+                                }
+                                if (sseAlgorithm == null) {
+                                    return Mono.error(new MalformedBucketEncryptionXmlException("Missing SSEAlgorithm"));
+                                }
+                                if ("AES256".equals(sseAlgorithm) && kmsKeyId != null) {
+                                    return Mono.error(new InvalidBucketEncryptionArgumentException(
+                                        "KMSMasterKeyID is not valid when SSEAlgorithm is AES256"));
+                                }
+                            }
+                            case "BucketKeyEnabled" -> {
+                                String val = child.getTextContent() == null ? "" : child.getTextContent().trim();
+                                if (!"true".equalsIgnoreCase(val) && !"false".equalsIgnoreCase(val)) {
+                                    return Mono.error(new MalformedBucketEncryptionXmlException("Invalid BucketKeyEnabled"));
+                                }
+                            }
+                            case "BlockedEncryptionTypes" -> {
+                                hasBlockedTypes = true;
+                                boolean sawAnyType = false;
+                                boolean blocksSseC = false;
+                                var btChildren = child.getChildNodes();
+                                for (int j = 0; j < btChildren.getLength(); j++) {
+                                    var btc = btChildren.item(j);
+                                    if (btc.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) {
+                                        continue;
+                                    }
+                                    String btName = btc.getLocalName() != null ? btc.getLocalName() : btc.getNodeName();
+                                    if (!"EncryptionType".equals(btName)) {
+                                        return Mono.error(new MalformedBucketEncryptionXmlException("Unknown element in BlockedEncryptionTypes: " + btName));
+                                    }
+                                    String val = btc.getTextContent() == null ? "" : btc.getTextContent().trim();
+                                    if (!"SSE-C".equals(val) && !"NONE".equals(val)) {
+                                        return Mono.error(new MalformedBucketEncryptionXmlException("Invalid EncryptionType: " + val));
+                                    }
+                                    sawAnyType = true;
+                                    if ("SSE-C".equals(val)) {
+                                        blocksSseC = true;
+                                    }
+                                }
+                                if (!sawAnyType) {
+                                    return Mono.error(new MalformedBucketEncryptionXmlException("Empty BlockedEncryptionTypes"));
+                                }
+                                ruleId = blocksSseC ? "blocked:SSE-C" : "blocked:NONE";
+                            }
+                            default -> {
+                                return Mono.error(new MalformedBucketEncryptionXmlException("Unknown element under Rule: " + name));
+                            }
+                        }
+                    }
+                    if (!hasApplyByDefault && !hasBlockedTypes) {
+                        return Mono.error(new MalformedBucketEncryptionXmlException("Rule must specify encryption or blocked types"));
+                    }
+                    return Mono.just(new BucketEncryptionConfiguration(bucket.name(), ruleId, sseAlgorithm, kmsKeyId));
+                } catch (MalformedBucketEncryptionXmlException | InvalidBucketEncryptionArgumentException ex) {
+                    return Mono.error(ex);
+                } catch (Exception ex) {
+                    return Mono.error(new MalformedBucketEncryptionXmlException("Malformed ServerSideEncryptionConfiguration XML"));
+                }
+            });
+    }
+
+    private Mono<ServerResponse> rejectEncryptionOnLoggingTarget(Bucket bucket, BucketEncryptionConfiguration next) {
+        if (next == null || !next.hasEncryption()) {
+            return Mono.empty();
+        }
+        return bucketService.findAllBuckets()
+            .filter(other -> other.bucketConfig() != null
+                && other.bucketConfig().getLoggingConfiguration()
+                    .map(lc -> lc.targetBucket() != null && lc.targetBucket().equals(bucket.name()))
+                    .orElse(false))
+            .hasElements()
+            .flatMap(isLogTarget -> isLogTarget
+                ? S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Default encryption cannot be enabled on a bucket that is a logging target")
+                : Mono.empty());
     }
 
     private ConfigStrategy<BucketAnalyticsConfiguration> analyticsStrategy() {
@@ -1067,7 +1327,12 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketEncryption(ServerRequest request) {
-        return putConfig(request, ConfigType.ENCRYPTION);
+        return putConfig(request, ConfigType.ENCRYPTION)
+            .onErrorResume(MalformedBucketEncryptionXmlException.class, error -> S3WebSupport.xmlError(
+                HttpStatus.BAD_REQUEST, "MalformedXML",
+                "The XML you provided was not well-formed or did not validate against our published schema"))
+            .onErrorResume(InvalidBucketEncryptionArgumentException.class, error -> S3WebSupport.xmlError(
+                HttpStatus.BAD_REQUEST, "InvalidArgument", error.getMessage()));
     }
 
     public Mono<ServerResponse> deleteBucketEncryption(ServerRequest request) {

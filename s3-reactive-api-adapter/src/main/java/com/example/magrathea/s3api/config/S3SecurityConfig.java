@@ -57,6 +57,14 @@ public class S3SecurityConfig {
     // in-memory audit remains a test fallback when no audit file is configured.
 
     @Bean
+    @ConditionalOnMissingBean(org.springframework.security.web.server.firewall.ServerWebExchangeFirewall.class)
+    public org.springframework.security.web.server.firewall.ServerWebExchangeFirewall s3ServerWebExchangeFirewall() {
+        var firewall = new org.springframework.security.web.server.firewall.StrictServerWebExchangeFirewall();
+        firewall.setAllowUrlEncodedPercent(true);
+        return firewall;
+    }
+
+    @Bean
     @ConditionalOnMissingBean(ReactiveUserDetailsService.class)
     public ReactiveUserDetailsService s3NoOpReactiveUserDetailsService() {
         return username -> Mono.empty();

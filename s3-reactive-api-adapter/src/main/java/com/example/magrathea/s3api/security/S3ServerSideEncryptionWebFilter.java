@@ -42,6 +42,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
     public static final String ENCRYPTED_AT_REST_ATTRIBUTE =
         S3ServerSideEncryptionWebFilter.class.getName() + ".encryptedAtRest";
     public static final String INTERNAL_SSE_METADATA_KEY = "x-magrathea-internal-sse";
+    public static final String ALREADY_DECRYPTED_ATTRIBUTE = "magrathea.s3.sse.already-decrypted";
 
     private final S3SecurityProperties properties;
     private final S3SecurityAuditSink auditSink;
@@ -82,8 +83,11 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         boolean plainObjectRoute = effectiveQuery.isEmpty();
         boolean versionedObjectRoute = effectiveQuery.size() == 1
             && effectiveQuery.get(0).startsWith("versionId=");
+        boolean multipartOrAttributesRoute = isMultipartOrAttributesQuery(effectiveQuery);
+        boolean partNumberOnlyRoute = effectiveQuery.size() == 1
+            && effectiveQuery.get(0).startsWith("partNumber=");
 
-        if (plainObjectRoute || versionedObjectRoute) {
+        if (plainObjectRoute || versionedObjectRoute || multipartOrAttributesRoute) {
             S3CustomerEncryptionSupport.HeaderValidationOutcome targetSseC =
                 S3CustomerEncryptionSupport.validateTargetHeaders(exchange, properties.isEnabled());
             if (targetSseC.hasError()) {
@@ -112,9 +116,26 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
                         return S3XmlErrorResponse.write(exchange, HttpStatus.BAD_REQUEST,
                             "InvalidArgument", "SSE-C request combined with storage-policy CRYPT is unsupported");
                     }
-                    return encryptCustomerPut(exchange, chain, resource, targetSseC.key());
+                    return resolveBucketBlocksSseC(exchange, resource.bucket())
+                        .flatMap(blocked -> blocked
+                            ? S3XmlErrorResponse.write(exchange, HttpStatus.FORBIDDEN,
+                                "AccessDenied", "SSE-C is blocked on this bucket")
+                            : encryptCustomerPut(exchange, chain, resource, targetSseC.key()));
+                }
+                if (properties.isEnabled()) {
+                    String writeSseError = validateExplicitWriteSseHeaders(exchange.getRequest().getHeaders());
+                    if (writeSseError != null) {
+                        return S3XmlErrorResponse.write(exchange, HttpStatus.BAD_REQUEST,
+                            "InvalidArgument", writeSseError);
+                    }
                 }
                 if (!selectsStoragePolicyCrypt(exchange)) {
+                    Optional<ResolvedEncryption> explicitSse = properties.isEnabled()
+                        ? resolveExplicitWriteEncryption(exchange.getRequest().getHeaders())
+                        : Optional.empty();
+                    if (explicitSse.isPresent()) {
+                        return encryptPut(exchange, chain, resource, explicitSse.get());
+                    }
                     return resolveDefaultEncryption(exchange, resource.bucket())
                         .flatMap(resolved -> resolved
                             .map(enc -> encryptPut(exchange, chain, resource, enc))
@@ -124,10 +145,68 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         }
 
         if (HttpMethod.GET.equals(exchange.getRequest().getMethod())
-                && (plainObjectRoute || versionedObjectRoute)) {
+                && (plainObjectRoute || versionedObjectRoute || partNumberOnlyRoute)) {
             return decryptGet(exchange, chain, resource);
         }
         return chain.filter(exchange);
+    }
+
+    private static boolean isMultipartOrAttributesQuery(java.util.List<String> effectiveQuery) {
+        if (effectiveQuery == null || effectiveQuery.isEmpty()) {
+            return false;
+        }
+        for (String pair : effectiveQuery) {
+            int eq = pair.indexOf('=');
+            String name = eq >= 0 ? pair.substring(0, eq) : pair;
+            if ("uploads".equals(name) || "uploadId".equals(name)
+                    || "partNumber".equals(name) || "attributes".equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String validateExplicitWriteSseHeaders(HttpHeaders headers) {
+        boolean hasSse = headers.containsHeader("x-amz-server-side-encryption");
+        String sseVal = headers.getFirst("x-amz-server-side-encryption");
+        boolean hasKmsKey = headers.containsHeader("x-amz-server-side-encryption-aws-kms-key-id");
+        if (hasSse) {
+            if (sseVal == null || sseVal.isBlank()
+                    || (!"AES256".equals(sseVal) && !"aws:kms".equals(sseVal) && !"aws:kms:dsse".equals(sseVal))) {
+                return "The Encryption request you specified is not valid. Supported values: AES256, aws:kms, aws:kms:dsse.";
+            }
+            if ("AES256".equals(sseVal) && hasKmsKey) {
+                return "x-amz-server-side-encryption-aws-kms-key-id is only valid when x-amz-server-side-encryption is aws:kms";
+            }
+        } else if (hasKmsKey) {
+            return "x-amz-server-side-encryption-aws-kms-key-id requires x-amz-server-side-encryption: aws:kms";
+        }
+        return null;
+    }
+
+    private static Optional<ResolvedEncryption> resolveExplicitWriteEncryption(HttpHeaders headers) {
+        String sseVal = headers.getFirst("x-amz-server-side-encryption");
+        if (sseVal == null || sseVal.isBlank()) {
+            return Optional.empty();
+        }
+        String kmsKeyId = headers.getFirst("x-amz-server-side-encryption-aws-kms-key-id");
+        if (kmsKeyId != null && kmsKeyId.isBlank()) {
+            kmsKeyId = null;
+        }
+        return Optional.of(new ResolvedEncryption(sseVal, kmsKeyId));
+    }
+
+    private Mono<Boolean> resolveBucketBlocksSseC(ServerWebExchange exchange, String bucketName) {
+        if (bucketService == null) {
+            return Mono.just(false);
+        }
+        return S3ReactiveAuthorizationManager.resolveMemoizedBucket(exchange, bucketService, bucketName)
+            .map(bucketOpt -> bucketOpt
+                .map(b -> b.bucketConfig() != null
+                    && b.bucketConfig().getEncryptionConfiguration()
+                        .map(c -> "blocked:SSE-C".equals(c.ruleId()))
+                        .orElse(false))
+                .orElse(false));
     }
 
     static java.util.List<String> stripPresignedQueryParameters(String rawQuery) {
@@ -184,6 +263,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
                     return Optional.<ResolvedEncryption>empty();
                 }
                 return bucketOpt.get().bucketConfig().getEncryptionConfiguration()
+                    .filter(BucketEncryptionConfiguration::hasEncryption)
                     .map(S3ServerSideEncryptionWebFilter::toResolvedEncryption);
             });
     }
@@ -208,6 +288,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
             ? keyManagementService.encryptedCustomerStreamLength(declaredPlaintextLength)
             : -1L;
         var requestBuilder = exchange.getRequest().mutate()
+            .uri(exchange.getRequest().getURI())
             .headers(headers -> {
                 if (encryptedContentLength >= 0) {
                     headers.setContentLength(encryptedContentLength);
@@ -261,6 +342,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         String effectiveKms = (existingKms != null && !existingKms.isBlank())
             ? existingKms : resolvedEncryption.kmsKeyId();
         var requestBuilder = exchange.getRequest().mutate()
+            .uri(exchange.getRequest().getURI())
             .headers(headers -> {
                 if (encryptedContentLength >= 0) {
                     headers.setContentLength(encryptedContentLength);
@@ -305,12 +387,17 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
             public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
                 String internalMarker = getHeaders().getFirst(INTERNAL_SSE_METADATA_KEY);
                 getHeaders().remove(INTERNAL_SSE_METADATA_KEY);
+                if (Boolean.TRUE.equals(exchange.getAttribute(ALREADY_DECRYPTED_ATTRIBUTE))) {
+                    return super.writeWith(body);
+                }
                 boolean markedAtRestEncrypted = "1".equals(internalMarker);
                 String sseHeader = getHeaders().getFirst("x-amz-server-side-encryption");
                 boolean validSseHeader = "AES256".equalsIgnoreCase(sseHeader)
-                    || "aws:kms".equalsIgnoreCase(sseHeader);
+                    || "aws:kms".equalsIgnoreCase(sseHeader)
+                    || "aws:kms:dsse".equalsIgnoreCase(sseHeader);
                 if (getStatusCode() == null
-                        || getStatusCode().value() != HttpStatus.OK.value()
+                        || (getStatusCode().value() != HttpStatus.OK.value()
+                            && getStatusCode().value() != HttpStatus.PARTIAL_CONTENT.value())
                         || !validSseHeader
                         || (!staticEncryptedBucket && !markedAtRestEncrypted)) {
                     return super.writeWith(body);

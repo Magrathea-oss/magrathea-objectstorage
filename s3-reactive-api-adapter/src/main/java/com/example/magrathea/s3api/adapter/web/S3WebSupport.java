@@ -83,7 +83,7 @@ final class S3WebSupport {
                 }
             }
         }
-        var decoded = URLDecoder.decode(pathPart, StandardCharsets.UTF_8);
+        var decoded = decodePercentEncoded(pathPart);
         var separator = decoded.indexOf('/');
         if (separator <= 0 || separator == decoded.length() - 1) {
             return Optional.empty();
@@ -92,6 +92,63 @@ final class S3WebSupport {
             decoded.substring(0, separator),
             decoded.substring(separator + 1),
             versionId));
+    }
+
+    static String decodePercentEncoded(String input) {
+        if (input == null || input.indexOf('%') < 0) {
+            return input;
+        }
+        byte[] bytes = input.getBytes(StandardCharsets.UTF_8);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(bytes.length);
+        for (int i = 0; i < bytes.length; i++) {
+            if (bytes[i] == '%' && i + 2 < bytes.length) {
+                int hi = Character.digit((char) bytes[i + 1], 16);
+                int lo = Character.digit((char) bytes[i + 2], 16);
+                if (hi >= 0 && lo >= 0) {
+                    out.write((hi << 4) | lo);
+                    i += 2;
+                    continue;
+                }
+            }
+            out.write(bytes[i]);
+        }
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /** Validates AWS S3 write-side SSE headers (PutObject, CopyObject, CreateMultipartUpload). */
+    static Optional<Mono<ServerResponse>> validateWriteSseHeaders(ServerRequest request) {
+        var headers = request.headers().asHttpHeaders();
+        boolean hasSse = headers.containsHeader("x-amz-server-side-encryption");
+        String sseVal = headers.getFirst("x-amz-server-side-encryption");
+        boolean hasKmsKey = headers.containsHeader("x-amz-server-side-encryption-aws-kms-key-id");
+        if (hasSse) {
+            if (sseVal == null || sseVal.isBlank()
+                    || (!"AES256".equals(sseVal) && !"aws:kms".equals(sseVal) && !"aws:kms:dsse".equals(sseVal))) {
+                return Optional.of(xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "The Encryption request you specified is not valid. Supported values: AES256, aws:kms, aws:kms:dsse."));
+            }
+            if ("AES256".equals(sseVal) && hasKmsKey) {
+                return Optional.of(xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "x-amz-server-side-encryption-aws-kms-key-id is only valid when x-amz-server-side-encryption is aws:kms"));
+            }
+        } else if (hasKmsKey) {
+            return Optional.of(xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                "x-amz-server-side-encryption-aws-kms-key-id requires x-amz-server-side-encryption: aws:kms"));
+        }
+        return Optional.empty();
+    }
+
+    /** Validates that SSE-S3/SSE-KMS write headers are not supplied on GET/HEAD requests. */
+    static Optional<Mono<ServerResponse>> validateReadSseHeaders(ServerRequest request, boolean isHead) {
+        var headers = request.headers().asHttpHeaders();
+        if (headers.containsHeader("x-amz-server-side-encryption")
+                || headers.containsHeader("x-amz-server-side-encryption-aws-kms-key-id")) {
+            return Optional.of(isHead
+                ? ServerResponse.status(HttpStatus.BAD_REQUEST).build()
+                : xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "x-amz-server-side-encryption headers are not supported on read requests"));
+        }
+        return Optional.empty();
     }
 
     static Optional<String[]> decodeCopySource(String header) {

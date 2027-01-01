@@ -79,8 +79,16 @@ public class S3MultipartPartStore {
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, UploadOwnershipAcl> uploadOwnershipAclById =
             new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, UploadEncryptionSpec> uploadEncryptionById =
+            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, java.util.Map<com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm, String>> partChecksumsByKey =
+            new ConcurrentHashMap<>();
 
     public record CompletedUploadRecord(String bucket, String key, String etag, String versionId) {}
+
+    public record UploadEncryptionSpec(String mode, String sseAlgo, String kmsKeyId, String ssecKeyMd5B64) {
+        public static final UploadEncryptionSpec NONE = new UploadEncryptionSpec("NONE", null, null, null);
+    }
 
     public record UploadOwnershipAcl(
             S3AclSupport.CanonicalIdentity initiator,
@@ -272,6 +280,35 @@ public class S3MultipartPartStore {
             : Optional.ofNullable(uploadOwnershipAclById.get(uploadId.value()));
     }
 
+    public void recordUploadEncryption(UploadId uploadId, UploadEncryptionSpec spec) {
+        if (uploadId != null && spec != null) {
+            uploadEncryptionById.put(uploadId.value(), spec);
+        }
+    }
+
+    public Optional<UploadEncryptionSpec> resolveUploadEncryption(UploadId uploadId) {
+        return uploadId == null
+            ? Optional.empty()
+            : Optional.ofNullable(uploadEncryptionById.get(uploadId.value()));
+    }
+
+    public void recordPartChecksums(
+            UploadId uploadId,
+            PartNumber partNumber,
+            java.util.Map<com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm, String> checksums) {
+        if (uploadId != null && partNumber != null && checksums != null && !checksums.isEmpty()) {
+            partChecksumsByKey.put(partCacheKey(uploadId, partNumber), java.util.Map.copyOf(checksums));
+        }
+    }
+
+    public java.util.Map<com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm, String> resolvePartChecksums(
+            UploadId uploadId, PartNumber partNumber) {
+        if (uploadId == null || partNumber == null) {
+            return java.util.Map.of();
+        }
+        return partChecksumsByKey.getOrDefault(partCacheKey(uploadId, partNumber), java.util.Map.of());
+    }
+
     /**
      * Resolves locally persisted part files and their SHA-256 digests for zero-copy manifest
      * stitching. Returns an empty list for non-local/cluster subclasses where {@code root == null}.
@@ -296,7 +333,7 @@ public class S3MultipartPartStore {
                 resolved.add(new StitchedMultipartPart(
                     part.partNumber().value(),
                     file,
-                    part.size(),
+                    Files.size(file),
                     part.etag(),
                     shaHex));
             }
@@ -311,11 +348,14 @@ public class S3MultipartPartStore {
     private void clearUploadCaches(UploadId uploadId) {
         String prefix = uploadId.value() + ":";
         partSha256ByKey.keySet().removeIf(k -> k.startsWith(prefix));
+        partChecksumsByKey.keySet().removeIf(k -> k.startsWith(prefix));
         uploadStorageClasses.remove(uploadId.value());
         uploadObjectLockHeaders.remove(uploadId.value());
         uploadMetadataById.remove(uploadId.value());
         uploadTagsById.remove(uploadId.value());
         uploadChecksumAlgorithmById.remove(uploadId.value());
+        uploadEncryptionById.remove(uploadId.value());
+        uploadOwnershipAclById.remove(uploadId.value());
     }
 
     private static String computeBoundedSha256Hex(Path file) throws IOException {

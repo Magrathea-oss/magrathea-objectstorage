@@ -151,6 +151,10 @@ public final class S3IamPolicyEngine {
                     "x-amz-server-side-encryption");
                 addHeaderIfPresent(values, "s3:x-amz-server-side-encryption-aws-kms-key-id", headers,
                     "x-amz-server-side-encryption-aws-kms-key-id");
+                addHeaderIfPresent(values, "s3:x-amz-server-side-encryption-customer-algorithm", headers,
+                    "x-amz-server-side-encryption-customer-algorithm");
+                addHeaderIfPresent(values, "s3:x-amz-server-side-encryption-customer-key-md5", headers,
+                    "x-amz-server-side-encryption-customer-key-MD5");
                 addHeaderIfPresent(values, "s3:x-amz-storage-class", headers, "x-amz-storage-class");
                 String copySource = headers.getFirst("x-amz-copy-source");
                 if (copySource != null && !copySource.isBlank()) {

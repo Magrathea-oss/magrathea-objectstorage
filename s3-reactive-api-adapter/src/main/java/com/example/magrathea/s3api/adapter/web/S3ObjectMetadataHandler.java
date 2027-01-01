@@ -462,10 +462,17 @@ public class S3ObjectMetadataHandler {
         boolean unquoteEtag = request.headers().firstHeader("Authorization") != null
             || request.queryParam("X-Amz-Signature").isPresent();
         return objectService.getObject(ObjectKey.of(bucketName, key))
-            .flatMap(obj -> ServerResponse.ok()
-                .headers(h -> h.setLastModified(obj.createdAt() != null ? obj.createdAt().toInstant() : java.time.Instant.EPOCH))
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(GetObjectAttributesQuery.from(obj, requestedAttrs, finalMaxParts, finalMarker, unquoteEtag)))
+            .flatMap(obj -> {
+                var ssecAccess = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
+                    .checkReadAccess(request, obj.userMetadata());
+                if (!ssecAccess.allowed()) {
+                    return S3WebSupport.xmlError(ssecAccess.status(), ssecAccess.errorCode(), ssecAccess.message());
+                }
+                return ServerResponse.ok()
+                    .headers(h -> h.setLastModified(obj.createdAt() != null ? obj.createdAt().toInstant() : java.time.Instant.EPOCH))
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(GetObjectAttributesQuery.from(obj, requestedAttrs, finalMaxParts, finalMarker, unquoteEtag));
+            })
             .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
             .onErrorResume(BucketNotFoundException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));

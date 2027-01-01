@@ -37,6 +37,24 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
                                     failure.errorCode(), failure.getMessage())));
     }
 
+    public static String stripAwsChunkedContentEncoding(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        for (String token : raw.split(",")) {
+            String trimmed = token.trim();
+            if (trimmed.isEmpty() || "aws-chunked".equalsIgnoreCase(trimmed)) {
+                continue;
+            }
+            if (!out.isEmpty()) {
+                out.append(", ");
+            }
+            out.append(trimmed);
+        }
+        return out.isEmpty() ? null : out.toString();
+    }
+
     private static ServerWebExchange securedExchange(ServerWebExchange exchange, String principal) {
         byte[] cachedBody = exchange.getAttribute(
                 S3SigV4ServerAuthenticationConverter.CACHED_BODY_ATTRIBUTE);
@@ -47,6 +65,7 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
         S3ExactPayloadVerifier.Specification exactPayload = exchange.getAttribute(
                 S3SigV4ServerAuthenticationConverter.EXACT_PAYLOAD_SPEC_ATTRIBUTE);
         var requestBuilder = exchange.getRequest().mutate()
+            .uri(exchange.getRequest().getURI())
             .header("x-magrathea-principal", principal);
         if (cachedBody == null && streaming == null && signedStreaming == null && exactPayload == null) {
             return exchange.mutate().request(requestBuilder.build()).build();
@@ -56,13 +75,23 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
         } else if (streaming != null) {
             requestBuilder.headers(headers -> {
                 headers.setContentLength(streaming.decodedLength());
-                headers.remove(HttpHeaders.CONTENT_ENCODING);
+                String cleaned = stripAwsChunkedContentEncoding(headers.getFirst(HttpHeaders.CONTENT_ENCODING));
+                if (cleaned == null) {
+                    headers.remove(HttpHeaders.CONTENT_ENCODING);
+                } else {
+                    headers.set(HttpHeaders.CONTENT_ENCODING, cleaned);
+                }
                 headers.remove(HttpHeaders.TRANSFER_ENCODING);
             });
         } else if (signedStreaming != null) {
             requestBuilder.headers(headers -> {
                 headers.setContentLength(signedStreaming.decodedLength());
-                headers.remove(HttpHeaders.CONTENT_ENCODING);
+                String cleaned = stripAwsChunkedContentEncoding(headers.getFirst(HttpHeaders.CONTENT_ENCODING));
+                if (cleaned == null) {
+                    headers.remove(HttpHeaders.CONTENT_ENCODING);
+                } else {
+                    headers.set(HttpHeaders.CONTENT_ENCODING, cleaned);
+                }
                 headers.remove(HttpHeaders.TRANSFER_ENCODING);
             });
         }

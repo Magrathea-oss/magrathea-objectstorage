@@ -748,8 +748,50 @@ public final class LocalS3KeyManagementService {
                     break;
                 }
                 if (finalFrameSeen) {
-                    throw new S3EncryptionException(
-                        "Authenticated ciphertext stream has trailing bytes after final frame");
+                    boolean v1Match = matchesPrefixAt(window, consumed, remaining, OBJECT_STREAM_MAGIC_V1);
+                    boolean v2Match = matchesPrefixAt(window, consumed, remaining, OBJECT_STREAM_MAGIC_V2);
+                    if (!v1Match && !v2Match) {
+                        throw new S3EncryptionException(
+                            "Authenticated ciphertext stream has trailing bytes after final frame");
+                    }
+                    if (v1Match) {
+                        int headerLen = OBJECT_STREAM_MAGIC_V1.length + STREAM_ID_BYTES;
+                        if (remaining < headerLen) {
+                            break;
+                        }
+                        streamHeader = Arrays.copyOfRange(window, consumed, consumed + headerLen);
+                        streamKey = ring.legacyKey();
+                        consumed += headerLen;
+                        frameOrdinal = 0;
+                        finalFrameSeen = false;
+                        continue;
+                    }
+                    if (remaining < OBJECT_STREAM_MAGIC_V2.length + 1) {
+                        break;
+                    }
+                    int keyIdLen = Byte.toUnsignedInt(window[consumed + OBJECT_STREAM_MAGIC_V2.length]);
+                    if (keyIdLen == 0) {
+                        throw new S3EncryptionException("Authenticated ciphertext key id is empty");
+                    }
+                    int headerLen = OBJECT_STREAM_MAGIC_V2.length + 1 + keyIdLen + STREAM_ID_BYTES;
+                    if (remaining < headerLen) {
+                        break;
+                    }
+                    String keyId = new String(
+                        window, consumed + OBJECT_STREAM_MAGIC_V2.length + 1, keyIdLen, StandardCharsets.US_ASCII);
+                    if (!KEY_ID_PATTERN.matcher(keyId).matches()) {
+                        throw new S3EncryptionException("Authenticated ciphertext key id is malformed");
+                    }
+                    SecretKey resolved = ring.keys().get(keyId);
+                    if (resolved == null) {
+                        throw new S3EncryptionException("Authenticated ciphertext names an unknown key id");
+                    }
+                    streamHeader = Arrays.copyOfRange(window, consumed, consumed + headerLen);
+                    streamKey = resolved;
+                    consumed += headerLen;
+                    frameOrdinal = 0;
+                    finalFrameSeen = false;
+                    continue;
                 }
                 if (remaining < STREAM_FRAME_PREFIX_BYTES) {
                     break;
@@ -887,8 +929,25 @@ public final class LocalS3KeyManagementService {
                     break;
                 }
                 if (finalFrameSeen) {
-                    throw new S3EncryptionException(
-                        "SSE-C ciphertext stream has trailing bytes after final frame");
+                    if (!matchesPrefixAt(window, consumed, remaining, OBJECT_STREAM_MAGIC_SSEC)) {
+                        throw new S3EncryptionException(
+                            "SSE-C ciphertext stream has trailing bytes after final frame");
+                    }
+                    if (remaining < HEADER_LEN) {
+                        break;
+                    }
+                    byte[] headerMd5 = Arrays.copyOfRange(
+                        window,
+                        consumed + OBJECT_STREAM_MAGIC_SSEC.length,
+                        consumed + OBJECT_STREAM_MAGIC_SSEC.length + SSEC_KEY_MD5_BYTES);
+                    if (!MessageDigest.isEqual(headerMd5, expectedKeyMd5)) {
+                        throw new S3EncryptionException("SSE-C customer key digest mismatch");
+                    }
+                    streamHeader = Arrays.copyOfRange(window, consumed, consumed + HEADER_LEN);
+                    consumed += HEADER_LEN;
+                    frameOrdinal = 0;
+                    finalFrameSeen = false;
+                    continue;
                 }
                 if (remaining < STREAM_FRAME_PREFIX_BYTES) {
                     break;
@@ -940,6 +999,16 @@ public final class LocalS3KeyManagementService {
         return ByteBuffer.allocate(Integer.BYTES + bucketBytes.length + Integer.BYTES + keyBytes.length)
             .putInt(bucketBytes.length).put(bucketBytes)
             .putInt(keyBytes.length).put(keyBytes).array();
+    }
+
+    private static boolean matchesPrefixAt(byte[] buf, int offset, int available, byte[] magic) {
+        int cmp = Math.min(available, magic.length);
+        for (int i = 0; i < cmp; i++) {
+            if (buf[offset + i] != magic[i]) {
+                return false;
+            }
+        }
+        return cmp > 0;
     }
 
     private static boolean startsWith(byte[] value, byte[] prefix) {

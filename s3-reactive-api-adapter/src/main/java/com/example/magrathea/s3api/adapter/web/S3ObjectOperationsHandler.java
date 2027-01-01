@@ -162,10 +162,10 @@ public class S3ObjectOperationsHandler {
         copyHeaderToMeta(request, effectiveMetadata, "Expires", "x-magrathea-internal-expires");
         copyHeaderToMeta(request, effectiveMetadata, "Content-Disposition", "x-magrathea-internal-content-disposition");
         copyHeaderToMeta(request, effectiveMetadata, "Content-Language", "x-magrathea-internal-content-language");
-        String contentEncoding = request.headers().firstHeader("Content-Encoding");
-        if (contentEncoding != null && !contentEncoding.isBlank()
-                && !"aws-chunked".equalsIgnoreCase(contentEncoding.trim())) {
-            effectiveMetadata.put("x-magrathea-internal-content-encoding", contentEncoding.trim());
+        String contentEncoding = com.example.magrathea.s3api.security.S3AuthenticatedRequestDecorationWebFilter
+            .stripAwsChunkedContentEncoding(request.headers().firstHeader("Content-Encoding"));
+        if (contentEncoding != null && !contentEncoding.isBlank()) {
+            effectiveMetadata.put("x-magrathea-internal-content-encoding", contentEncoding);
         }
     }
 
@@ -190,6 +190,12 @@ public class S3ObjectOperationsHandler {
         if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                 "Invalid x-amz-acl header value");
+        }
+        if (isAuthenticatedRequest(request)) {
+            var sseErr = S3WebSupport.validateWriteSseHeaders(request);
+            if (sseErr.isPresent()) {
+                return sseErr.get();
+            }
         }
         var rawContentLength = request.headers().firstHeader("Content-Length");
         boolean hasContentLengthHeader = request.headers().asHttpHeaders().containsHeader("Content-Length");
@@ -363,7 +369,8 @@ public class S3ObjectOperationsHandler {
                     "BadDigest", error.getMessage()))
             .onErrorResume(InvalidObjectChecksumException.class,
                 error -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST,
-                    "InvalidDigest", error.getMessage()))
+                    request.headers().firstHeader("Content-MD5") == null ? "BadDigest" : "InvalidDigest",
+                    error.getMessage()))
             .onErrorResume(S3StreamingPayloadException.class,
                 error -> S3WebSupport.xmlError(
                     "XAmzContentSHA256Mismatch".equals(error.errorCode())
@@ -411,6 +418,12 @@ public class S3ObjectOperationsHandler {
         if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                 "Invalid x-amz-acl header value");
+        }
+        if (isAuthenticatedRequest(request)) {
+            var sseErr = S3WebSupport.validateWriteSseHeaders(request);
+            if (sseErr.isPresent()) {
+                return sseErr.get();
+            }
         }
         var sourceOpt = S3WebSupport.decodeCopySourceWithVersion(sourceHeader);
         if (sourceOpt.isEmpty()) {
@@ -516,6 +529,10 @@ public class S3ObjectOperationsHandler {
                 sourceAccess.status(), sourceAccess.errorCode(), sourceAccess.message());
         }
         var destCustomerKeyOpt = S3CustomerEncryptionSupport.destinationCustomerKey(request);
+        if (destCustomerKeyOpt.isPresent() && S3BucketConfigHandler.isSseCBlocked(targetBucket)) {
+            return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                "SSE-C is blocked on this bucket");
+        }
         var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
         var baseMetadata = "REPLACE".equals(directive)
             ? extractReplacementCopyMetadata(request)
@@ -528,25 +545,33 @@ public class S3ObjectOperationsHandler {
             .filter(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::isInstance)
             .map(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::cast)
             .orElse(null);
-        boolean sourceIsSseS3 = kms != null && "1".equals(
+        boolean sourceIsSseAtRest = kms != null && "1".equals(
             sourceEntry.userMetadata().get(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY));
-        boolean destKeepSseS3 = sourceIsSseS3 && destCustomerKeyOpt.isEmpty();
-        if (sourceIsSseS3 && destCustomerKeyOpt.isPresent()) {
-            effectiveMetadata.remove(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY);
-            effectiveMetadata.remove("x-magrathea-internal-sse-algo");
-            effectiveMetadata.remove("x-magrathea-internal-sse-kms-key-id");
+        DestSseTarget destSse = resolveCopyDestinationSse(request, targetBucket, destCustomerKeyOpt);
+        boolean destUseSseAtRest = kms != null && destSse.isServerSideAtRest();
+        com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration destEncryption = null;
+        if (destSse.isServerSideAtRest()) {
+            if (destUseSseAtRest) {
+                effectiveMetadata.put(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY, "1");
+            }
+            effectiveMetadata.put("x-magrathea-internal-sse-algo", destSse.sseAlgo());
+            if (destSse.kmsKeyId() != null) {
+                effectiveMetadata.put("x-magrathea-internal-sse-kms-key-id", destSse.kmsKeyId());
+            }
+            destEncryption = buildServerEncryptionConfig(destSse.sseAlgo(), destSse.kmsKeyId());
         }
-        var copyMeasurements = (destCustomerKeyOpt.isPresent() || destKeepSseS3)
+        var copyMeasurements = (destCustomerKeyOpt.isPresent() || destUseSseAtRest
+                || sourceAccess.verifiedKey() != null || sourceIsSseAtRest)
             ? S3ServerSideEncryptionWebFilter.PlaintextMeasurements.streaming()
             : null;
         long storageStreamSize = destCustomerKeyOpt.isPresent()
             ? S3CustomerEncryptionSupport.encryptedStreamLength(request, size)
-            : (destKeepSseS3 ? kms.encryptedStreamLength(size) : size);
+            : (destUseSseAtRest ? kms.encryptedStreamLength(size) : size);
         var copiedObject = ActiveS3Object.create(
                 targetKey,
                 effectiveStorageClass,
                 effectiveMetadata,
-                null,
+                destEncryption,
                 ObjectChecksum.of(java.util.Set.of()),
                 storageStreamSize)
             .withEtag(sourceEntry.etag() != null ? sourceEntry.etag() : "\"\"")
@@ -560,7 +585,7 @@ public class S3ObjectOperationsHandler {
                     stream = S3CustomerEncryptionSupport.decryptStream(
                         request, sourceEntry.key().bucket(), sourceEntry.key().key(),
                         sourceAccess.verifiedKey(), stream);
-                } else if (sourceIsSseS3) {
+                } else if (sourceIsSseAtRest) {
                     stream = kms.decryptObjectStream(
                         sourceEntry.key().bucket(), sourceEntry.key().key(), stream, bufferFactory);
                 }
@@ -569,11 +594,13 @@ public class S3ObjectOperationsHandler {
                             request, targetKey.bucket(), targetKey.key(),
                             destCustomerKeyOpt.get(), stream, copyMeasurements)
                         .doOnComplete(copyMeasurements::finish);
-                } else if (destKeepSseS3) {
+                } else if (destUseSseAtRest) {
                     stream = kms.encryptObjectStream(
                             targetKey.bucket(), targetKey.key(), stream, bufferFactory,
                             copyMeasurements::update, null)
                         .doOnComplete(copyMeasurements::finish);
+                } else if (copyMeasurements != null) {
+                    stream = measurePlaintextStream(stream, copyMeasurements);
                 }
                 return objectService.saveVersionedObjectWithContent(
                     copiedObject, stream, effectiveStorageClass);
@@ -601,7 +628,7 @@ public class S3ObjectOperationsHandler {
                                 .contentType(MediaType.APPLICATION_XML)
                                 .header("ETag", etag)
                                 .header("x-amz-copy-source-version-id", sourceEntry.versionId());
-                            S3ResponseBuilder.applyCustomerEncryptionHeadersIfPresent(builder, effectiveMetadata);
+                            applyCopyDestinationEncryptionHeaders(builder, destSse, effectiveMetadata);
                             if (result.versionId() != null && !result.versionId().isBlank()) {
                                 builder.header("x-amz-version-id", result.versionId());
                             }
@@ -633,9 +660,11 @@ public class S3ObjectOperationsHandler {
                 sourceAccess.status(), sourceAccess.errorCode(), sourceAccess.message());
         }
         var destCustomerKeyOpt = S3CustomerEncryptionSupport.destinationCustomerKey(request);
+        if (destCustomerKeyOpt.isPresent() && S3BucketConfigHandler.isSseCBlocked(targetBucket)) {
+            return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                "SSE-C is blocked on this bucket");
+        }
         var checksum = sourceObject.checksum();
-        var encryption = (sourceAccess.verifiedKey() != null || destCustomerKeyOpt.isPresent())
-            ? null : sourceObject.encryption();
         var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
         var baseMetadata = "REPLACE".equals(directive)
             ? extractReplacementCopyMetadata(request)
@@ -649,61 +678,77 @@ public class S3ObjectOperationsHandler {
             .filter(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::isInstance)
             .map(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::cast)
             .orElse(null);
-        boolean sourceIsSseS3 = kms != null && "1".equals(
+        boolean sourceIsSseAtRest = kms != null && "1".equals(
             sourceObject.userMetadata().get(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY));
-        boolean destKeepSseS3 = sourceIsSseS3 && destCustomerKeyOpt.isEmpty();
-        if (sourceIsSseS3 && destCustomerKeyOpt.isPresent()) {
-            effectiveMetadata.remove(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY);
-            effectiveMetadata.remove("x-magrathea-internal-sse-algo");
-            effectiveMetadata.remove("x-magrathea-internal-sse-kms-key-id");
+        DestSseTarget destSse = resolveCopyDestinationSse(request, targetBucket, destCustomerKeyOpt);
+        boolean destUseSseAtRest = kms != null && destSse.isServerSideAtRest();
+        com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration destEncryption = null;
+        if (destSse.isServerSideAtRest()) {
+            if (destUseSseAtRest) {
+                effectiveMetadata.put(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY, "1");
+            }
+            effectiveMetadata.put("x-magrathea-internal-sse-algo", destSse.sseAlgo());
+            if (destSse.kmsKeyId() != null) {
+                effectiveMetadata.put("x-magrathea-internal-sse-kms-key-id", destSse.kmsKeyId());
+            }
+            destEncryption = buildServerEncryptionConfig(destSse.sseAlgo(), destSse.kmsKeyId());
         }
-        var copyMeasurements = (destCustomerKeyOpt.isPresent() || destKeepSseS3)
+        var copyMeasurements = (destCustomerKeyOpt.isPresent() || destUseSseAtRest
+                || sourceAccess.verifiedKey() != null || sourceIsSseAtRest)
             ? S3ServerSideEncryptionWebFilter.PlaintextMeasurements.streaming()
             : null;
         long storageStreamSize = destCustomerKeyOpt.isPresent()
             ? S3CustomerEncryptionSupport.encryptedStreamLength(request, size)
-            : (destKeepSseS3 ? kms.encryptedStreamLength(size) : size);
+            : (destUseSseAtRest ? kms.encryptedStreamLength(size) : size);
         var copiedObject = ActiveS3Object.create(
                 targetKey,
                 effectiveStorageClass,
                 effectiveMetadata,
-                encryption,
+                destEncryption,
                 checksum != null ? checksum : ObjectChecksum.of(java.util.Set.of()),
                 storageStreamSize)
             .withEtag(sourceObject.etag() != null ? sourceObject.etag() : "\"\"")
             .withObjectTags(resolvedTags);
 
         var bufferFactory = request.exchange().getResponse().bufferFactory();
-        Flux<DataBuffer> copyStream = objectService.getContent(sourceObject.key());
+        Flux<DataBuffer> decryptedSource = objectService.getContent(sourceObject.key());
         if (sourceAccess.verifiedKey() != null) {
-            copyStream = S3CustomerEncryptionSupport.decryptStream(
+            decryptedSource = S3CustomerEncryptionSupport.decryptStream(
                 request, sourceObject.key().bucket(), sourceObject.key().key(),
-                sourceAccess.verifiedKey(), copyStream);
-        } else if (sourceIsSseS3) {
-            copyStream = kms.decryptObjectStream(
-                sourceObject.key().bucket(), sourceObject.key().key(), copyStream, bufferFactory);
+                sourceAccess.verifiedKey(), decryptedSource);
+        } else if (sourceIsSseAtRest) {
+            decryptedSource = kms.decryptObjectStream(
+                sourceObject.key().bucket(), sourceObject.key().key(), decryptedSource, bufferFactory);
         }
-        if (destCustomerKeyOpt.isPresent()) {
-            copyStream = S3CustomerEncryptionSupport.encryptStream(
-                    request, targetKey.bucket(), targetKey.key(),
-                    destCustomerKeyOpt.get(), copyStream, copyMeasurements)
-                .doOnComplete(copyMeasurements::finish);
-        } else if (destKeepSseS3) {
-            copyStream = kms.encryptObjectStream(
-                    targetKey.bucket(), targetKey.key(), copyStream, bufferFactory,
-                    copyMeasurements::update, null)
-                .doOnComplete(copyMeasurements::finish);
-        }
+        boolean selfCopy = sourceObject.key().equals(targetKey);
+        Mono<Flux<DataBuffer>> readyPlaintextMono = selfCopy
+            ? decryptedSource.collectList().map(Flux::fromIterable)
+            : Mono.just(decryptedSource);
 
-        return objectService.saveVersionedObjectWithContent(
-                copiedObject,
-                copyStream,
-                effectiveStorageClass)
+        return readyPlaintextMono.flatMap(plaintextStream -> {
+                Flux<DataBuffer> copyStream = plaintextStream;
+                if (destCustomerKeyOpt.isPresent()) {
+                    copyStream = S3CustomerEncryptionSupport.encryptStream(
+                            request, targetKey.bucket(), targetKey.key(),
+                            destCustomerKeyOpt.get(), copyStream, copyMeasurements)
+                        .doOnComplete(copyMeasurements::finish);
+                } else if (destUseSseAtRest) {
+                    copyStream = kms.encryptObjectStream(
+                            targetKey.bucket(), targetKey.key(), copyStream, bufferFactory,
+                            copyMeasurements::update, null)
+                        .doOnComplete(copyMeasurements::finish);
+                } else if (copyMeasurements != null) {
+                    copyStream = measurePlaintextStream(copyStream, copyMeasurements);
+                }
+                return objectService.saveVersionedObjectWithContent(
+                    copiedObject,
+                    copyStream,
+                    effectiveStorageClass);
+            })
             .flatMap(result -> persistComputedUploadMeasurements(result.object(), copyMeasurements)
                 .map(saved -> new ReactiveObjectService.VersionedObjectResult(saved, result.versionId())))
             .flatMap(result -> {
                 var savedObj = result.object();
-                // Use the ETag computed by the repository; fall back to source ETag or empty
                 var etag = savedObj.etag() != null ? savedObj.etag()
                     : (sourceObject.etag() != null ? sourceObject.etag() : "\"\"");
                 return persistObjectAclAfterWrite(request, targetBucket, targetKey, result.versionId())
@@ -722,7 +767,7 @@ public class S3ObjectOperationsHandler {
                             var builder = ServerResponse.ok()
                                 .contentType(MediaType.APPLICATION_XML)
                                 .header("ETag", etag);
-                            S3ResponseBuilder.applyCustomerEncryptionHeadersIfPresent(builder, effectiveMetadata);
+                            applyCopyDestinationEncryptionHeaders(builder, destSse, effectiveMetadata);
                             if (result.versionId() != null && !result.versionId().isBlank()) {
                                 builder.header("x-amz-version-id", result.versionId());
                             }
@@ -847,6 +892,88 @@ public class S3ObjectOperationsHandler {
             });
     }
 
+    private record DestSseTarget(String mode, String sseAlgo, String kmsKeyId) {
+        boolean isServerSideAtRest() {
+            return "SSE-S3".equals(mode) || "SSE-KMS".equals(mode);
+        }
+    }
+
+    private static DestSseTarget resolveCopyDestinationSse(
+            ServerRequest request,
+            Bucket targetBucket,
+            Optional<S3CustomerEncryptionSupport.ValidatedCustomerKey> destCustomerKeyOpt) {
+        if (destCustomerKeyOpt.isPresent()) {
+            return new DestSseTarget("SSE-C", null, null);
+        }
+        String reqSse = request.headers().firstHeader("x-amz-server-side-encryption");
+        String reqKms = request.headers().firstHeader("x-amz-server-side-encryption-aws-kms-key-id");
+        var bucketDefaultOpt = (targetBucket != null && targetBucket.bucketConfig() != null)
+            ? targetBucket.bucketConfig().getEncryptionConfiguration()
+                .filter(com.example.magrathea.objectstore.domain.valueobject.BucketEncryptionConfiguration::hasEncryption)
+            : Optional.<com.example.magrathea.objectstore.domain.valueobject.BucketEncryptionConfiguration>empty();
+        if (reqSse != null && !reqSse.isBlank()) {
+            boolean isKms = "aws:kms".equals(reqSse) || "aws:kms:dsse".equals(reqSse);
+            String effKms = null;
+            if (isKms) {
+                if (reqKms != null && !reqKms.isBlank()) {
+                    effKms = reqKms.trim();
+                } else if (bucketDefaultOpt.isPresent()
+                        && bucketDefaultOpt.get().kmsKeyId() != null
+                        && !bucketDefaultOpt.get().kmsKeyId().isBlank()) {
+                    effKms = bucketDefaultOpt.get().kmsKeyId();
+                } else {
+                    effKms = "default-kms-key";
+                }
+            }
+            return new DestSseTarget(isKms ? "SSE-KMS" : "SSE-S3", reqSse.trim(), effKms);
+        }
+        if (bucketDefaultOpt.isPresent()) {
+            var cfg = bucketDefaultOpt.get();
+            boolean isKms = "aws:kms".equalsIgnoreCase(cfg.algorithm()) || "AWS_KMS".equalsIgnoreCase(cfg.algorithm());
+            String algo = isKms ? "aws:kms" : "AES256";
+            String effKms = isKms
+                ? (cfg.kmsKeyId() != null && !cfg.kmsKeyId().isBlank() ? cfg.kmsKeyId() : "default-kms-key")
+                : null;
+            return new DestSseTarget(isKms ? "SSE-KMS" : "SSE-S3", algo, effKms);
+        }
+        return new DestSseTarget("NONE", null, null);
+    }
+
+    private static com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration buildServerEncryptionConfig(
+            String sseAlgo, String kmsKeyId) {
+        var algo = ("aws:kms".equals(sseAlgo) || "aws:kms:dsse".equals(sseAlgo))
+            ? com.example.magrathea.objectstore.domain.valueobject.EncryptionAlgorithm.AWS_KMS
+            : com.example.magrathea.objectstore.domain.valueobject.EncryptionAlgorithm.AES256;
+        var keyRef = (kmsKeyId != null && !kmsKeyId.isBlank())
+            ? com.example.magrathea.objectstore.domain.valueobject.EncryptionKeyReference.of(kmsKeyId)
+            : null;
+        return com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration.of(algo, keyRef, null);
+    }
+
+    private static void applyCopyDestinationEncryptionHeaders(
+            ServerResponse.BodyBuilder builder, DestSseTarget destSse, Map<String, String> effectiveMetadata) {
+        if ("SSE-C".equals(destSse.mode())) {
+            S3ResponseBuilder.applyCustomerEncryptionHeadersIfPresent(builder, effectiveMetadata);
+        } else if (destSse.isServerSideAtRest()) {
+            builder.header(S3Header.X_AMZ_SERVER_SIDE_ENCRYPTION.headerName(), destSse.sseAlgo());
+            if (destSse.kmsKeyId() != null && !destSse.kmsKeyId().isBlank()) {
+                builder.header(S3Header.X_AMZ_SERVER_SIDE_ENCRYPTION_AWS_KMS_KEY_ID.headerName(), destSse.kmsKeyId());
+            }
+        }
+    }
+
+    private static Flux<DataBuffer> measurePlaintextStream(
+            Flux<DataBuffer> source, S3ServerSideEncryptionWebFilter.PlaintextMeasurements measurements) {
+        return source.doOnNext(buf -> {
+            int readable = buf.readableByteCount();
+            if (readable > 0) {
+                byte[] copy = new byte[readable];
+                buf.slice(buf.readPosition(), readable).read(copy);
+                measurements.update(copy);
+            }
+        }).doOnComplete(measurements::finish);
+    }
+
     private static Map<String, String> prepareCopiedMetadata(
             Map<String, String> baseMetadata,
             Optional<S3CustomerEncryptionSupport.ValidatedCustomerKey> destCustomerKeyOpt) {
@@ -854,10 +981,10 @@ public class S3ObjectOperationsHandler {
             baseMetadata != null ? baseMetadata : Map.of());
         out.remove(S3CustomerEncryptionSupport.INTERNAL_SSEC_METADATA_KEY);
         out.remove(S3CustomerEncryptionSupport.INTERNAL_SSEC_KEY_MD5_METADATA_KEY);
+        out.remove(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY);
+        out.remove("x-magrathea-internal-sse-algo");
+        out.remove("x-magrathea-internal-sse-kms-key-id");
         destCustomerKeyOpt.ifPresent(destKey -> {
-            out.remove(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY);
-            out.remove("x-magrathea-internal-sse-algo");
-            out.remove("x-magrathea-internal-sse-kms-key-id");
             out.put(S3CustomerEncryptionSupport.INTERNAL_SSEC_METADATA_KEY, "1");
             out.put(S3CustomerEncryptionSupport.INTERNAL_SSEC_KEY_MD5_METADATA_KEY, destKey.md5Base64());
         });
@@ -951,6 +1078,10 @@ public class S3ObjectOperationsHandler {
 
     /** GET /{bucket}/{key} -- GetObject (supports ?versionId=..., Requester Pays, Glacier Restore, Access Logging) */
     public Mono<ServerResponse> getObject(ServerRequest request) {
+        var readSseErr = S3WebSupport.validateReadSseHeaders(request, false);
+        if (readSseErr.isPresent()) {
+            return readSseErr.get();
+        }
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var rangeHeader = request.headers().firstHeader("Range");
         var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
@@ -983,7 +1114,10 @@ public class S3ObjectOperationsHandler {
                                                 ? S3CustomerEncryptionSupport.decryptStream(
                                                     request, objectKey.bucket(), objectKey.key(),
                                                     ssecAccess.verifiedKey(), vc.content())
-                                                : vc.content();
+                                                : ((rangeHeader != null && !rangeHeader.isBlank())
+                                                    ? decryptServerSideStreamIfNeeded(
+                                                        request, objectKey, entry.userMetadata(), vc.content())
+                                                    : vc.content());
                                             return evaluateVersionConditionals(entry, request, false,
                                                 () -> cancelUnusedDeferredStream(readableContent),
                                                 () -> S3WebSupport.loadObjectLockResponseHeaders(
@@ -1026,6 +1160,14 @@ public class S3ObjectOperationsHandler {
                         return objectService.getIntegrityVerifiedObjectWithContent(objectKey)
                             .flatMap(oc -> {
                                 var obj = oc.object();
+                                var earlyPartNumberOpt = request.queryParam("partNumber").filter(v -> !v.isBlank());
+                                if (earlyPartNumberOpt.isPresent()) {
+                                    var earlyPartErr = validatePartNumberBounds(obj, earlyPartNumberOpt.get(), false);
+                                    if (earlyPartErr != null) {
+                                        DataBufferUtilsRelease(oc.content());
+                                        return earlyPartErr;
+                                    }
+                                }
                                 var ssecAccess = S3CustomerEncryptionSupport.checkReadAccess(
                                     request, obj.userMetadata());
                                 if (!ssecAccess.allowed()) {
@@ -1060,7 +1202,11 @@ public class S3ObjectOperationsHandler {
                                                                     ? S3CustomerEncryptionSupport.decryptStream(
                                                                         request, objectKey.bucket(), objectKey.key(),
                                                                         ssecAccess.verifiedKey(), oc.content())
-                                                                    : oc.content();
+                                                                    : ((partNumberOpt.isPresent()
+                                                                            || (rangeHeader != null && !rangeHeader.isBlank()))
+                                                                        ? decryptServerSideStreamIfNeeded(
+                                                                            request, objectKey, obj.userMetadata(), oc.content())
+                                                                        : oc.content());
                                                                 if (partNumberOpt.isPresent()) {
                                                                     return servePartNumber(
                                                                         obj, bodyStream, partNumberOpt.get(),
@@ -1241,11 +1387,40 @@ public class S3ObjectOperationsHandler {
             .header("Content-Range", "bytes " + start + "-" + effectiveEnd + "/" + total)
             .header("Content-Length", String.valueOf(rangeLength));
         S3ResponseBuilder.applyCustomerEncryptionHeadersIfPresent(builder, userMetadata);
+        if (userMetadata != null
+                && "1".equals(userMetadata.get(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY))) {
+            String sseAlgo = userMetadata.get("x-magrathea-internal-sse-algo");
+            builder.header("x-amz-server-side-encryption",
+                (sseAlgo != null && !sseAlgo.isBlank()) ? sseAlgo : "AES256");
+            String kmsKeyId = userMetadata.get("x-magrathea-internal-sse-kms-key-id");
+            if (kmsKeyId != null && !kmsKeyId.isBlank()) {
+                builder.header("x-amz-server-side-encryption-aws-kms-key-id", kmsKeyId);
+            }
+        }
         if (versionId != null && !versionId.isBlank()) {
             builder.header("x-amz-version-id", versionId);
         }
         return builder.body(BodyInserters.fromDataBuffers(
             S3StreamingBody.sliceRange(content, start, effectiveEnd)));
+    }
+
+    private static Flux<DataBuffer> decryptServerSideStreamIfNeeded(
+            ServerRequest request, ObjectKey objectKey, Map<String, String> userMetadata, Flux<DataBuffer> rawStream) {
+        if (userMetadata == null
+                || !"1".equals(userMetadata.get(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY))) {
+            return rawStream;
+        }
+        var kms = request.attribute(S3CustomerEncryptionSupport.KMS_SERVICE_ATTRIBUTE)
+            .filter(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::isInstance)
+            .map(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::cast)
+            .orElse(null);
+        if (kms == null) {
+            return rawStream;
+        }
+        request.exchange().getAttributes().put(
+            S3ServerSideEncryptionWebFilter.ALREADY_DECRYPTED_ATTRIBUTE, Boolean.TRUE);
+        return kms.decryptObjectStream(
+            objectKey.bucket(), objectKey.key(), rawStream, request.exchange().getResponse().bufferFactory());
     }
 
     // ─────────────────────────────────────────────────────
@@ -1254,6 +1429,10 @@ public class S3ObjectOperationsHandler {
 
     /** HEAD /{bucket}/{key} -- HeadObject (supports ?versionId=..., Requester Pays, Glacier x-amz-restore) */
     public Mono<ServerResponse> headObject(ServerRequest request) {
+        var readSseErr = S3WebSupport.validateReadSseHeaders(request, true);
+        if (readSseErr.isPresent()) {
+            return readSseErr.get();
+        }
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
         return resolveBucketOptional(request, objectKey.bucket())
@@ -1341,6 +1520,38 @@ public class S3ObjectOperationsHandler {
             });
     }
 
+    private static Mono<ServerResponse> validatePartNumberBounds(
+            S3Object obj, String rawPartNumber, boolean isHead) {
+        int partNumber;
+        try {
+            partNumber = Integer.parseInt(rawPartNumber.trim());
+        } catch (NumberFormatException ex) {
+            return isHead
+                ? ServerResponse.status(HttpStatus.BAD_REQUEST).build()
+                : S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument", "Invalid partNumber");
+        }
+        if (partNumber < 1 || partNumber > 10_000) {
+            return isHead
+                ? ServerResponse.status(HttpStatus.BAD_REQUEST).build()
+                : S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument", "Invalid partNumber");
+        }
+        Map<String, String> meta = obj.userMetadata() != null ? obj.userMetadata() : Map.of();
+        String rawParts = meta.get("x-magrathea-internal-mp-parts");
+        if (rawParts != null && !rawParts.isBlank()) {
+            String[] tokens = rawParts.split(",");
+            if (partNumber > tokens.length) {
+                return isHead
+                    ? ServerResponse.status(HttpStatus.BAD_REQUEST).build()
+                    : S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidPart", "The requested partNumber is invalid");
+            }
+        } else if (partNumber > 1) {
+            return isHead
+                ? ServerResponse.status(HttpStatus.BAD_REQUEST).build()
+                : S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidPart", "The requested partNumber is invalid");
+        }
+        return null;
+    }
+
     private Mono<ServerResponse> servePartNumber(
             S3Object obj, Flux<DataBuffer> content, String rawPartNumber,
             String versionId, boolean isHead) {
@@ -1395,6 +1606,18 @@ public class S3ObjectOperationsHandler {
             .header("ETag", obj.etag() != null ? obj.etag() : "\"\"")
             .header("Content-Length", String.valueOf(partSize))
             .header("Content-Type", meta.getOrDefault("x-magrathea-internal-content-type", "application/octet-stream"));
+        S3ResponseBuilder.applyCustomerEncryptionHeadersIfPresent(builder, meta);
+        String sseAlgo = meta.get("x-magrathea-internal-sse-algo");
+        if (sseAlgo != null && !sseAlgo.isBlank()) {
+            builder.header("x-amz-server-side-encryption", sseAlgo);
+            String kmsKey = meta.get("x-magrathea-internal-sse-kms-key-id");
+            if (kmsKey != null && !kmsKey.isBlank()) {
+                builder.header("x-amz-server-side-encryption-aws-kms-key-id", kmsKey);
+            }
+            if (!isHead && "1".equals(meta.get(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY))) {
+                builder.header(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY, "1");
+            }
+        }
         if (total > 0 && partSize > 0) {
             builder.header("Content-Range", "bytes " + start + "-" + end + "/" + total);
         }

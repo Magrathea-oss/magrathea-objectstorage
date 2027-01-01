@@ -125,6 +125,16 @@ public class S3MultipartHandler {
         if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
             return xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument", "Invalid x-amz-acl header value");
         }
+        boolean isAuthenticatedInit = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
+        if (isAuthenticatedInit) {
+            var sseErr = S3WebSupport.validateWriteSseHeaders(request);
+            if (sseErr.isPresent()) {
+                return sseErr.get();
+            }
+        }
+        var destSseCOpt = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
+            .destinationCustomerKey(request);
         Map<String, String> inlineTags;
         try {
             inlineTags = S3RequestExtractor.extractObjectTagging(request, true);
@@ -141,9 +151,10 @@ public class S3MultipartHandler {
         putHeaderIfPresent(request, initMetadata, "Expires", "x-magrathea-internal-expires");
         putHeaderIfPresent(request, initMetadata, "Content-Disposition", "x-magrathea-internal-content-disposition");
         putHeaderIfPresent(request, initMetadata, "Content-Language", "x-magrathea-internal-content-language");
-        String contentEncoding = request.headers().firstHeader("Content-Encoding");
-        if (contentEncoding != null && !contentEncoding.isBlank() && !"aws-chunked".equalsIgnoreCase(contentEncoding.trim())) {
-            initMetadata.put("x-magrathea-internal-content-encoding", contentEncoding.trim());
+        String contentEncoding = com.example.magrathea.s3api.security.S3AuthenticatedRequestDecorationWebFilter
+            .stripAwsChunkedContentEncoding(request.headers().firstHeader("Content-Encoding"));
+        if (contentEncoding != null && !contentEncoding.isBlank()) {
+            initMetadata.put("x-magrathea-internal-content-encoding", contentEncoding);
         }
         String checksumAlgo = request.headers().firstHeader("x-amz-checksum-algorithm");
         var uploadId = UploadId.generate();
@@ -198,6 +209,27 @@ public class S3MultipartHandler {
                     if (hasLockHeaders && bucketService != null && foundBucket == null) {
                         return xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found");
                     }
+                    if (destSseCOpt.isPresent() && S3BucketConfigHandler.isSseCBlocked(foundBucket)) {
+                        return xmlError(HttpStatus.FORBIDDEN, "AccessDenied", "SSE-C is blocked on this bucket");
+                    }
+                    S3MultipartPartStore.UploadEncryptionSpec encSpec = resolveMultipartEncryptionSpec(
+                        request, foundBucket, destSseCOpt);
+                    if ("SSE-C".equals(encSpec.mode())) {
+                        initMetadata.put(
+                            com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.INTERNAL_SSEC_METADATA_KEY,
+                            "1");
+                        initMetadata.put(
+                            com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.INTERNAL_SSEC_KEY_MD5_METADATA_KEY,
+                            encSpec.ssecKeyMd5B64());
+                    } else if ("SSE-S3".equals(encSpec.mode()) || "SSE-KMS".equals(encSpec.mode())) {
+                        initMetadata.put(
+                            com.example.magrathea.s3api.security.S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY,
+                            "1");
+                        initMetadata.put("x-magrathea-internal-sse-algo", encSpec.sseAlgo());
+                        if (encSpec.kmsKeyId() != null && !encSpec.kmsKeyId().isBlank()) {
+                            initMetadata.put("x-magrathea-internal-sse-kms-key-id", encSpec.kmsKeyId());
+                        }
+                    }
                     if (hasLockHeaders && foundBucket != null) {
                         var validation = S3WebSupport.validateUploadObjectLockHeaders(
                             foundBucket, rawMode, rawUntil, rawHold);
@@ -226,7 +258,20 @@ public class S3MultipartHandler {
                             }
                             partStore.recordUploadOwnershipAcl(uploadId,
                                 new S3MultipartPartStore.UploadOwnershipAcl(initiator, effectiveOwner, aclPolicy));
-                            return proceed.get();
+                            partStore.recordUploadEncryption(uploadId, encSpec);
+                            return proceed.get().flatMap(resp -> {
+                                // proceed already returned response; wrap with SSE headers when encrypted
+                                if ("NONE".equals(encSpec.mode())) {
+                                    return Mono.just(resp);
+                                }
+                                var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
+                                if (checksumAlgo != null && !checksumAlgo.isBlank()) {
+                                    builder.header("x-amz-checksum-algorithm", checksumAlgo.trim());
+                                }
+                                applyMultipartEncryptionHeaders(builder, encSpec);
+                                return builder.bodyValue(InitiateMultipartUploadQuery.from(
+                                    bucket, key, uploadId.value()));
+                            });
                         }));
                 });
             });
@@ -307,43 +352,82 @@ public class S3MultipartHandler {
                     if (!upload.isActive()) {
                         return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
                     }
-                    if (decodedSource.versionId() != null) {
-                        return objectService.getObjectVersion(sourceObjectKey, decodedSource.versionId())
-                            .flatMap(sourceEntry -> {
-                                if (sourceEntry.deleteMarker()) {
-                                    return xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
-                                        "The source of a copy request may not specifically refer to a delete marker by version id.");
+                    var encSpec = partStore.resolveUploadEncryption(uploadId)
+                        .orElse(S3MultipartPartStore.UploadEncryptionSpec.NONE);
+                    var destSseCOpt = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
+                        .destinationCustomerKey(request);
+                    Mono<java.util.Optional<Bucket>> destBucketMono = bucketService != null
+                        ? bucketService.findByName(upload.key().bucket())
+                            .map(java.util.Optional::of).defaultIfEmpty(java.util.Optional.empty())
+                        : Mono.just(java.util.Optional.empty());
+                    return destBucketMono.flatMap(destBucketOpt -> {
+                        if (("SSE-C".equals(encSpec.mode()) || destSseCOpt.isPresent())
+                                && S3BucketConfigHandler.isSseCBlocked(destBucketOpt.orElse(null))) {
+                            return xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                                "SSE-C is blocked on this bucket");
+                        }
+                        if ("SSE-C".equals(encSpec.mode())) {
+                            if (destSseCOpt.isEmpty()
+                                    || !encSpec.ssecKeyMd5B64().equals(destSseCOpt.get().md5Base64())) {
+                                return xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                    "UploadPartCopy on an SSE-C multipart upload must provide the matching customer encryption key");
+                            }
+                        } else if (destSseCOpt.isPresent()) {
+                            return xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                "SSE-C headers are not valid for a non-SSE-C multipart upload");
+                        }
+                        if (decodedSource.versionId() != null) {
+                            return objectService.getObjectVersion(sourceObjectKey, decodedSource.versionId())
+                                .flatMap(sourceEntry -> {
+                                    if (sourceEntry.deleteMarker()) {
+                                        return xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+                                            "The source of a copy request may not specifically refer to a delete marker by version id.");
+                                    }
+                                    var srcAccess = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
+                                        .checkCopySourceAccess(request, sourceEntry.userMetadata());
+                                    if (!srcAccess.allowed()) {
+                                        return xmlError(srcAccess.status(), srcAccess.errorCode(), srcAccess.message());
+                                    }
+                                    var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
+                                        request, sourceEntry.etag(), sourceEntry.lastModified());
+                                    if (conditionFailure.isPresent()) {
+                                        return conditionFailure.get();
+                                    }
+                                    return copyPartFromResolvedSource(
+                                        request, upload, targetPartNumber, rangeHeader, sourceEntry.size(),
+                                        sourceObjectKey, sourceEntry.userMetadata(), srcAccess,
+                                        encSpec, destSseCOpt.orElse(null),
+                                        () -> objectService.getIntegrityVerifiedVersionWithContent(
+                                                sourceObjectKey, decodedSource.versionId())
+                                            .flatMapMany(ReactiveObjectService.VersionedObjectWithContent::content),
+                                        decodedSource.versionId(), isAuthenticated);
+                                })
+                                .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                    "The specified version does not exist."));
+                        }
+                        return objectService.getObject(sourceObjectKey)
+                            .flatMap(sourceObject -> {
+                                var srcAccess = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
+                                    .checkCopySourceAccess(request, sourceObject.userMetadata());
+                                if (!srcAccess.allowed()) {
+                                    return xmlError(srcAccess.status(), srcAccess.errorCode(), srcAccess.message());
                                 }
                                 var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
-                                    request, sourceEntry.etag(), sourceEntry.lastModified());
+                                    request, sourceObject.etag(), sourceObject.createdAt());
                                 if (conditionFailure.isPresent()) {
                                     return conditionFailure.get();
                                 }
                                 return copyPartFromResolvedSource(
-                                    upload, targetPartNumber, rangeHeader, sourceEntry.size(),
-                                    () -> objectService.getIntegrityVerifiedVersionWithContent(
-                                            sourceObjectKey, decodedSource.versionId())
-                                        .flatMapMany(ReactiveObjectService.VersionedObjectWithContent::content),
-                                    decodedSource.versionId(), isAuthenticated);
+                                    request, upload, targetPartNumber, rangeHeader, sourceObject.size(),
+                                    sourceObjectKey, sourceObject.userMetadata(), srcAccess,
+                                    encSpec, destSseCOpt.orElse(null),
+                                    () -> objectService.getContent(sourceObjectKey),
+                                    null, isAuthenticated);
                             })
-                            .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
-                                "The specified version does not exist."));
-                    }
-                    return objectService.getObject(sourceObjectKey)
-                        .flatMap(sourceObject -> {
-                            var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
-                                request, sourceObject.etag(), sourceObject.createdAt());
-                            if (conditionFailure.isPresent()) {
-                                return conditionFailure.get();
-                            }
-                            return copyPartFromResolvedSource(
-                                upload, targetPartNumber, rangeHeader, sourceObject.size(),
-                                () -> objectService.getContent(sourceObjectKey),
-                                null, isAuthenticated);
-                        })
-                        .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                            .contentType(MediaType.APPLICATION_XML)
-                            .bodyValue(ErrorQuery.from("NoSuchKey", "Copy source not found")));
+                            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
+                                .contentType(MediaType.APPLICATION_XML)
+                                .bodyValue(ErrorQuery.from("NoSuchKey", "Copy source not found")));
+                    });
                 })
                 .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.APPLICATION_XML)
@@ -351,10 +435,16 @@ public class S3MultipartHandler {
     }
 
     private Mono<ServerResponse> copyPartFromResolvedSource(
+            ServerRequest request,
             MultipartUpload upload,
             PartNumber targetPartNumber,
             String rangeHeader,
             long sourceSize,
+            ObjectKey sourceObjectKey,
+            Map<String, String> sourceMetadata,
+            com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.ReadAccessDecision srcAccess,
+            S3MultipartPartStore.UploadEncryptionSpec destEncSpec,
+            com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.ValidatedCustomerKey destSseCKey,
             Supplier<Flux<DataBuffer>> contentSupplier,
             String sourceVersionId,
             boolean isAuthenticated) {
@@ -385,24 +475,54 @@ public class S3MultipartHandler {
             return xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
                 "The copied part exceeds the configured maximum allowed part size");
         }
+        var kms = request.attribute(com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.KMS_SERVICE_ATTRIBUTE)
+            .filter(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::isInstance)
+            .map(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::cast)
+            .orElse(null);
+        var bufferFactory = request.exchange().getResponse().bufferFactory();
         Flux<DataBuffer> content = contentSupplier.get();
+        if (srcAccess != null && srcAccess.verifiedKey() != null) {
+            content = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.decryptStream(
+                request, sourceObjectKey.bucket(), sourceObjectKey.key(), srcAccess.verifiedKey(), content);
+        } else if (kms != null && sourceMetadata != null
+                && "1".equals(sourceMetadata.get(
+                    com.example.magrathea.s3api.security.S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY))) {
+            content = kms.decryptObjectStream(
+                sourceObjectKey.bucket(), sourceObjectKey.key(), content, bufferFactory);
+        }
         if (range != null) {
             content = S3StreamingBody.sliceRange(content, range.start(), range.end());
         }
+        boolean encryptDest = !"NONE".equals(destEncSpec.mode());
+        var measurements = encryptDest
+            ? com.example.magrathea.s3api.security.S3ServerSideEncryptionWebFilter.PlaintextMeasurements.streaming()
+            : null;
+        if ("SSE-C".equals(destEncSpec.mode()) && destSseCKey != null) {
+            content = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.encryptStream(
+                    request, upload.key().bucket(), upload.key().key(), destSseCKey, content, measurements)
+                .doOnComplete(measurements::finish);
+        } else if (("SSE-S3".equals(destEncSpec.mode()) || "SSE-KMS".equals(destEncSpec.mode())) && kms != null) {
+            content = kms.encryptObjectStream(
+                    upload.key().bucket(), upload.key().key(), content, bufferFactory,
+                    measurements::update, null)
+                .doOnComplete(measurements::finish);
+        }
         return partStore.savePart(upload, targetPartNumber, content)
             .flatMap(storedPart -> {
+                String effectiveEtag = measurements != null ? measurements.etag() : storedPart.etag();
+                long effectiveSize = measurements != null ? measurements.length() : storedPart.size();
                 var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
-                    targetPartNumber, storedPart.etag(), storedPart.size());
-                var updated = upload.withPart(part);
-                return multipartUploadService.saveUpload(updated)
+                    targetPartNumber, effectiveEtag, effectiveSize);
+                return recordUploadedPartSerialized(upload.uploadId(), part)
                     .then(Mono.defer(() -> {
                         var builder = ServerResponse.ok()
-                            .header("ETag", storedPart.etag())
+                            .header("ETag", effectiveEtag)
                             .contentType(MediaType.APPLICATION_XML);
                         if (sourceVersionId != null && !sourceVersionId.isBlank()) {
                             builder.header("x-amz-copy-source-version-id", sourceVersionId);
                         }
-                        return builder.bodyValue(UploadPartCopyResultQuery.from(storedPart.etag()));
+                        applyMultipartEncryptionHeaders(builder, destEncSpec);
+                        return builder.bodyValue(UploadPartCopyResultQuery.from(effectiveEtag));
                     }));
             });
     }
@@ -441,33 +561,91 @@ public class S3MultipartHandler {
                     if (!upload.isActive()) {
                         return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
                     }
-                    var declaredChecksum = S3RequestExtractor.extractChecksum(request);
-                    boolean enforceAllChecksums = request.headers().firstHeader("Authorization") != null
-                        || request.queryParam("X-Amz-Signature").isPresent();
-                    var verifiedPartBody = S3DeclaredChecksumStreamValidator.wrap(
-                        request.bodyToFlux(DataBuffer.class), declaredChecksum, enforceAllChecksums);
-                    return partStore.savePart(upload, PartNumber.of(partNumber), verifiedPartBody)
-                        .flatMap(storedPart -> {
-                            var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
-                                PartNumber.of(partNumber), storedPart.etag(), storedPart.size()
-                            );
-                            return recordUploadedPartSerialized(uploadId, part)
-                                .then(Mono.defer(() -> {
-                                    var respBuilder = ServerResponse.ok()
-                                        .header("ETag", storedPart.etag())
-                                        .contentType(MediaType.APPLICATION_XML);
-                                    if (declaredChecksum != null && declaredChecksum.checksums() != null) {
-                                        for (var cv : declaredChecksum.checksums()) {
-                                            if (cv.algorithm() != com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.MD5) {
-                                                respBuilder.header(
-                                                    "x-amz-checksum-" + cv.algorithm().apiName(),
-                                                    cv.base64Value());
-                                            }
+                    var encSpec = partStore.resolveUploadEncryption(uploadId)
+                        .orElse(S3MultipartPartStore.UploadEncryptionSpec.NONE);
+                    var destSseCOpt = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
+                        .destinationCustomerKey(request);
+                    Mono<java.util.Optional<Bucket>> destBucketMono = bucketService != null
+                        ? bucketService.findByName(upload.key().bucket())
+                            .map(java.util.Optional::of).defaultIfEmpty(java.util.Optional.empty())
+                        : Mono.just(java.util.Optional.empty());
+                    return destBucketMono.flatMap(destBucketOpt -> {
+                        if (("SSE-C".equals(encSpec.mode()) || destSseCOpt.isPresent())
+                                && S3BucketConfigHandler.isSseCBlocked(destBucketOpt.orElse(null))) {
+                            return xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                                "SSE-C is blocked on this bucket");
+                        }
+                        if ("SSE-C".equals(encSpec.mode())) {
+                            if (destSseCOpt.isEmpty()
+                                    || !encSpec.ssecKeyMd5B64().equals(destSseCOpt.get().md5Base64())) {
+                                return xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                    "UploadPart on an SSE-C multipart upload must provide the matching customer encryption key");
+                            }
+                        } else if (destSseCOpt.isPresent()) {
+                            return xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                "SSE-C headers are not valid for a non-SSE-C multipart upload");
+                        }
+                        var declaredChecksum = S3RequestExtractor.extractChecksum(request);
+                        boolean enforceAllChecksums = request.headers().firstHeader("Authorization") != null
+                            || request.queryParam("X-Amz-Signature").isPresent();
+                        Flux<DataBuffer> bodyStream = S3DeclaredChecksumStreamValidator.wrap(
+                            request.bodyToFlux(DataBuffer.class), declaredChecksum, enforceAllChecksums);
+                        var kms = request.attribute(
+                                com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.KMS_SERVICE_ATTRIBUTE)
+                            .filter(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::isInstance)
+                            .map(com.example.magrathea.s3api.security.LocalS3KeyManagementService.class::cast)
+                            .orElse(null);
+                        boolean encryptPart = !"NONE".equals(encSpec.mode());
+                        var measurements = encryptPart
+                            ? com.example.magrathea.s3api.security.S3ServerSideEncryptionWebFilter.PlaintextMeasurements.streaming()
+                            : null;
+                        if ("SSE-C".equals(encSpec.mode()) && destSseCOpt.isPresent()) {
+                            bodyStream = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.encryptStream(
+                                    request, upload.key().bucket(), upload.key().key(),
+                                    destSseCOpt.get(), bodyStream, measurements)
+                                .doOnComplete(measurements::finish);
+                        } else if (("SSE-S3".equals(encSpec.mode()) || "SSE-KMS".equals(encSpec.mode())) && kms != null) {
+                            bodyStream = kms.encryptObjectStream(
+                                    upload.key().bucket(), upload.key().key(), bodyStream,
+                                    request.exchange().getResponse().bufferFactory(),
+                                    measurements::update, null)
+                                .doOnComplete(measurements::finish);
+                        }
+                        return partStore.savePart(upload, PartNumber.of(partNumber), bodyStream)
+                            .flatMap(storedPart -> {
+                                String effectiveEtag = measurements != null ? measurements.etag() : storedPart.etag();
+                                long effectiveSize = measurements != null ? measurements.length() : storedPart.size();
+                                if (declaredChecksum != null && declaredChecksum.checksums() != null) {
+                                    var csMap = new java.util.LinkedHashMap<com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm, String>();
+                                    for (var cv : declaredChecksum.checksums()) {
+                                        if (cv.algorithm() != com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.MD5) {
+                                            csMap.put(cv.algorithm(), cv.base64Value());
                                         }
                                     }
-                                    return respBuilder.bodyValue(UploadPartResultQuery.from(storedPart.etag()));
-                                }));
-                        });
+                                    partStore.recordPartChecksums(uploadId, PartNumber.of(partNumber), csMap);
+                                }
+                                var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
+                                    PartNumber.of(partNumber), effectiveEtag, effectiveSize
+                                );
+                                return recordUploadedPartSerialized(uploadId, part)
+                                    .then(Mono.defer(() -> {
+                                        var respBuilder = ServerResponse.ok()
+                                            .header("ETag", effectiveEtag)
+                                            .contentType(MediaType.APPLICATION_XML);
+                                        if (declaredChecksum != null && declaredChecksum.checksums() != null) {
+                                            for (var cv : declaredChecksum.checksums()) {
+                                                if (cv.algorithm() != com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.MD5) {
+                                                    respBuilder.header(
+                                                        "x-amz-checksum-" + cv.algorithm().apiName(),
+                                                        cv.base64Value());
+                                                }
+                                            }
+                                        }
+                                        applyMultipartEncryptionHeaders(respBuilder, encSpec);
+                                        return respBuilder.bodyValue(UploadPartResultQuery.from(effectiveEtag));
+                                    }));
+                            });
+                    });
                 })
                 .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.APPLICATION_XML)
@@ -475,7 +653,9 @@ public class S3MultipartHandler {
                 .onErrorResume(ObjectChecksumMismatchException.class,
                     error -> xmlError(HttpStatus.BAD_REQUEST, "BadDigest", error.getMessage()))
                 .onErrorResume(InvalidObjectChecksumException.class,
-                    error -> xmlError(HttpStatus.BAD_REQUEST, "InvalidDigest", error.getMessage())));
+                    error -> xmlError(HttpStatus.BAD_REQUEST,
+                        request.headers().firstHeader("Content-MD5") == null ? "BadDigest" : "InvalidDigest",
+                        error.getMessage())));
     }
 
     /** POST /{bucket}/{key}?uploadId=... — Complete multipart upload */
@@ -553,19 +733,32 @@ public class S3MultipartHandler {
                                 .collect(Collectors.joining(","));
                             objectMetadata.put("x-magrathea-internal-mp-parts", partSizesCsv);
                             var recordedTags = partStore.resolveUploadTags(uploadId);
+                            var encSpec = partStore.resolveUploadEncryption(uploadId)
+                                .orElse(S3MultipartPartStore.UploadEncryptionSpec.NONE);
+                            var destSseCOpt = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
+                                .destinationCustomerKey(request);
+                            var uploadChecksumAlgoOpt = partStore.resolveUploadChecksumAlgorithm(uploadId);
+                            var compositeChecksum = computeCompositeMultipartChecksum(
+                                uploadId, sortedParts, uploadChecksumAlgoOpt.orElse(null));
+                            var objectChecksum = compositeChecksum != null
+                                ? ObjectChecksum.of(Set.of(compositeChecksum), uploadChecksumAlgoOpt.orElse(null))
+                                : ObjectChecksum.of(Set.of());
+                            var serverEncConfig = ("SSE-S3".equals(encSpec.mode()) || "SSE-KMS".equals(encSpec.mode()))
+                                ? buildMultipartServerEncryptionConfig(encSpec)
+                                : null;
                             var completedObject = ActiveS3Object.create(
                                     objectKey,
                                     effectiveStorageClass,
                                     objectMetadata,
-                                    null,
-                                    ObjectChecksum.of(Set.of()),
+                                    serverEncConfig,
+                                    objectChecksum,
                                     totalSize)
                                 .withEtag(finalEtag)
                                 .withObjectTags(recordedTags);
                             Supplier<Flux<DataBuffer>> lazyFallbackStream = () -> Flux.fromIterable(sortedParts)
                                 .concatMap(part -> partStore.readPart(upload, part.partNumber()), 1);
                             var completed = upload.withCompleted();
-                            var result = CompleteMultipartUploadQuery.from(bucket, key, finalEtag);
+                            var result = buildCompleteMultipartQuery(bucket, key, finalEtag, compositeChecksum);
 
                             final long finalTotalSize = totalSize;
                             var recordedLock = partStore.resolveUploadObjectLock(uploadId);
@@ -575,13 +768,71 @@ public class S3MultipartHandler {
                                     : Mono.just(java.util.Optional.<Bucket>empty()))
                                 .flatMap(bucketOpt -> {
                                     Bucket resolvedBucket = bucketOpt.orElse(null);
+                                    if ("SSE-C".equals(encSpec.mode())
+                                            && S3BucketConfigHandler.isSseCBlocked(resolvedBucket)) {
+                                        return xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                                            "SSE-C is blocked on this bucket");
+                                    }
+                                    if ("SSE-C".equals(encSpec.mode())) {
+                                        if (destSseCOpt.isPresent()
+                                                && !encSpec.ssecKeyMd5B64().equals(destSseCOpt.get().md5Base64())) {
+                                            return xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                                "CompleteMultipartUpload customer encryption key does not match upload key");
+                                        }
+                                        if (destSseCOpt.isEmpty() && uploadChecksumAlgoOpt.isPresent()) {
+                                            return xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                                "SSE-C headers are required to complete a checksummed SSE-C multipart upload");
+                                        }
+                                    } else if (destSseCOpt.isPresent()) {
+                                        return xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                            "SSE-C headers are not valid for a non-SSE-C multipart upload");
+                                    }
                                     S3WebSupport.UploadObjectLockSpec lockSpec = recordedLock
                                         .map(S3WebSupport::parseStoredUploadObjectLock)
                                         .orElseGet(() -> S3WebSupport.validateUploadObjectLockHeaders(
                                             resolvedBucket, request).spec());
                                     return partStore.resolveStitchedParts(upload.uploadId(), sortedParts)
-                                        .flatMap(stitchedParts -> objectService.completeMultipartObject(
-                                            completedObject, stitchedParts, lazyFallbackStream, effectiveStorageClass))
+                                        .flatMap(stitchedParts -> {
+                                            long physicalStitchedSize = stitchedParts.stream()
+                                                .mapToLong(p -> p.size())
+                                                .sum();
+                                            ActiveS3Object objectForComplete =
+                                                (!"NONE".equals(encSpec.mode()) && physicalStitchedSize != finalTotalSize)
+                                                    ? ActiveS3Object.create(
+                                                            objectKey,
+                                                            effectiveStorageClass,
+                                                            objectMetadata,
+                                                            serverEncConfig,
+                                                            objectChecksum,
+                                                            physicalStitchedSize)
+                                                        .withEtag(finalEtag)
+                                                        .withObjectTags(recordedTags)
+                                                    : completedObject;
+                                            return objectService.completeMultipartObject(
+                                                objectForComplete, stitchedParts, lazyFallbackStream, effectiveStorageClass);
+                                        })
+                                        .flatMap(saved -> {
+                                            Mono<ReactiveObjectService.VersionedObjectResult> normalizedMono;
+                                            if (!"NONE".equals(encSpec.mode()) && saved.object() instanceof ActiveS3Object active) {
+                                                var measured = ActiveS3Object.restoreActive(
+                                                        active.key(),
+                                                        active.storageClass(),
+                                                        active.userMetadata(),
+                                                        serverEncConfig != null ? serverEncConfig : active.encryption(),
+                                                        objectChecksum,
+                                                        finalTotalSize,
+                                                        active.createdAt(),
+                                                        active.domainEvents())
+                                                    .withEtag(finalEtag)
+                                                    .withObjectTags(active.objectTags());
+                                                normalizedMono = objectService.saveObject(measured)
+                                                    .map(r -> new ReactiveObjectService.VersionedObjectResult(
+                                                        r.aggregate(), saved.versionId()));
+                                            } else {
+                                                normalizedMono = Mono.just(saved);
+                                            }
+                                            return normalizedMono;
+                                        })
                                         .flatMap(saved -> {
                                             Mono<Void> applyTags = !recordedTags.isEmpty()
                                                 ? objectService.updateObjectTags(objectKey, recordedTags).then()
@@ -622,6 +873,12 @@ public class S3MultipartHandler {
                                                             response.header("x-amz-replication-status", st));
                                                         if (S3WebSupport.isRequesterCharged(request, resolvedBucket)) {
                                                             response.header("x-amz-request-charged", "requester");
+                                                        }
+                                                        applyMultipartEncryptionHeaders(response, encSpec);
+                                                        if (compositeChecksum != null) {
+                                                            response.header(
+                                                                "x-amz-checksum-" + compositeChecksum.algorithm().apiName(),
+                                                                compositeChecksum.base64Value());
                                                         }
                                                         return response.bodyValue(result);
                                                     })));
@@ -876,6 +1133,128 @@ public class S3MultipartHandler {
             norm = norm.substring(1, norm.length() - 1);
         }
         return norm;
+    }
+
+    private static S3MultipartPartStore.UploadEncryptionSpec resolveMultipartEncryptionSpec(
+            ServerRequest request,
+            Bucket bucket,
+            java.util.Optional<com.example.magrathea.s3api.security.S3CustomerEncryptionSupport.ValidatedCustomerKey> destSseCOpt) {
+        if (destSseCOpt.isPresent()) {
+            return new S3MultipartPartStore.UploadEncryptionSpec(
+                "SSE-C", null, null, destSseCOpt.get().md5Base64());
+        }
+        String reqSse = request.headers().firstHeader("x-amz-server-side-encryption");
+        String reqKms = request.headers().firstHeader("x-amz-server-side-encryption-aws-kms-key-id");
+        var bucketDefaultOpt = (bucket != null && bucket.bucketConfig() != null)
+            ? bucket.bucketConfig().getEncryptionConfiguration()
+                .filter(com.example.magrathea.objectstore.domain.valueobject.BucketEncryptionConfiguration::hasEncryption)
+            : java.util.Optional.<com.example.magrathea.objectstore.domain.valueobject.BucketEncryptionConfiguration>empty();
+        if (reqSse != null && !reqSse.isBlank()) {
+            boolean isKms = "aws:kms".equals(reqSse) || "aws:kms:dsse".equals(reqSse);
+            String effKms = null;
+            if (isKms) {
+                if (reqKms != null && !reqKms.isBlank()) {
+                    effKms = reqKms.trim();
+                } else if (bucketDefaultOpt.isPresent()
+                        && bucketDefaultOpt.get().kmsKeyId() != null
+                        && !bucketDefaultOpt.get().kmsKeyId().isBlank()) {
+                    effKms = bucketDefaultOpt.get().kmsKeyId();
+                } else {
+                    effKms = "default-kms-key";
+                }
+            }
+            return new S3MultipartPartStore.UploadEncryptionSpec(
+                isKms ? "SSE-KMS" : "SSE-S3", reqSse.trim(), effKms, null);
+        }
+        if (bucketDefaultOpt.isPresent()) {
+            var cfg = bucketDefaultOpt.get();
+            boolean isKms = "aws:kms".equalsIgnoreCase(cfg.algorithm()) || "AWS_KMS".equalsIgnoreCase(cfg.algorithm());
+            String algo = isKms ? "aws:kms" : "AES256";
+            String effKms = isKms
+                ? (cfg.kmsKeyId() != null && !cfg.kmsKeyId().isBlank() ? cfg.kmsKeyId() : "default-kms-key")
+                : null;
+            return new S3MultipartPartStore.UploadEncryptionSpec(
+                isKms ? "SSE-KMS" : "SSE-S3", algo, effKms, null);
+        }
+        return S3MultipartPartStore.UploadEncryptionSpec.NONE;
+    }
+
+    private static com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration buildMultipartServerEncryptionConfig(
+            S3MultipartPartStore.UploadEncryptionSpec spec) {
+        var algo = "SSE-KMS".equals(spec.mode())
+            ? com.example.magrathea.objectstore.domain.valueobject.EncryptionAlgorithm.AWS_KMS
+            : com.example.magrathea.objectstore.domain.valueobject.EncryptionAlgorithm.AES256;
+        var keyRef = (spec.kmsKeyId() != null && !spec.kmsKeyId().isBlank())
+            ? com.example.magrathea.objectstore.domain.valueobject.EncryptionKeyReference.of(spec.kmsKeyId())
+            : null;
+        return com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration.of(algo, keyRef, null);
+    }
+
+    private static void applyMultipartEncryptionHeaders(
+            ServerResponse.BodyBuilder builder, S3MultipartPartStore.UploadEncryptionSpec spec) {
+        if (spec == null || "NONE".equals(spec.mode())) {
+            return;
+        }
+        if ("SSE-C".equals(spec.mode())) {
+            builder.header("x-amz-server-side-encryption-customer-algorithm", "AES256");
+            if (spec.ssecKeyMd5B64() != null && !spec.ssecKeyMd5B64().isBlank()) {
+                builder.header("x-amz-server-side-encryption-customer-key-MD5", spec.ssecKeyMd5B64());
+            }
+        } else {
+            builder.header("x-amz-server-side-encryption", spec.sseAlgo());
+            if (spec.kmsKeyId() != null && !spec.kmsKeyId().isBlank()) {
+                builder.header("x-amz-server-side-encryption-aws-kms-key-id", spec.kmsKeyId());
+            }
+        }
+    }
+
+    private com.example.magrathea.objectstore.domain.valueobject.ChecksumValue computeCompositeMultipartChecksum(
+            UploadId uploadId,
+            List<com.example.magrathea.objectstore.domain.valueobject.UploadPart> sortedParts,
+            String rawAlgorithm) {
+        if (rawAlgorithm == null || rawAlgorithm.isBlank() || sortedParts == null || sortedParts.isEmpty()) {
+            return null;
+        }
+        com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm algo =
+            switch (rawAlgorithm.trim().toUpperCase(java.util.Locale.ROOT)) {
+                case "CRC32" -> com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32;
+                case "CRC32C" -> com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32C;
+                case "CRC64NVME" -> com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC64NVME;
+                case "SHA1" -> com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.SHA1;
+                case "SHA256" -> com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.SHA256;
+                default -> null;
+            };
+        if (algo == null) {
+            return null;
+        }
+        java.io.ByteArrayOutputStream concat = new java.io.ByteArrayOutputStream();
+        for (var p : sortedParts) {
+            var partMap = partStore.resolvePartChecksums(uploadId, p.partNumber());
+            String b64 = partMap.get(algo);
+            if (b64 == null || b64.isBlank()) {
+                return null;
+            }
+            concat.writeBytes(java.util.Base64.getDecoder().decode(b64.trim()));
+        }
+        String compositeB64 = S3DeclaredChecksumStreamValidator.computeBase64(algo, concat.toByteArray())
+            + "-" + sortedParts.size();
+        return new com.example.magrathea.objectstore.domain.valueobject.ChecksumValue(algo, compositeB64);
+    }
+
+    private static CompleteMultipartUploadQuery buildCompleteMultipartQuery(
+            String bucket, String key, String etag,
+            com.example.magrathea.objectstore.domain.valueobject.ChecksumValue composite) {
+        if (composite == null) {
+            return CompleteMultipartUploadQuery.from(bucket, key, etag);
+        }
+        return new CompleteMultipartUploadQuery(
+            bucket, key, etag,
+            composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32 ? composite.base64Value() : null,
+            composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32C ? composite.base64Value() : null,
+            composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC64NVME ? composite.base64Value() : null,
+            composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.SHA1 ? composite.base64Value() : null,
+            composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.SHA256 ? composite.base64Value() : null
+        );
     }
 
     private record CompletePartSpec(int partNumber, String etag) {
