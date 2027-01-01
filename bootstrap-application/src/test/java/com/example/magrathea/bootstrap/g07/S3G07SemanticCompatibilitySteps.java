@@ -51,6 +51,10 @@ public final class S3G07SemanticCompatibilitySteps {
     private String directoryBucketName;
     private Instant complianceUntil;
     private Instant governanceUntil;
+    private String heldVersionId;
+    private String complianceVersionId;
+    private String governanceVersionId;
+    private String autoLockedVersionId;
     private boolean securedMode;
     private com.sun.net.httpserver.HttpServer webhookServer;
     private final List<String> webhookPayloads = java.util.Collections.synchronizedList(new ArrayList<>());
@@ -84,15 +88,28 @@ public final class S3G07SemanticCompatibilitySteps {
 
     @When("the client applies PutObjectLegalHold ON, PutObjectRetention in COMPLIANCE and GOVERNANCE modes, and PutObjectLockConfiguration default retention on a newly uploaded object and restarts the server")
     public void applyObjectLockProtectionsAndRestart() throws Exception {
+        assertStatus(request("PUT", "/" + BUCKET, "versioning",
+                "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>".getBytes(StandardCharsets.UTF_8),
+                Map.of("Content-Type", "application/xml")),
+                200, "Enable versioning for Object Lock");
+        assertStatus(request("PUT", "/" + BUCKET, "object-lock",
+                "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>"
+                        .getBytes(StandardCharsets.UTF_8),
+                Map.of("Content-Type", "application/xml")),
+                200, "Enable bucket Object Lock");
+
         String holdOnXml = "<LegalHold><Status>ON</Status></LegalHold>";
         assertStatus(request("PUT", "/" + BUCKET + "/missing.bin", "legal-hold",
                 holdOnXml.getBytes(StandardCharsets.UTF_8), Map.of("Content-Type", "application/xml")),
                 404, "PutObjectLegalHold on missing key");
 
         byte[] body = "locked-object-payload-g07".getBytes(StandardCharsets.UTF_8);
-        assertStatus(request("PUT", "/" + BUCKET + "/held.bin", "", body, Map.of()), 200, "PUT held.bin");
-        assertStatus(request("PUT", "/" + BUCKET + "/compliance.bin", "", body, Map.of()), 200, "PUT compliance.bin");
-        assertStatus(request("PUT", "/" + BUCKET + "/governance.bin", "", body, Map.of()), 200, "PUT governance.bin");
+        heldVersionId = assertStatus(request("PUT", "/" + BUCKET + "/held.bin", "", body, Map.of()), 200, "PUT held.bin")
+                .headers().firstValue("x-amz-version-id").orElseThrow();
+        complianceVersionId = assertStatus(request("PUT", "/" + BUCKET + "/compliance.bin", "", body, Map.of()), 200, "PUT compliance.bin")
+                .headers().firstValue("x-amz-version-id").orElseThrow();
+        governanceVersionId = assertStatus(request("PUT", "/" + BUCKET + "/governance.bin", "", body, Map.of()), 200, "PUT governance.bin")
+                .headers().firstValue("x-amz-version-id").orElseThrow();
 
         assertStatus(request("PUT", "/" + BUCKET + "/held.bin", "legal-hold",
                 holdOnXml.getBytes(StandardCharsets.UTF_8), Map.of("Content-Type", "application/xml")),
@@ -129,8 +146,9 @@ public final class S3G07SemanticCompatibilitySteps {
                 200, "PutObjectLockConfiguration default retention");
 
         // Upload a new object WITHOUT explicit PutObjectRetention: must automatically inherit COMPLIANCE retention!
-        assertStatus(request("PUT", "/" + BUCKET + "/auto-locked.bin", "", body, Map.of()),
-                200, "PUT auto-locked.bin under bucket default Object Lock");
+        autoLockedVersionId = assertStatus(request("PUT", "/" + BUCKET + "/auto-locked.bin", "", body, Map.of()),
+                200, "PUT auto-locked.bin under bucket default Object Lock")
+                .headers().firstValue("x-amz-version-id").orElseThrow();
 
         restartContext();
     }
@@ -160,32 +178,32 @@ public final class S3G07SemanticCompatibilitySteps {
 
     @Then("deletion of legal-held, COMPLIANCE-retained, and default-locked objects is rejected with AccessDenied while GOVERNANCE deletion succeeds only with the bypass header")
     public void verifyObjectLockEnforcement() throws Exception {
-        var delHeld = request("DELETE", "/" + BUCKET + "/held.bin", "", new byte[0], Map.of());
+        var delHeld = request("DELETE", "/" + BUCKET + "/held.bin", "versionId=" + heldVersionId, new byte[0], Map.of());
         assertStatus(delHeld, 403, "DELETE legal-held object must be 403");
         assertContains(bodyStr(delHeld), "AccessDenied", "AccessDenied code");
 
         // Auto-locked object via PutObjectLockConfiguration must ALSO reject DELETE even with bypass header
-        var delAuto = request("DELETE", "/" + BUCKET + "/auto-locked.bin", "", new byte[0],
+        var delAuto = request("DELETE", "/" + BUCKET + "/auto-locked.bin", "versionId=" + autoLockedVersionId, new byte[0],
                 Map.of("x-amz-bypass-governance-retention", "true"));
         assertStatus(delAuto, 403, "DELETE default-locked COMPLIANCE object must be 403");
         assertContains(bodyStr(delAuto), "AccessDenied", "Default lock AccessDenied");
 
         String batchDeleteXml = "<Delete xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
-                + "<Object><Key>held.bin</Key></Object>"
-                + "<Object><Key>compliance.bin</Key></Object>"
-                + "<Object><Key>auto-locked.bin</Key></Object></Delete>";
+                + "<Object><Key>held.bin</Key><VersionId>" + heldVersionId + "</VersionId></Object>"
+                + "<Object><Key>compliance.bin</Key><VersionId>" + complianceVersionId + "</VersionId></Object>"
+                + "<Object><Key>auto-locked.bin</Key><VersionId>" + autoLockedVersionId + "</VersionId></Object></Delete>";
         var batchResp = assertStatus(request("POST", "/" + BUCKET, "delete",
                 batchDeleteXml.getBytes(StandardCharsets.UTF_8), Map.of("Content-Type", "application/xml")),
                 200, "Batch DeleteObjects on locked objects");
         assertContains(bodyStr(batchResp), "AccessDenied", "Batch DeleteObjects must report AccessDenied");
 
-        assertStatus(request("DELETE", "/" + BUCKET + "/compliance.bin", "", new byte[0],
+        assertStatus(request("DELETE", "/" + BUCKET + "/compliance.bin", "versionId=" + complianceVersionId, new byte[0],
                 Map.of("x-amz-bypass-governance-retention", "true")),
                 403, "DELETE COMPLIANCE object with bypass must still be 403");
 
-        assertStatus(request("DELETE", "/" + BUCKET + "/governance.bin", "", new byte[0], Map.of()),
+        assertStatus(request("DELETE", "/" + BUCKET + "/governance.bin", "versionId=" + governanceVersionId, new byte[0], Map.of()),
                 403, "DELETE GOVERNANCE without bypass must be 403");
-        assertStatus(request("DELETE", "/" + BUCKET + "/governance.bin", "", new byte[0],
+        assertStatus(request("DELETE", "/" + BUCKET + "/governance.bin", "versionId=" + governanceVersionId, new byte[0],
                 Map.of("x-amz-bypass-governance-retention", "true")),
                 204, "DELETE GOVERNANCE with bypass must succeed");
         assertStatus(request("GET", "/" + BUCKET + "/governance.bin", "", new byte[0], Map.of()),
@@ -195,7 +213,7 @@ public final class S3G07SemanticCompatibilitySteps {
         assertStatus(request("PUT", "/" + BUCKET + "/held.bin", "legal-hold",
                 holdOffXml.getBytes(StandardCharsets.UTF_8), Map.of("Content-Type", "application/xml")),
                 200, "PutObjectLegalHold OFF");
-        assertStatus(request("DELETE", "/" + BUCKET + "/held.bin", "", new byte[0], Map.of()),
+        assertStatus(request("DELETE", "/" + BUCKET + "/held.bin", "versionId=" + heldVersionId, new byte[0], Map.of()),
                 204, "DELETE after LegalHold OFF");
     }
 

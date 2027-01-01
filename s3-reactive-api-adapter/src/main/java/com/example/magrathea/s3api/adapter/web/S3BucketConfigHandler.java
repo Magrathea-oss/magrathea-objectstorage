@@ -1275,7 +1275,7 @@ public class S3BucketConfigHandler {
                 }
                 return ServerResponse.ok()
                     .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(ObjectLockConfigurationQuery.from(config.mode(), config.days()));
+                    .bodyValue(ObjectLockConfigurationQuery.from(config));
             })
             .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
@@ -1284,51 +1284,61 @@ public class S3BucketConfigHandler {
         var bucketName = request.pathVariable("bucket");
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
         return bucketService.findByName(bucketName)
-            .flatMap(bucket -> xmlRequest.bodyToMono(ObjectLockConfigurationCommand.class)
-                .flatMap(command -> {
-                    if (command.objectLockEnabled() != null && !"Enabled".equals(command.objectLockEnabled())) {
-                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
-                            "ObjectLockEnabled must be Enabled");
-                    }
-                    BucketObjectLockConfiguration lock;
-                    if (!command.isEnabled()) {
-                        lock = BucketObjectLockConfiguration.disabled();
-                    } else if (command.rule() != null && command.rule().defaultRetention() != null) {
-                        var dr = command.rule().defaultRetention();
-                        if (dr.mode() == null || (!"GOVERNANCE".equals(dr.mode()) && !"COMPLIANCE".equals(dr.mode()))) {
+            .flatMap(bucket -> {
+                if (!bucket.versioningEnabled()) {
+                    return S3WebSupport.xmlError(HttpStatus.CONFLICT, "InvalidBucketState",
+                        "Versioning must be 'Enabled' on the bucket to apply a Bucket Object Lock configuration");
+                }
+                return xmlRequest.bodyToMono(ObjectLockConfigurationCommand.class)
+                    .switchIfEmpty(Mono.error(new IllegalArgumentException("Missing ObjectLockConfiguration XML")))
+                    .flatMap(command -> {
+                        if (command == null || !"Enabled".equals(command.objectLockEnabled())) {
                             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
-                                "DefaultRetention Mode must be GOVERNANCE or COMPLIANCE");
+                                "ObjectLockEnabled must be Enabled");
                         }
-                        if (dr.days() != null && dr.years() != null) {
-                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
-                                "DefaultRetention cannot specify both Days and Years");
-                        }
-                        if (dr.days() == null && dr.years() == null) {
-                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
-                                "DefaultRetention must specify Days or Years");
-                        }
-                        int effectiveDays;
-                        if (dr.days() != null) {
-                            if (dr.days() <= 0) {
-                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
-                                    "Default retention period must be a positive integer value");
+                        BucketObjectLockConfiguration lock;
+                        if (command.rule() != null) {
+                            var dr = command.rule().defaultRetention();
+                            if (dr == null) {
+                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                    "Rule must contain DefaultRetention");
                             }
-                            effectiveDays = dr.days();
+                            if (dr.mode() == null || (!"GOVERNANCE".equals(dr.mode()) && !"COMPLIANCE".equals(dr.mode()))) {
+                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                    "DefaultRetention Mode must be GOVERNANCE or COMPLIANCE");
+                            }
+                            if (dr.days() != null && dr.years() != null) {
+                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                    "DefaultRetention cannot specify both Days and Years");
+                            }
+                            if (dr.days() == null && dr.years() == null) {
+                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                    "DefaultRetention must specify Days or Years");
+                            }
+                            if (dr.days() != null) {
+                                if (dr.days() <= 0) {
+                                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRetentionPeriod",
+                                        "Default retention period must be a positive integer value");
+                                }
+                                lock = BucketObjectLockConfiguration.of(dr.mode(), dr.days());
+                            } else {
+                                if (dr.years() <= 0) {
+                                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRetentionPeriod",
+                                        "Default retention period must be a positive integer value");
+                                }
+                                lock = BucketObjectLockConfiguration.ofYears(dr.mode(), dr.years());
+                            }
                         } else {
-                            if (dr.years() <= 0) {
-                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
-                                    "Default retention period must be a positive integer value");
-                            }
-                            effectiveDays = Math.multiplyExact(dr.years(), 365);
+                            lock = BucketObjectLockConfiguration.enabledWithoutRule();
                         }
-                        lock = BucketObjectLockConfiguration.of(dr.mode(), effectiveDays);
-                    } else {
-                        lock = BucketObjectLockConfiguration.of("GOVERNANCE", 5);
-                    }
-                    return bucketService.updateBucket(
-                            bucket.withBucketConfig(bucket.bucketConfig().withObjectLockConfiguration(lock)))
-                        .then(ServerResponse.ok().build());
-                }))
+                        return bucketService.updateBucket(
+                                bucket.withBucketConfig(bucket.bucketConfig().withObjectLockConfiguration(lock)))
+                            .then(ServerResponse.ok().build());
+                    })
+                    .onErrorResume(Throwable.class, error -> S3WebSupport.xmlError(
+                        HttpStatus.BAD_REQUEST, "MalformedXML",
+                        "The XML you provided was not well-formed or did not validate against our published schema"));
+            })
             .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
 

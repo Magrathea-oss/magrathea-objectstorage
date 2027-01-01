@@ -4311,6 +4311,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [source,gherkin]
 ----
   Given bucket "object-lock-configured-bucket" exists
+  And bucket versioning is enabled for "object-lock-configured-bucket"
   When PutObjectLockConfiguration enables Object Lock on bucket "object-lock-configured-bucket" with "GOVERNANCE" retention for 5 days
   Then the response status is 200
   When the S3 API retrieves object lock configuration for bucket "object-lock-configured-bucket"
@@ -4323,7 +4324,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1409`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1410`
 |Rule |Unsupported or config-only S3 capabilities must expose their documented responses; accepting configuration does not imply versioning, object-lock, lifecycle, encryption, restore, or replication enforcement
 |Requirement ID(s) |`REQ-S3-007-D`
 |Classification |`@functional-requirement`
@@ -4348,7 +4349,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1416`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1417`
 |Rule |Unsupported or config-only S3 capabilities must expose their documented responses; accepting configuration does not imply versioning, object-lock, lifecycle, encryption, restore, or replication enforcement
 |Requirement ID(s) |`REQ-S3-007-E`
 |Classification |`@functional-requirement`
@@ -4377,7 +4378,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1427`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1428`
 |Rule |ListObjectsV2 continuation tokens must page through sorted contents without omissions or duplicates
 |Requirement ID(s) |`REQ-S3-010`
 |Classification |`@functional-requirement`
@@ -4414,7 +4415,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1446`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1447`
 |Rule |ListObjectsV2 continuation tokens must page through sorted contents without omissions or duplicates
 |Requirement ID(s) |`REQ-S3-010`
 |Classification |`@functional-requirement`
@@ -4446,7 +4447,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1460`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1461`
 |Rule |ListObjectsV2 continuation tokens must page through sorted contents without omissions or duplicates
 |Requirement ID(s) |`REQ-S3-010`
 |Classification |`@functional-requirement`
@@ -4471,7 +4472,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1467`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1468`
 |Rule |ListObjectsV2 continuation tokens must page through sorted contents without omissions or duplicates
 |Requirement ID(s) |`REQ-S3-010`
 |Classification |`@functional-requirement`
@@ -4502,7 +4503,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1480`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1481`
 |Rule |ListObjectsV2 continuation tokens must page through sorted contents without omissions or duplicates
 |Requirement ID(s) |`REQ-S3-010`
 |Classification |`@functional-requirement`
@@ -4532,7 +4533,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1492`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1493`
 |Rule |ListObjectsV2 continuation tokens must page through sorted contents without omissions or duplicates
 |Requirement ID(s) |`REQ-S3-010`
 |Classification |`@functional-requirement`
@@ -4565,7 +4566,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1507`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature:1508`
 |Rule |ListObjectsV2 continuation tokens must page through sorted contents without omissions or duplicates
 |Requirement ID(s) |`REQ-S3-010`
 |Classification |`@functional-requirement`

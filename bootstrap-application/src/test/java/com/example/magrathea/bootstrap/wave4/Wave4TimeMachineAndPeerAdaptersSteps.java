@@ -427,7 +427,8 @@ public final class Wave4TimeMachineAndPeerAdaptersSteps {
 
     @When("the architecture boundary and cross-protocol S3 lock counterpart are inspected on bucket {string}")
     public void inspectPeerIsolationAndS3Lock(String bucket) throws Exception {
-        assertEquals(200, signedS3Request("PUT", "/" + bucket, "", new byte[0], Map.of()).statusCode());
+        assertEquals(200, signedS3Request("PUT", "/" + bucket, "", new byte[0],
+                Map.of("x-amz-bucket-object-lock-enabled", "true")).statusCode());
         byte[] data = "peer-sibling-s3-counterpart".getBytes(StandardCharsets.UTF_8);
         assertEquals(200, signedS3Request("PUT", "/" + bucket + "/doc.txt", "", data, Map.of()).statusCode());
     }

@@ -416,6 +416,104 @@ public class S3ObjectMetadataHandler {
     }
 
     // ─────────────────────────────────────────────────────
+    //  Object Lock Target Resolution (per-version & bucket precondition)
+    // ─────────────────────────────────────────────────────
+
+    private record ResolvedLockTarget(
+        Bucket bucket,
+        ObjectKey storageKey,
+        boolean mirrorToBaseKey,
+        String responseVersionId
+    ) {}
+
+    private record LockTargetOutcome(
+        ResolvedLockTarget target,
+        Mono<ServerResponse> errorResponse
+    ) {
+        static LockTargetOutcome ok(ResolvedLockTarget target) {
+            return new LockTargetOutcome(target, null);
+        }
+
+        static LockTargetOutcome fail(Mono<ServerResponse> errorResponse) {
+            return new LockTargetOutcome(null, errorResponse);
+        }
+    }
+
+    private Mono<LockTargetOutcome> resolveObjectLockTarget(
+            ServerRequest request, String bucketName, ObjectKey objectKey) {
+        var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
+        return findBucketOptional(bucketName)
+            .flatMap(bucketOpt -> {
+                if (bucketService != null && bucketOpt.isEmpty()) {
+                    return Mono.just(LockTargetOutcome.fail(
+                        S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found")));
+                }
+                var bucket = bucketOpt.orElse(null);
+                return S3WebSupport.validateDataPlaneAccess(request, bucket)
+                    .map(resp -> LockTargetOutcome.fail(Mono.just(resp)))
+                    .switchIfEmpty(Mono.defer(() -> {
+                        if (bucket != null && !S3WebSupport.isBucketObjectLockEnabled(bucket)) {
+                            return Mono.just(LockTargetOutcome.fail(S3WebSupport.xmlError(
+                                HttpStatus.BAD_REQUEST, "InvalidRequest",
+                                "Bucket is missing Object Lock Configuration")));
+                        }
+                        if (versionIdOpt.isPresent()) {
+                            String vid = versionIdOpt.get();
+                            return objectService.getObjectVersion(objectKey, vid)
+                                .flatMap(entry -> {
+                                    if (entry.deleteMarker()) {
+                                        return Mono.just(LockTargetOutcome.fail(
+                                            deleteMarkerMethodNotAllowed(entry.versionId())));
+                                    }
+                                    return objectService.findLatestVersionEntry(objectKey)
+                                        .map(latest -> entry.versionId().equals(latest.versionId()))
+                                        .defaultIfEmpty(false)
+                                        .map(isLatest -> {
+                                            ObjectKey storageKey = S3WebSupport.versionScopedObjectLockKey(
+                                                objectKey, entry.versionId());
+                                            boolean mirror = isLatest && !storageKey.equals(objectKey);
+                                            return LockTargetOutcome.ok(new ResolvedLockTarget(
+                                                bucket, storageKey, mirror, entry.versionId()));
+                                        });
+                                })
+                                .switchIfEmpty(Mono.just(LockTargetOutcome.fail(S3WebSupport.xmlError(
+                                    HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                    "The specified version does not exist."))))
+                                .onErrorResume(NoSuchVersionException.class, e -> Mono.just(LockTargetOutcome.fail(
+                                    S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                        "The specified version does not exist."))))
+                                .onErrorResume(BucketNotFoundException.class, e -> Mono.just(LockTargetOutcome.fail(
+                                    S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))));
+                        }
+                        return objectService.getObject(objectKey)
+                            .flatMap(obj -> objectService.findLatestVersionEntry(objectKey)
+                                .filter(entry -> !entry.deleteMarker())
+                                .map(com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry::versionId)
+                                .defaultIfEmpty("")
+                                .map(latestVid -> {
+                                    String effectiveVid = latestVid.isEmpty() ? null : latestVid;
+                                    ObjectKey storageKey = S3WebSupport.versionScopedObjectLockKey(
+                                        objectKey, effectiveVid);
+                                    boolean mirror = !storageKey.equals(objectKey);
+                                    return LockTargetOutcome.ok(new ResolvedLockTarget(
+                                        bucket, storageKey, mirror, effectiveVid));
+                                }))
+                            .switchIfEmpty(Mono.defer(() -> objectService.findLatestVersionEntry(objectKey)
+                                .filter(com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry::deleteMarker)
+                                .map(dm -> LockTargetOutcome.fail(ServerResponse.status(HttpStatus.NOT_FOUND)
+                                    .header("x-amz-delete-marker", "true")
+                                    .header("x-amz-version-id", dm.versionId())
+                                    .contentType(MediaType.APPLICATION_XML)
+                                    .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found"))))
+                                .defaultIfEmpty(LockTargetOutcome.fail(
+                                    S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found")))))
+                            .onErrorResume(BucketNotFoundException.class, e -> Mono.just(LockTargetOutcome.fail(
+                                S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))));
+                    }));
+            });
+    }
+
+    // ─────────────────────────────────────────────────────
     //  Legal Hold (delegated to service)
     // ─────────────────────────────────────────────────────
 
@@ -424,15 +522,20 @@ public class S3ObjectMetadataHandler {
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
         var objectKey = ObjectKey.of(bucketName, key);
-        return findBucketOptional(bucketName)
-            .flatMap(bucketOpt -> S3WebSupport.validateDataPlaneAccess(request, bucketOpt.orElse(null))
-                .switchIfEmpty(Mono.defer(() -> objectService.getObjectLegalHold(bucketName, objectKey)
+        return resolveObjectLockTarget(request, bucketName, objectKey)
+            .flatMap(outcome -> {
+                if (outcome.errorResponse() != null) {
+                    return outcome.errorResponse();
+                }
+                var target = outcome.target();
+                return objectService.getObjectLegalHold(bucketName, target.storageKey())
                     .flatMap(hold -> ServerResponse.ok()
                         .contentType(MediaType.APPLICATION_XML)
                         .bodyValue(LegalHoldQuery.from(hold.status())))
-                    .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found"))))));
+                    .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
+                        "NoSuchObjectLockConfiguration",
+                        "The specified object does not have a ObjectLock configuration"));
+            });
     }
 
     /** PUT /{bucket}/{key}?legal-hold — PutObjectLegalHold */
@@ -441,27 +544,32 @@ public class S3ObjectMetadataHandler {
         var key = S3RequestExtractor.extractObjectKeyValue(request);
         var objectKey = ObjectKey.of(bucketName, key);
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
-        return findBucketOptional(bucketName)
-            .flatMap(bucketOpt -> S3WebSupport.validateDataPlaneAccess(request, bucketOpt.orElse(null))
-                .switchIfEmpty(Mono.defer(() -> objectService.getObject(objectKey)
-                    .flatMap(obj -> xmlRequest.bodyToMono(LegalHoldCommand.class)
-                        .switchIfEmpty(Mono.error(new IllegalArgumentException("LegalHold XML body is required")))
-                        .flatMap(cmd -> {
-                            if (!cmd.isValid()) {
-                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
-                                    "The XML you provided was not well-formed or did not validate against our published schema: Status must be ON or OFF");
-                            }
-                            return objectService.putObjectLegalHold(bucketName, objectKey,
-                                    cmd.isActive()
-                                        ? com.example.magrathea.objectstore.domain.valueobject.LegalHold.apply()
-                                        : com.example.magrathea.objectstore.domain.valueobject.LegalHold.remove(java.time.Instant.now()))
-                                .then(ServerResponse.ok().build());
-                        }))
-                    .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found"))))))
-            .onErrorResume(IllegalArgumentException.class,
-                e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML", e.getMessage()))
+        return resolveObjectLockTarget(request, bucketName, objectKey)
+            .flatMap(outcome -> {
+                if (outcome.errorResponse() != null) {
+                    return outcome.errorResponse();
+                }
+                var target = outcome.target();
+                return xmlRequest.bodyToMono(LegalHoldCommand.class)
+                    .switchIfEmpty(Mono.error(new IllegalArgumentException("LegalHold XML body is required")))
+                    .flatMap(cmd -> {
+                        if (cmd == null || !cmd.isValid()) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                "The XML you provided was not well-formed or did not validate against our published schema: Status must be ON or OFF");
+                        }
+                        var hold = cmd.isActive()
+                            ? com.example.magrathea.objectstore.domain.valueobject.LegalHold.apply()
+                            : com.example.magrathea.objectstore.domain.valueobject.LegalHold.remove(java.time.Instant.now());
+                        Mono<Void> save = objectService.putObjectLegalHold(bucketName, target.storageKey(), hold);
+                        if (target.mirrorToBaseKey()) {
+                            save = save.then(objectService.putObjectLegalHold(bucketName, objectKey, hold));
+                        }
+                        return save.then(ServerResponse.ok().build());
+                    })
+                    .onErrorResume(Throwable.class,
+                        e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                            "The XML you provided was not well-formed or did not validate against our published schema"));
+            })
             .onErrorResume(BucketNotFoundException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
@@ -474,7 +582,19 @@ public class S3ObjectMetadataHandler {
     public Mono<ServerResponse> getObjectLockConfiguration(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
-        return objectService.getObjectLockConfiguration(bucketName, ObjectKey.of(bucketName, key))
+        var objectKey = ObjectKey.of(bucketName, key);
+        return objectService.findLatestVersionEntry(objectKey)
+            .filter(entry -> !entry.deleteMarker())
+            .map(com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry::versionId)
+            .defaultIfEmpty("")
+            .flatMap(latestVid -> {
+                ObjectKey storageKey = S3WebSupport.versionScopedObjectLockKey(
+                    objectKey, latestVid.isEmpty() ? null : latestVid);
+                return objectService.getObjectLockConfiguration(bucketName, storageKey)
+                    .switchIfEmpty(Mono.defer(() -> storageKey.equals(objectKey)
+                        ? Mono.empty()
+                        : objectService.getObjectLockConfiguration(bucketName, objectKey)));
+            })
             .flatMap(lockConfig -> ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ObjectLockConfigurationQuery.from(
@@ -490,19 +610,26 @@ public class S3ObjectMetadataHandler {
     public Mono<ServerResponse> getObjectRetention(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
-        return objectService.getObjectLockConfiguration(bucketName, ObjectKey.of(bucketName, key))
-            .flatMap(lockConfig -> {
-                var mode = lockConfig.mode().name();
-                var untilDate = lockConfig.retention().appliedAt()
-                    .plus(lockConfig.retention().duration()).toString();
-                return ServerResponse.ok()
-                    .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(RetentionQuery.from(mode, untilDate));
-            })
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchRetentionConfiguration",
-                    "The retention configuration does not exist")));
+        var objectKey = ObjectKey.of(bucketName, key);
+        return resolveObjectLockTarget(request, bucketName, objectKey)
+            .flatMap(outcome -> {
+                if (outcome.errorResponse() != null) {
+                    return outcome.errorResponse();
+                }
+                var target = outcome.target();
+                return objectService.getObjectLockConfiguration(bucketName, target.storageKey())
+                    .flatMap(lockConfig -> {
+                        var mode = lockConfig.mode().name();
+                        var untilDate = java.time.format.DateTimeFormatter.ISO_INSTANT.format(
+                            lockConfig.retention().appliedAt().plus(lockConfig.retention().duration()));
+                        return ServerResponse.ok()
+                            .contentType(MediaType.APPLICATION_XML)
+                            .bodyValue(RetentionQuery.from(mode, untilDate));
+                    })
+                    .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
+                        "NoSuchObjectLockConfiguration",
+                        "The specified object does not have a ObjectLock configuration"));
+            });
     }
 
     /** PUT /{bucket}/{key}?retention — PutObjectRetention */
@@ -513,54 +640,73 @@ public class S3ObjectMetadataHandler {
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
         boolean bypassGovernance = "true".equalsIgnoreCase(
             request.headers().firstHeader("x-amz-bypass-governance-retention"));
-        return objectService.getObject(objectKey)
-            .flatMap(obj -> xmlRequest.bodyToMono(RetentionCommand.class)
-                .flatMap(cmd -> {
-                    var now = java.time.Instant.now();
-                    final java.time.Instant retainUntil;
-                    try {
-                        retainUntil = java.time.Instant.parse(cmd.retainUntilDate());
-                    } catch (Exception invalidDate) {
-                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
-                            "RetainUntilDate must be a valid ISO-8601 instant");
-                    }
-                    if (!retainUntil.isAfter(now)) {
-                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
-                            "The retain until date must be in the future");
-                    }
-                    var nextMode = "COMPLIANCE".equals(cmd.mode())
-                        ? com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.COMPLIANCE
-                        : com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.GOVERNANCE;
-                    return objectService.getObjectLockConfiguration(bucketName, objectKey)
-                        .flatMap(existing -> {
-                            var existingUntil = existing.retention().appliedAt().plus(existing.retention().duration());
-                            if (existingUntil.isAfter(now)) {
-                                if (existing.mode() == com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.COMPLIANCE
-                                        && (nextMode != existing.mode() || retainUntil.isBefore(existingUntil))) {
-                                    return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
-                                        "COMPLIANCE retention cannot be shortened or downgraded");
+        return resolveObjectLockTarget(request, bucketName, objectKey)
+            .flatMap(outcome -> {
+                if (outcome.errorResponse() != null) {
+                    return outcome.errorResponse();
+                }
+                var target = outcome.target();
+                return xmlRequest.bodyToMono(RetentionCommand.class)
+                    .switchIfEmpty(Mono.error(new IllegalArgumentException("Retention XML body is required")))
+                    .flatMap(cmd -> {
+                        if (cmd == null || cmd.mode() == null
+                                || (!"GOVERNANCE".equals(cmd.mode()) && !"COMPLIANCE".equals(cmd.mode()))) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                "Retention Mode must be GOVERNANCE or COMPLIANCE");
+                        }
+                        if (cmd.retainUntilDate() == null || cmd.retainUntilDate().isBlank()) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                "RetainUntilDate is required");
+                        }
+                        var now = java.time.Instant.now();
+                        java.time.Instant retainUntil = S3WebSupport.parseS3IsoInstant(cmd.retainUntilDate());
+                        if (retainUntil == null) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                "RetainUntilDate must be a valid ISO-8601 instant");
+                        }
+                        if (!retainUntil.isAfter(now)) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                "The retain until date must be in the future");
+                        }
+                        var nextMode = "COMPLIANCE".equals(cmd.mode())
+                            ? com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.COMPLIANCE
+                            : com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.GOVERNANCE;
+                        return objectService.getObjectLockConfiguration(bucketName, target.storageKey())
+                            .flatMap(existing -> {
+                                var existingUntil = existing.retention().appliedAt().plus(existing.retention().duration());
+                                if (existingUntil.isAfter(now)) {
+                                    if (existing.mode() == com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.COMPLIANCE
+                                            && (nextMode != existing.mode() || retainUntil.isBefore(existingUntil))) {
+                                        return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                                            "COMPLIANCE retention cannot be shortened or downgraded");
+                                    }
+                                    if (existing.mode() == com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.GOVERNANCE
+                                            && !bypassGovernance
+                                            && (nextMode != existing.mode() || retainUntil.isBefore(existingUntil))) {
+                                        return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                                            "GOVERNANCE retention cannot be shortened or changed without bypass header");
+                                    }
                                 }
-                                if (existing.mode() == com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.GOVERNANCE
-                                        && !bypassGovernance
-                                        && retainUntil.isBefore(existingUntil)) {
-                                    return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
-                                        "GOVERNANCE retention cannot be shortened without bypass header");
+                                return Mono.<ServerResponse>empty();
+                            })
+                            .switchIfEmpty(Mono.defer(() -> {
+                                var duration = java.time.Duration.between(now, retainUntil);
+                                var retention = com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.RetentionPeriod.of(duration, now);
+                                var lockConfig = com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.of(nextMode, retention);
+                                Mono<Void> save = objectService.putObjectLockConfiguration(bucketName, target.storageKey(), lockConfig)
+                                    .then(objectService.putObjectRetention(bucketName, target.storageKey(), retention));
+                                if (target.mirrorToBaseKey()) {
+                                    save = save
+                                        .then(objectService.putObjectLockConfiguration(bucketName, objectKey, lockConfig))
+                                        .then(objectService.putObjectRetention(bucketName, objectKey, retention));
                                 }
-                            }
-                            return Mono.<ServerResponse>empty();
-                        })
-                        .switchIfEmpty(Mono.defer(() -> {
-                            var duration = java.time.Duration.between(now, retainUntil);
-                            var retention = com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.RetentionPeriod.of(duration, now);
-                            var lockConfig = com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.of(nextMode, retention);
-                            return objectService.putObjectLockConfiguration(bucketName, objectKey, lockConfig)
-                                .then(objectService.putObjectRetention(bucketName, objectKey, retention))
-                                .then(ServerResponse.ok().build());
-                        }));
-                }))
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")))
+                                return save.then(ServerResponse.ok().build());
+                            }));
+                    })
+                    .onErrorResume(Throwable.class,
+                        e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                            "The XML you provided was not well-formed or did not validate against our published schema"));
+            })
             .onErrorResume(BucketNotFoundException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }

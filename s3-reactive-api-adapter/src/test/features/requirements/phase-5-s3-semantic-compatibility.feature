@@ -1399,6 +1399,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
     @implemented-and-validated @REQ-S3-007-C @functional-requirement @s3-api @object-lock @webclient-required @awscli-required
     Scenario: PutObjectLockConfiguration persists a default retention rule and Get returns its S3 representation
       Given bucket "object-lock-configured-bucket" exists
+      And bucket versioning is enabled for "object-lock-configured-bucket"
       When PutObjectLockConfiguration enables Object Lock on bucket "object-lock-configured-bucket" with "GOVERNANCE" retention for 5 days
       Then the response status is 200
       When the S3 API retrieves object lock configuration for bucket "object-lock-configured-bucket"

@@ -213,21 +213,26 @@ public final class LocalS3VersionedLifecycleTask implements SystemHealthTask {
 
         Mono<Void> deleteNoncurrents = dueNoncurrentIds.isEmpty()
             ? Mono.empty()
-            : isProtectedByObjectLock(objectKey, now).flatMap(locked -> {
-                if (Boolean.TRUE.equals(locked)) {
-                    skipped.addAndGet(dueNoncurrentIds.size());
-                    return Mono.empty();
-                }
-                return Flux.fromIterable(dueNoncurrentIds)
-                    .take(Math.max(0, maxDeletions - deleted.get()))
-                    .concatMap(vid -> objectService.deleteObjectVersioned(objectKey, vid)
-                        .doOnSuccess(ignored -> deleted.incrementAndGet())
-                        .onErrorResume(err -> {
-                            failed.incrementAndGet();
+            : Flux.fromIterable(dueNoncurrentIds)
+                .concatMap(vid -> {
+                    if (deleted.get() >= maxDeletions) {
+                        return Mono.empty();
+                    }
+                    return isVersionProtectedByObjectLock(objectKey, vid, now).flatMap(locked -> {
+                        if (Boolean.TRUE.equals(locked)) {
+                            skipped.incrementAndGet();
                             return Mono.empty();
-                        }))
-                    .then();
-            });
+                        }
+                        return objectService.deleteObjectVersioned(objectKey, vid)
+                            .doOnSuccess(ignored -> deleted.incrementAndGet())
+                            .onErrorResume(err -> {
+                                failed.incrementAndGet();
+                                return Mono.empty();
+                            })
+                            .then();
+                    });
+                })
+                .then();
 
         // 3. Current-version Expiration on versioned bucket -> inserts a Delete Marker.
         ObjectVersionEntry latest = versions.get(0);
@@ -291,6 +296,18 @@ public final class LocalS3VersionedLifecycleTask implements SystemHealthTask {
                     });
             })
             .then();
+    }
+
+    private Mono<Boolean> isVersionProtectedByObjectLock(ObjectKey key, String versionId, Instant now) {
+        if (versionId != null && !versionId.isBlank() && !"null".equals(versionId)) {
+            ObjectKey versionKey = ObjectKey.of(
+                key.bucket(), "__magrathea_internal__/ver-lock/" + versionId + "/" + key.key());
+            return isProtectedByObjectLock(versionKey, now)
+                .flatMap(locked -> Boolean.TRUE.equals(locked)
+                    ? Mono.just(true)
+                    : isProtectedByObjectLock(key, now));
+        }
+        return isProtectedByObjectLock(key, now);
     }
 
     private Mono<Boolean> isProtectedByObjectLock(ObjectKey key, Instant now) {

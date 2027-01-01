@@ -110,20 +110,46 @@ public class S3MultipartHandler {
         var key = S3RequestExtractor.extractObjectKeyValue(request);
         var uploadId = UploadId.generate();
         var requestedStorageClass = S3RequestExtractor.extractStorageClass(request);
-        // TODO: bucket check postponed — service/repository handles bucket resolution
-        var upload = MultipartUpload.create(
-            MultipartUpload.Id.generate(), Bucket.Id.of(bucket), ObjectKey.of(bucket, key), uploadId
-        );
-        return withForegroundFence(uploadId, () -> {
-            if (requestedStorageClass != null && !requestedStorageClass.isBlank()) {
-                partStore.recordUploadStorageClass(uploadId, requestedStorageClass);
-            }
-            return multipartUploadService.saveUpload(upload)
-                .then(ServerResponse.ok()
-                    .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(InitiateMultipartUploadQuery.from(
-                        bucket, key, upload.uploadId().value())));
-        });
+        String rawMode = request.headers().firstHeader("x-amz-object-lock-mode");
+        String rawUntil = request.headers().firstHeader("x-amz-object-lock-retain-until-date");
+        String rawHold = request.headers().firstHeader("x-amz-object-lock-legal-hold");
+        boolean hasLockHeaders = (rawMode != null && !rawMode.isBlank())
+            || (rawUntil != null && !rawUntil.isBlank())
+            || (rawHold != null && !rawHold.isBlank());
+        Supplier<Mono<ServerResponse>> proceed = () -> {
+            var upload = MultipartUpload.create(
+                MultipartUpload.Id.generate(), Bucket.Id.of(bucket), ObjectKey.of(bucket, key), uploadId
+            );
+            return withForegroundFence(uploadId, () -> {
+                if (requestedStorageClass != null && !requestedStorageClass.isBlank()) {
+                    partStore.recordUploadStorageClass(uploadId, requestedStorageClass);
+                }
+                if (hasLockHeaders) {
+                    partStore.recordUploadObjectLock(uploadId, new S3MultipartPartStore.UploadObjectLockHeaders(
+                        rawMode != null ? rawMode.trim() : null,
+                        rawUntil != null ? rawUntil.trim() : null,
+                        rawHold != null ? rawHold.trim() : null));
+                }
+                return multipartUploadService.saveUpload(upload)
+                    .then(ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(InitiateMultipartUploadQuery.from(
+                            bucket, key, upload.uploadId().value())));
+            });
+        };
+        if (hasLockHeaders && bucketService != null) {
+            return bucketService.findByName(bucket)
+                .flatMap(foundBucket -> {
+                    var validation = S3WebSupport.validateUploadObjectLockHeaders(
+                        foundBucket, rawMode, rawUntil, rawHold);
+                    if (validation.error() != null) {
+                        return validation.error();
+                    }
+                    return proceed.get();
+                })
+                .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+        }
+        return proceed.get();
     }
 
     /** PUT /{bucket}/{key}?uploadId=...&partNumber=... + x-amz-copy-source — UploadPartCopy */
@@ -385,36 +411,44 @@ public class S3MultipartHandler {
                             var result = CompleteMultipartUploadQuery.from(bucket, key, finalEtag);
 
                             final long finalTotalSize = totalSize;
+                            var recordedLock = partStore.resolveUploadObjectLock(uploadId);
                             return (bucketService != null
                                     ? bucketService.findByName(bucket).map(java.util.Optional::of)
                                         .defaultIfEmpty(java.util.Optional.empty())
                                     : Mono.just(java.util.Optional.<Bucket>empty()))
-                                .flatMap(bucketOpt -> partStore.resolveStitchedParts(upload.uploadId(), sortedParts)
-                                    .flatMap(stitchedParts -> objectService.completeMultipartObject(
-                                        completedObject, stitchedParts, lazyFallbackStream, effectiveStorageClass))
-                                    .flatMap(saved -> S3WebSupport.applyDefaultOrExplicitObjectRetention(
-                                            bucketOpt.orElse(null), objectKey, request, objectService)
-                                        .then(S3WebSupport.replicateObjectIfConfigured(
-                                            bucketOpt.orElse(null), saved.object(), Map.of(),
-                                            bucketService, objectService))
-                                        .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
-                                                bucketOpt.orElse(null), "REST.POST.UPLOAD", request,
-                                                key, 200, finalTotalSize, bucketService, objectService)
-                                            .then(multipartUploadService.saveUpload(completed))
-                                            .then(partStore.deleteUpload(upload))
-                                            .then(Mono.defer(() -> {
-                                                var response = ServerResponse.ok()
-                                                    .contentType(MediaType.APPLICATION_XML);
-                                                if (saved.versionId() != null && !saved.versionId().isBlank()) {
-                                                    response.header("x-amz-version-id", saved.versionId());
-                                                }
-                                                replStatusOpt.ifPresent(st ->
-                                                    response.header("x-amz-replication-status", st));
-                                                if (S3WebSupport.isRequesterCharged(request, bucketOpt.orElse(null))) {
-                                                    response.header("x-amz-request-charged", "requester");
-                                                }
-                                                return response.bodyValue(result);
-                                            })))));
+                                .flatMap(bucketOpt -> {
+                                    Bucket resolvedBucket = bucketOpt.orElse(null);
+                                    S3WebSupport.UploadObjectLockSpec lockSpec = recordedLock
+                                        .map(S3WebSupport::parseStoredUploadObjectLock)
+                                        .orElseGet(() -> S3WebSupport.validateUploadObjectLockHeaders(
+                                            resolvedBucket, request).spec());
+                                    return partStore.resolveStitchedParts(upload.uploadId(), sortedParts)
+                                        .flatMap(stitchedParts -> objectService.completeMultipartObject(
+                                            completedObject, stitchedParts, lazyFallbackStream, effectiveStorageClass))
+                                        .flatMap(saved -> S3WebSupport.applyObjectLockOnWrite(
+                                                resolvedBucket, objectKey, saved.versionId(), lockSpec, objectService)
+                                            .then(S3WebSupport.replicateObjectIfConfigured(
+                                                resolvedBucket, saved.object(), Map.of(),
+                                                bucketService, objectService))
+                                            .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
+                                                    resolvedBucket, "REST.POST.UPLOAD", request,
+                                                    key, 200, finalTotalSize, bucketService, objectService)
+                                                .then(multipartUploadService.saveUpload(completed))
+                                                .then(partStore.deleteUpload(upload))
+                                                .then(Mono.defer(() -> {
+                                                    var response = ServerResponse.ok()
+                                                        .contentType(MediaType.APPLICATION_XML);
+                                                    if (saved.versionId() != null && !saved.versionId().isBlank()) {
+                                                        response.header("x-amz-version-id", saved.versionId());
+                                                    }
+                                                    replStatusOpt.ifPresent(st ->
+                                                        response.header("x-amz-replication-status", st));
+                                                    if (S3WebSupport.isRequesterCharged(request, resolvedBucket)) {
+                                                        response.header("x-amz-request-charged", "requester");
+                                                    }
+                                                    return response.bodyValue(result);
+                                                }))));
+                                });
                         })
                         .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found"));
                 }));

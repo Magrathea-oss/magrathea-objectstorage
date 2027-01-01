@@ -1485,6 +1485,12 @@ public class ConfigSteps {
     @Given("bucket object lock is preset with mode {string} and days {int}")
     public void bucketObjectLockPreset(String mode, int days) {
         webTestClient.put()
+            .uri("/test-bucket?versioning")
+            .contentType(MediaType.APPLICATION_XML)
+            .bodyValue("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
+            .exchange()
+            .expectStatus().isOk();
+        webTestClient.put()
             .uri("/test-bucket?object-lock")
             .contentType(MediaType.APPLICATION_XML)
             .bodyValue(objectLockBody(mode, days))
@@ -1494,6 +1500,12 @@ public class ConfigSteps {
 
     @When("bucket object lock is configured with mode {string} and days {int}")
     public void putBucketObjectLock(String mode, int days) {
+        webTestClient.put()
+            .uri("/test-bucket?versioning")
+            .contentType(MediaType.APPLICATION_XML)
+            .bodyValue("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>")
+            .exchange()
+            .expectStatus().isOk();
         var status = webTestClient.put()
             .uri("/test-bucket?object-lock")
             .contentType(MediaType.APPLICATION_XML)

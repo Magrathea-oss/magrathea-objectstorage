@@ -190,6 +190,8 @@ public class PhaseEp2MetadataDurabilityFullRestartSteps {
     public void bucketHasObjectLockConfiguration(String bucket, String mode, int days) {
         createBucketIfNeeded(bucket);
         currentBucket = bucket;
+        putXml("/" + bucket + "?versioning",
+            "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>");
         putXml("/" + bucket + "?object-lock",
             "<ObjectLockConfiguration>"
                 + "<ObjectLockEnabled>Enabled</ObjectLockEnabled>"
@@ -303,6 +305,7 @@ public class PhaseEp2MetadataDurabilityFullRestartSteps {
 
     @Given("the object has legal hold status {string}")
     public void objectHasLegalHoldStatus(String status) {
+        enableVersioningAndObjectLockIfNeeded(currentBucket);
         client.put()
             .uri("/" + currentBucket + "/" + currentKey + "?legal-hold")
             .contentType(MediaType.APPLICATION_XML)
@@ -982,7 +985,15 @@ public class PhaseEp2MetadataDurabilityFullRestartSteps {
             .expectStatus().isOk();
     }
 
+    private void enableVersioningAndObjectLockIfNeeded(String bucket) {
+        putXml("/" + bucket + "?versioning",
+            "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>");
+        putXml("/" + bucket + "?object-lock",
+            "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>");
+    }
+
     private void putObjectRetention(String mode, int days) {
+        enableVersioningAndObjectLockIfNeeded(currentBucket);
         String retainUntil = Instant.now().plus(days, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
         retainUntilByObject.put(currentBucket + "/" + currentKey, retainUntil);
         String xml = "<Retention><Mode>" + mode + "</Mode><RetainUntilDate>" + retainUntil + "</RetainUntilDate></Retention>";

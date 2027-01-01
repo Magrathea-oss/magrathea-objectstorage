@@ -67,6 +67,8 @@ public class S3MultipartPartStore {
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> uploadStorageClasses =
             new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, UploadObjectLockHeaders> uploadObjectLockHeaders =
+            new ConcurrentHashMap<>();
 
     protected S3MultipartPartStore() {
         this.root = null;
@@ -178,6 +180,20 @@ public class S3MultipartPartStore {
             : Optional.ofNullable(uploadStorageClasses.get(uploadId.value()));
     }
 
+    public record UploadObjectLockHeaders(String mode, String retainUntilDate, String legalHold) {}
+
+    public void recordUploadObjectLock(UploadId uploadId, UploadObjectLockHeaders headers) {
+        if (uploadId != null && headers != null) {
+            uploadObjectLockHeaders.put(uploadId.value(), headers);
+        }
+    }
+
+    public Optional<UploadObjectLockHeaders> resolveUploadObjectLock(UploadId uploadId) {
+        return uploadId == null
+            ? Optional.empty()
+            : Optional.ofNullable(uploadObjectLockHeaders.get(uploadId.value()));
+    }
+
     /**
      * Resolves locally persisted part files and their SHA-256 digests for zero-copy manifest
      * stitching. Returns an empty list for non-local/cluster subclasses where {@code root == null}.
@@ -218,6 +234,7 @@ public class S3MultipartPartStore {
         String prefix = uploadId.value() + ":";
         partSha256ByKey.keySet().removeIf(k -> k.startsWith(prefix));
         uploadStorageClasses.remove(uploadId.value());
+        uploadObjectLockHeaders.remove(uploadId.value());
     }
 
     private static String computeBoundedSha256Hex(Path file) throws IOException {
@@ -426,6 +443,7 @@ public class S3MultipartPartStore {
         provenances.clear();
         partSha256ByKey.clear();
         uploadStorageClasses.clear();
+        uploadObjectLockHeaders.clear();
     }
 
     private Path uploadDirectory(UploadId uploadId) {

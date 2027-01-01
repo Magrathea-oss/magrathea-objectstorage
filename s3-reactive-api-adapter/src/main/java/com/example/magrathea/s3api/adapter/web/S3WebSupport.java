@@ -7,6 +7,7 @@ import com.example.magrathea.objectstore.domain.valueobject.BucketObjectLockConf
 import com.example.magrathea.objectstore.domain.valueobject.BucketReplicationConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketWebsiteConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.CorsConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
@@ -388,51 +389,258 @@ final class S3WebSupport {
         return "ongoing-request=\"false\", expiry-date=\"" + expiryRfc1123 + "\"";
     }
 
+    static boolean isBucketObjectLockEnabled(Bucket bucket) {
+        return bucket != null && bucket.bucketConfig() != null
+            && bucket.bucketConfig().getObjectLockConfiguration()
+                .map(BucketObjectLockConfiguration::enabled)
+                .orElse(false);
+    }
+
+    static Instant parseS3IsoInstant(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        try {
+            return Instant.parse(trimmed);
+        } catch (Exception ignored) {
+            // Try ISO OffsetDateTime
+        }
+        try {
+            return OffsetDateTime.parse(trimmed).toInstant();
+        } catch (Exception ignored) {
+            // Try naive ISO LocalDateTime (assumed UTC)
+        }
+        try {
+            return java.time.LocalDateTime.parse(trimmed).toInstant(ZoneOffset.UTC);
+        } catch (Exception ignored) {
+            // Try RFC-1123 HTTP date
+        }
+        try {
+            return ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME.withLocale(Locale.US)).toInstant();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    static boolean hasRealVersionId(String versionId) {
+        return versionId != null && !versionId.isBlank() && !"null".equals(versionId);
+    }
+
+    static ObjectKey versionScopedObjectLockKey(ObjectKey objectKey, String versionId) {
+        if (hasRealVersionId(versionId)) {
+            return ObjectKey.of(
+                objectKey.bucket(),
+                S3InternalObjectKeys.PREFIX + "ver-lock/" + versionId + "/" + objectKey.key());
+        }
+        return objectKey;
+    }
+
+    record UploadObjectLockSpec(
+        ObjectLockConfiguration.ObjectLockMode mode,
+        Instant retainUntil,
+        Boolean legalHoldOn
+    ) {
+        static final UploadObjectLockSpec NONE = new UploadObjectLockSpec(null, null, null);
+    }
+
+    record UploadObjectLockValidation(UploadObjectLockSpec spec, Mono<ServerResponse> error) {
+        static UploadObjectLockValidation ok(UploadObjectLockSpec spec) {
+            return new UploadObjectLockValidation(spec, null);
+        }
+
+        static UploadObjectLockValidation fail(Mono<ServerResponse> error) {
+            return new UploadObjectLockValidation(UploadObjectLockSpec.NONE, error);
+        }
+    }
+
+    static UploadObjectLockValidation validateUploadObjectLockHeaders(
+            Bucket bucket,
+            String rawMode,
+            String rawUntil,
+            String rawLegalHold) {
+        String mode = (rawMode == null || rawMode.isBlank()) ? null : rawMode.trim();
+        String untilStr = (rawUntil == null || rawUntil.isBlank()) ? null : rawUntil.trim();
+        String legalHoldStr = (rawLegalHold == null || rawLegalHold.isBlank()) ? null : rawLegalHold.trim();
+        if (mode == null && untilStr == null && legalHoldStr == null) {
+            return UploadObjectLockValidation.ok(UploadObjectLockSpec.NONE);
+        }
+        if (!isBucketObjectLockEnabled(bucket)) {
+            return UploadObjectLockValidation.fail(xmlError(
+                HttpStatus.BAD_REQUEST, "InvalidRequest", "Bucket is missing Object Lock Configuration"));
+        }
+        ObjectLockConfiguration.ObjectLockMode parsedMode = null;
+        Instant parsedUntil = null;
+        if ((mode != null) != (untilStr != null)) {
+            return UploadObjectLockValidation.fail(xmlError(
+                HttpStatus.BAD_REQUEST, "InvalidArgument",
+                "x-amz-object-lock-retain-until-date and x-amz-object-lock-mode must both be supplied"));
+        }
+        if (mode != null) {
+            if ("GOVERNANCE".equals(mode)) {
+                parsedMode = ObjectLockConfiguration.ObjectLockMode.GOVERNANCE;
+            } else if ("COMPLIANCE".equals(mode)) {
+                parsedMode = ObjectLockConfiguration.ObjectLockMode.COMPLIANCE;
+            } else {
+                return UploadObjectLockValidation.fail(xmlError(
+                    HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Unknown x-amz-object-lock-mode value"));
+            }
+            parsedUntil = parseS3IsoInstant(untilStr);
+            if (parsedUntil == null || !parsedUntil.isAfter(Instant.now())) {
+                return UploadObjectLockValidation.fail(xmlError(
+                    HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "The retain until date must be in the future"));
+            }
+        }
+        Boolean parsedLegalHold = null;
+        if (legalHoldStr != null) {
+            if ("ON".equals(legalHoldStr)) {
+                parsedLegalHold = Boolean.TRUE;
+            } else if ("OFF".equals(legalHoldStr)) {
+                parsedLegalHold = Boolean.FALSE;
+            } else {
+                return UploadObjectLockValidation.fail(xmlError(
+                    HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Legal hold status must be one of ON, OFF"));
+            }
+        }
+        return UploadObjectLockValidation.ok(new UploadObjectLockSpec(parsedMode, parsedUntil, parsedLegalHold));
+    }
+
+    static UploadObjectLockValidation validateUploadObjectLockHeaders(Bucket bucket, ServerRequest request) {
+        if (request == null) {
+            return UploadObjectLockValidation.ok(UploadObjectLockSpec.NONE);
+        }
+        return validateUploadObjectLockHeaders(
+            bucket,
+            request.headers().firstHeader("x-amz-object-lock-mode"),
+            request.headers().firstHeader("x-amz-object-lock-retain-until-date"),
+            request.headers().firstHeader("x-amz-object-lock-legal-hold"));
+    }
+
+    static UploadObjectLockSpec parseStoredUploadObjectLock(S3MultipartPartStore.UploadObjectLockHeaders headers) {
+        if (headers == null) {
+            return UploadObjectLockSpec.NONE;
+        }
+        ObjectLockConfiguration.ObjectLockMode mode = null;
+        if ("GOVERNANCE".equals(headers.mode())) {
+            mode = ObjectLockConfiguration.ObjectLockMode.GOVERNANCE;
+        } else if ("COMPLIANCE".equals(headers.mode())) {
+            mode = ObjectLockConfiguration.ObjectLockMode.COMPLIANCE;
+        }
+        Instant retainUntil = parseS3IsoInstant(headers.retainUntilDate());
+        Boolean legalHoldOn = null;
+        if ("ON".equals(headers.legalHold())) {
+            legalHoldOn = Boolean.TRUE;
+        } else if ("OFF".equals(headers.legalHold())) {
+            legalHoldOn = Boolean.FALSE;
+        }
+        return new UploadObjectLockSpec(mode, retainUntil, legalHoldOn);
+    }
+
     /**
-     * Applies either explicit per-request object lock headers or the bucket's default
-     * {@link BucketObjectLockConfiguration} retention to a newly written object.
+     * Applies either explicit per-request object lock headers (retention and/or legal hold)
+     * or the bucket's default {@link BucketObjectLockConfiguration} retention to a newly written object version.
+     */
+    static Mono<Void> applyObjectLockOnWrite(
+            Bucket bucket,
+            ObjectKey objectKey,
+            String versionId,
+            UploadObjectLockSpec explicitSpec,
+            ReactiveObjectService objectService) {
+        UploadObjectLockSpec spec = explicitSpec != null ? explicitSpec : UploadObjectLockSpec.NONE;
+        Instant now = Instant.now();
+        ObjectLockConfiguration lockConfig = null;
+        ObjectLockConfiguration.RetentionPeriod retention = null;
+        if (spec.mode() != null && spec.retainUntil() != null) {
+            Duration duration = spec.retainUntil().isAfter(now)
+                ? Duration.between(now, spec.retainUntil())
+                : Duration.ofMillis(1);
+            retention = ObjectLockConfiguration.RetentionPeriod.of(duration, now);
+            lockConfig = ObjectLockConfiguration.of(spec.mode(), retention);
+        } else if (bucket != null && bucket.bucketConfig() != null) {
+            BucketObjectLockConfiguration bucketLock = bucket.bucketConfig().getObjectLockConfiguration().orElse(null);
+            if (bucketLock != null && bucketLock.hasDefaultRetention()) {
+                var mode = "COMPLIANCE".equalsIgnoreCase(bucketLock.mode())
+                    ? ObjectLockConfiguration.ObjectLockMode.COMPLIANCE
+                    : ObjectLockConfiguration.ObjectLockMode.GOVERNANCE;
+                retention = ObjectLockConfiguration.RetentionPeriod.of(Duration.ofDays(bucketLock.days()), now);
+                lockConfig = ObjectLockConfiguration.of(mode, retention);
+            }
+        }
+        LegalHold legalHold = spec.legalHoldOn() == null
+            ? null
+            : (spec.legalHoldOn() ? LegalHold.apply() : LegalHold.remove(now));
+
+        ObjectKey storageKey = versionScopedObjectLockKey(objectKey, versionId);
+        String bucketName = objectKey.bucket();
+        Mono<Void> writeTarget = Mono.empty();
+        if (lockConfig != null) {
+            ObjectLockConfiguration finalLockConfig = lockConfig;
+            ObjectLockConfiguration.RetentionPeriod finalRetention = retention;
+            writeTarget = writeTarget
+                .then(objectService.putObjectLockConfiguration(bucketName, storageKey, finalLockConfig))
+                .then(objectService.putObjectRetention(bucketName, storageKey, finalRetention));
+        }
+        if (legalHold != null) {
+            LegalHold finalLegalHold = legalHold;
+            writeTarget = writeTarget.then(objectService.putObjectLegalHold(bucketName, storageKey, finalLegalHold));
+        }
+        if (!storageKey.equals(objectKey)) {
+            // Sync key-level mirror to match the new latest version (clearing any stale mirror from older versions).
+            ObjectLockConfiguration finalLockConfig = lockConfig;
+            ObjectLockConfiguration.RetentionPeriod finalRetention = retention;
+            LegalHold finalLegalHold = legalHold;
+            writeTarget = writeTarget
+                .then(objectService.putObjectLockConfiguration(bucketName, objectKey, finalLockConfig))
+                .then(objectService.putObjectRetention(bucketName, objectKey, finalRetention))
+                .then(objectService.putObjectLegalHold(bucketName, objectKey, finalLegalHold));
+        }
+        return writeTarget;
+    }
+
+    static Mono<Map<String, String>> loadObjectLockResponseHeaders(
+            Bucket bucket,
+            ObjectKey objectKey,
+            String versionId,
+            ReactiveObjectService objectService) {
+        if (!isBucketObjectLockEnabled(bucket)) {
+            return Mono.just(Map.of());
+        }
+        ObjectKey storageKey = versionScopedObjectLockKey(objectKey, versionId);
+        String bucketName = objectKey.bucket();
+        Mono<Optional<ObjectLockConfiguration>> lockMono = objectService.getObjectLockConfiguration(bucketName, storageKey)
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty())
+            .onErrorReturn(Optional.empty());
+        Mono<Optional<LegalHold>> holdMono = objectService.getObjectLegalHold(bucketName, storageKey)
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty())
+            .onErrorReturn(Optional.empty());
+        return Mono.zip(lockMono, holdMono).map(tuple -> {
+            var headers = new LinkedHashMap<String, String>();
+            tuple.getT1().ifPresent(lock -> {
+                headers.put("x-amz-object-lock-mode", lock.mode().name());
+                Instant until = lock.retention().appliedAt().plus(lock.retention().duration());
+                headers.put("x-amz-object-lock-retain-until-date", DateTimeFormatter.ISO_INSTANT.format(until));
+            });
+            tuple.getT2().ifPresent(hold ->
+                headers.put("x-amz-object-lock-legal-hold", hold.status() ? "ON" : "OFF"));
+            return headers;
+        });
+    }
+
+    /**
+     * Legacy helper delegating to {@link #applyObjectLockOnWrite}.
      */
     static Mono<Void> applyDefaultOrExplicitObjectRetention(
             Bucket bucket,
             ObjectKey objectKey,
             ServerRequest request,
             ReactiveObjectService objectService) {
-        String headerMode = request != null ? request.headers().firstHeader("x-amz-object-lock-mode") : null;
-        String headerUntil = request != null
-            ? request.headers().firstHeader("x-amz-object-lock-retain-until-date") : null;
-        Instant now = Instant.now();
-        if (headerMode != null && !headerMode.isBlank() && headerUntil != null && !headerUntil.isBlank()) {
-            Instant until;
-            try {
-                until = Instant.parse(headerUntil);
-            } catch (Exception ignored) {
-                return Mono.empty();
-            }
-            if (!until.isAfter(now)) {
-                return Mono.empty();
-            }
-            var mode = "COMPLIANCE".equalsIgnoreCase(headerMode)
-                ? ObjectLockConfiguration.ObjectLockMode.COMPLIANCE
-                : ObjectLockConfiguration.ObjectLockMode.GOVERNANCE;
-            var retention = ObjectLockConfiguration.RetentionPeriod.of(Duration.between(now, until), now);
-            var lockConfig = ObjectLockConfiguration.of(mode, retention);
-            return objectService.putObjectLockConfiguration(objectKey.bucket(), objectKey, lockConfig)
-                .then(objectService.putObjectRetention(objectKey.bucket(), objectKey, retention));
-        }
-        if (bucket == null || bucket.bucketConfig() == null) {
-            return Mono.empty();
-        }
-        BucketObjectLockConfiguration bucketLock = bucket.bucketConfig().getObjectLockConfiguration().orElse(null);
-        if (bucketLock == null || !bucketLock.enabled() || bucketLock.days() <= 0) {
-            return Mono.empty();
-        }
-        var mode = "COMPLIANCE".equalsIgnoreCase(bucketLock.mode())
-            ? ObjectLockConfiguration.ObjectLockMode.COMPLIANCE
-            : ObjectLockConfiguration.ObjectLockMode.GOVERNANCE;
-        var retention = ObjectLockConfiguration.RetentionPeriod.of(Duration.ofDays(bucketLock.days()), now);
-        var lockConfig = ObjectLockConfiguration.of(mode, retention);
-        return objectService.putObjectLockConfiguration(objectKey.bucket(), objectKey, lockConfig)
-            .then(objectService.putObjectRetention(objectKey.bucket(), objectKey, retention));
+        var validation = validateUploadObjectLockHeaders(bucket, request);
+        return applyObjectLockOnWrite(bucket, objectKey, null, validation.spec(), objectService);
     }
 
     /**

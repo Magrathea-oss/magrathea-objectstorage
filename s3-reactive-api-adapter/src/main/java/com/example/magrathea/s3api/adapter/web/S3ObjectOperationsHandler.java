@@ -97,6 +97,12 @@ public class S3ObjectOperationsHandler {
 
     private static Map<String, String> buildExtraHeaders(
             ServerRequest request, Bucket bucket, String restoreHeader, String replicationStatus) {
+        return buildExtraHeaders(request, bucket, restoreHeader, replicationStatus, Map.of());
+    }
+
+    private static Map<String, String> buildExtraHeaders(
+            ServerRequest request, Bucket bucket, String restoreHeader, String replicationStatus,
+            Map<String, String> objectLockHeaders) {
         var extra = new java.util.LinkedHashMap<String, String>();
         if (S3WebSupport.isRequesterCharged(request, bucket)) {
             extra.put("x-amz-request-charged", "requester");
@@ -106,6 +112,9 @@ public class S3ObjectOperationsHandler {
         }
         if (replicationStatus != null && !replicationStatus.isBlank()) {
             extra.put("x-amz-replication-status", replicationStatus);
+        }
+        if (objectLockHeaders != null && !objectLockHeaders.isEmpty()) {
+            extra.putAll(objectLockHeaders);
         }
         return extra;
     }
@@ -197,6 +206,10 @@ public class S3ObjectOperationsHandler {
         return resolveBucketOptional(request, objectKey.bucket())
             .flatMap(bucketOpt -> {
                 var bucket = bucketOpt.orElse(null);
+                var lockValidation = S3WebSupport.validateUploadObjectLockHeaders(bucket, request);
+                if (lockValidation.error() != null) {
+                    return lockValidation.error();
+                }
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)
                     .switchIfEmpty(Mono.defer(() -> S3WebSupport.validatePutObjectInlineAcl(bucket, request)))
                     .switchIfEmpty(Mono.defer(() -> objectService.saveVersionedObjectWithContent(
@@ -220,8 +233,8 @@ public class S3ObjectOperationsHandler {
                                 ? objectService.updateObjectTags(objectKey, inlineTags).map(r -> r.aggregate())
                                 : Mono.just(saved);
                             return taggedMono.flatMap(finalObj ->
-                                S3WebSupport.applyDefaultOrExplicitObjectRetention(
-                                        bucket, objectKey, request, objectService)
+                                S3WebSupport.applyObjectLockOnWrite(
+                                        bucket, objectKey, versionId, lockValidation.spec(), objectService)
                                     .then(S3WebSupport.replicateObjectIfConfigured(
                                         bucket, finalObj, inlineTags, bucketService, objectService))
                                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
@@ -381,6 +394,10 @@ public class S3ObjectOperationsHandler {
     private Mono<ServerResponse> copyObjectVersionWithContent(
             ObjectVersionEntry sourceEntry, ObjectKey targetKey, ServerRequest request,
             Optional<Map<String, String>> replacementTags, Bucket targetBucket) {
+        var lockValidation = S3WebSupport.validateUploadObjectLockHeaders(targetBucket, request);
+        if (lockValidation.error() != null) {
+            return lockValidation.error();
+        }
         var size = sourceEntry.size();
         if (capacityProperties.isEnabled() && size > capacityProperties.getMaxSinglePutBytes()) {
             return S3WebSupport.xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
@@ -461,8 +478,8 @@ public class S3ObjectOperationsHandler {
                 var savedObj = result.object();
                 var etag = savedObj.etag() != null ? savedObj.etag()
                     : (sourceEntry.etag() != null ? sourceEntry.etag() : "\"\"");
-                return S3WebSupport.applyDefaultOrExplicitObjectRetention(
-                        targetBucket, targetKey, request, objectService)
+                return S3WebSupport.applyObjectLockOnWrite(
+                        targetBucket, targetKey, result.versionId(), lockValidation.spec(), objectService)
                     .then(S3WebSupport.replicateObjectIfConfigured(
                         targetBucket, savedObj, resolvedTags, bucketService, objectService))
                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
@@ -493,6 +510,10 @@ public class S3ObjectOperationsHandler {
     private Mono<ServerResponse> copyObjectWithContent(
             S3Object sourceObject, ObjectKey targetKey, ServerRequest request,
             Optional<Map<String, String>> replacementTags, Bucket targetBucket) {
+        var lockValidation = S3WebSupport.validateUploadObjectLockHeaders(targetBucket, request);
+        if (lockValidation.error() != null) {
+            return lockValidation.error();
+        }
         var size = sourceObject.size();
         if (capacityProperties.isEnabled() && size > capacityProperties.getMaxSinglePutBytes()) {
             return S3WebSupport.xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
@@ -578,8 +599,8 @@ public class S3ObjectOperationsHandler {
                 // Use the ETag computed by the repository; fall back to source ETag or empty
                 var etag = savedObj.etag() != null ? savedObj.etag()
                     : (sourceObject.etag() != null ? sourceObject.etag() : "\"\"");
-                return S3WebSupport.applyDefaultOrExplicitObjectRetention(
-                        targetBucket, targetKey, request, objectService)
+                return S3WebSupport.applyObjectLockOnWrite(
+                        targetBucket, targetKey, result.versionId(), lockValidation.spec(), objectService)
                     .then(S3WebSupport.replicateObjectIfConfigured(
                         targetBucket, savedObj, resolvedTags, bucketService, objectService))
                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
@@ -647,7 +668,7 @@ public class S3ObjectOperationsHandler {
                                 boolean enforceLock = requestedVersionId != null
                                     || !resolvedBucket.versioningEnabled();
                                 Mono<String> lockCheck = enforceLock
-                                    ? objectLockDenialReason(key, bypassGovernance).defaultIfEmpty("")
+                                    ? objectLockDenialReason(resolvedBucket, key, requestedVersionId, bypassGovernance).defaultIfEmpty("")
                                     : Mono.just("");
                                 return lockCheck.flatMap(reason -> {
                                     if (!reason.isEmpty()) {
@@ -740,19 +761,21 @@ public class S3ObjectOperationsHandler {
                                                     ssecAccess.verifiedKey(), vc.content())
                                                 : vc.content();
                                             return evaluateVersionConditionals(entry, request, () ->
-                                                S3WebSupport.recordServerAccessLog(
-                                                        bucket, "REST.GET.OBJECT", request, objectKey.key(),
-                                                        200, entry.size(), bucketService, objectService)
-                                                    .then(Mono.defer(() -> {
-                                                        if (rangeHeader != null && !rangeHeader.isBlank()) {
-                                                            return serveVersionRange(entry, readableContent, rangeHeader);
-                                                        }
-                                                        return S3ResponseBuilder.okWithBodyVersion(
-                                                            entry,
-                                                            S3StreamingBody.bounded(readableContent),
-                                                            buildExtraHeaders(request, bucket,
-                                                                restoreOutcome.restoreHeader(), null));
-                                                    })));
+                                                S3WebSupport.loadObjectLockResponseHeaders(
+                                                        bucket, objectKey, entry.versionId(), objectService)
+                                                    .flatMap(lockHeaders -> S3WebSupport.recordServerAccessLog(
+                                                            bucket, "REST.GET.OBJECT", request, objectKey.key(),
+                                                            200, entry.size(), bucketService, objectService)
+                                                        .then(Mono.defer(() -> {
+                                                            if (rangeHeader != null && !rangeHeader.isBlank()) {
+                                                                return serveVersionRange(entry, readableContent, rangeHeader);
+                                                            }
+                                                            return S3ResponseBuilder.okWithBodyVersion(
+                                                                entry,
+                                                                S3StreamingBody.bounded(readableContent),
+                                                                buildExtraHeaders(request, bucket,
+                                                                    restoreOutcome.restoreHeader(), null, lockHeaders));
+                                                        }))));
                                         });
                                 })
                                 .onErrorResume(DeleteMarkerMethodNotAllowedException.class,
@@ -799,36 +822,38 @@ public class S3ObjectOperationsHandler {
                                             .flatMap(latestVersionId -> {
                                                 String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
                                                 return evaluateConditionals(obj, request, () ->
-                                                    S3WebSupport.recordServerAccessLog(
-                                                            bucket, "REST.GET.OBJECT", request, objectKey.key(),
-                                                            200, obj.size(), bucketService, objectService)
-                                                        .then(Mono.defer(() -> {
-                                                            if (ssecAccess.verifiedKey() != null) {
-                                                                Flux<DataBuffer> decrypted =
-                                                                    S3CustomerEncryptionSupport.decryptStream(
-                                                                        request, objectKey.bucket(), objectKey.key(),
-                                                                        ssecAccess.verifiedKey(), oc.content());
+                                                    S3WebSupport.loadObjectLockResponseHeaders(
+                                                            bucket, objectKey, effectiveVersionId, objectService)
+                                                        .flatMap(lockHeaders -> S3WebSupport.recordServerAccessLog(
+                                                                bucket, "REST.GET.OBJECT", request, objectKey.key(),
+                                                                200, obj.size(), bucketService, objectService)
+                                                            .then(Mono.defer(() -> {
+                                                                if (ssecAccess.verifiedKey() != null) {
+                                                                    Flux<DataBuffer> decrypted =
+                                                                        S3CustomerEncryptionSupport.decryptStream(
+                                                                            request, objectKey.bucket(), objectKey.key(),
+                                                                            ssecAccess.verifiedKey(), oc.content());
+                                                                    if (rangeHeader != null && !rangeHeader.isBlank()) {
+                                                                        return serveRange(
+                                                                            obj, decrypted, rangeHeader, effectiveVersionId);
+                                                                    }
+                                                                    return S3ResponseBuilder.okWithBody(
+                                                                        obj,
+                                                                        S3StreamingBody.bounded(decrypted),
+                                                                        effectiveVersionId,
+                                                                        buildExtraHeaders(request, bucket,
+                                                                            restoreOutcome.restoreHeader(), null, lockHeaders));
+                                                                }
                                                                 if (rangeHeader != null && !rangeHeader.isBlank()) {
-                                                                    return serveRange(
-                                                                        obj, decrypted, rangeHeader, effectiveVersionId);
+                                                                    return serveRange(obj, oc.content(), rangeHeader, effectiveVersionId);
                                                                 }
                                                                 return S3ResponseBuilder.okWithBody(
                                                                     obj,
-                                                                    S3StreamingBody.bounded(decrypted),
+                                                                    S3StreamingBody.bounded(oc.content()),
                                                                     effectiveVersionId,
                                                                     buildExtraHeaders(request, bucket,
-                                                                        restoreOutcome.restoreHeader(), null));
-                                                            }
-                                                            if (rangeHeader != null && !rangeHeader.isBlank()) {
-                                                                return serveRange(obj, oc.content(), rangeHeader, effectiveVersionId);
-                                                            }
-                                                            return S3ResponseBuilder.okWithBody(
-                                                                obj,
-                                                                S3StreamingBody.bounded(oc.content()),
-                                                                effectiveVersionId,
-                                                                buildExtraHeaders(request, bucket,
-                                                                    restoreOutcome.restoreHeader(), null));
-                                                        })));
+                                                                        restoreOutcome.restoreHeader(), null, lockHeaders));
+                                                            }))));
                                             });
                                     });
                             })
@@ -1032,13 +1057,15 @@ public class S3ObjectOperationsHandler {
                                     }
                                     return checkRestoreState(objectKey, entry.storageClass())
                                         .flatMap(restoreOutcome -> evaluateVersionConditionals(entry, request,
-                                            () -> S3WebSupport.recordServerAccessLog(
-                                                    bucket, "REST.HEAD.OBJECT", request, objectKey.key(),
-                                                    200, 0L, bucketService, objectService)
-                                                .then(S3ResponseBuilder.headObjectVersion(
-                                                    entry,
-                                                    buildExtraHeaders(request, bucket,
-                                                        restoreOutcome.restoreHeader(), null)))));
+                                            () -> S3WebSupport.loadObjectLockResponseHeaders(
+                                                    bucket, objectKey, entry.versionId(), objectService)
+                                                .flatMap(lockHeaders -> S3WebSupport.recordServerAccessLog(
+                                                        bucket, "REST.HEAD.OBJECT", request, objectKey.key(),
+                                                        200, 0L, bucketService, objectService)
+                                                    .then(S3ResponseBuilder.headObjectVersion(
+                                                        entry,
+                                                        buildExtraHeaders(request, bucket,
+                                                            restoreOutcome.restoreHeader(), null, lockHeaders))))));
                                 })
                                 .switchIfEmpty(Mono.defer(() -> ServerResponse.notFound().build()))
                                 .onErrorResume(Throwable.class, e -> ServerResponse.notFound().build());
@@ -1057,14 +1084,16 @@ public class S3ObjectOperationsHandler {
                                         .flatMap(latestVersionId -> {
                                             String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
                                             return evaluateConditionals(obj, request,
-                                                () -> S3WebSupport.recordServerAccessLog(
-                                                        bucket, "REST.HEAD.OBJECT", request, objectKey.key(),
-                                                        200, 0L, bucketService, objectService)
-                                                    .then(S3ResponseBuilder.headObject(
-                                                        obj,
-                                                        effectiveVersionId,
-                                                        buildExtraHeaders(request, bucket,
-                                                            restoreOutcome.restoreHeader(), null))));
+                                                () -> S3WebSupport.loadObjectLockResponseHeaders(
+                                                        bucket, objectKey, effectiveVersionId, objectService)
+                                                    .flatMap(lockHeaders -> S3WebSupport.recordServerAccessLog(
+                                                            bucket, "REST.HEAD.OBJECT", request, objectKey.key(),
+                                                            200, 0L, bucketService, objectService)
+                                                        .then(S3ResponseBuilder.headObject(
+                                                            obj,
+                                                            effectiveVersionId,
+                                                            buildExtraHeaders(request, bucket,
+                                                                restoreOutcome.restoreHeader(), null, lockHeaders)))));
                                         }));
                             })
                             .switchIfEmpty(Mono.defer(() -> objectService.findLatestVersionEntry(objectKey)
@@ -1341,7 +1370,7 @@ public class S3ObjectOperationsHandler {
                 .switchIfEmpty(Mono.defer(() -> {
                     boolean enforceLock = versionId != null || !bucket.versioningEnabled();
                     Mono<String> lockCheck = enforceLock
-                        ? objectLockDenialReason(objectKey, bypassGovernance)
+                        ? objectLockDenialReason(bucket, objectKey, versionId, bypassGovernance)
                         : Mono.empty();
                     return lockCheck
                         .flatMap(reason -> S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied", reason))
@@ -1391,23 +1420,41 @@ public class S3ObjectOperationsHandler {
 
     /**
      * Checks durable Object Lock protections (Legal Hold ON, active COMPLIANCE retention,
-     * and active GOVERNANCE retention without bypass header) before deleting an object.
+     * and active GOVERNANCE retention without bypass header) before deleting an object or version.
+     * Delete Markers never carry Object Lock protections and are always deletable by versionId.
      */
-    private Mono<String> objectLockDenialReason(ObjectKey objectKey, boolean bypassGovernance) {
-        return objectService.getObjectLegalHold(objectKey.bucket(), objectKey)
+    private Mono<String> objectLockDenialReason(
+            Bucket bucket, ObjectKey objectKey, String requestedVersionId, boolean bypassGovernance) {
+        if (requestedVersionId != null && !requestedVersionId.isBlank()) {
+            return objectService.getObjectVersion(objectKey, requestedVersionId)
+                .flatMap(entry -> {
+                    if (entry.deleteMarker()) {
+                        return Mono.empty();
+                    }
+                    ObjectKey storageKey = S3WebSupport.versionScopedObjectLockKey(objectKey, entry.versionId());
+                    return checkObjectLockDenialOnStorageKey(storageKey, bypassGovernance);
+                })
+                .onErrorResume(Throwable.class, ignored -> Mono.empty());
+        }
+        return checkObjectLockDenialOnStorageKey(objectKey, bypassGovernance);
+    }
+
+    private Mono<String> checkObjectLockDenialOnStorageKey(ObjectKey storageKey, boolean bypassGovernance) {
+        return objectService.getObjectLegalHold(storageKey.bucket(), storageKey)
             .filter(hold -> hold.status())
             .map(hold -> "Access Denied: Object is protected by an active Legal Hold")
-            .switchIfEmpty(Mono.defer(() -> objectService.getObjectLockConfiguration(objectKey.bucket(), objectKey)
+            .switchIfEmpty(Mono.defer(() -> objectService.getObjectLockConfiguration(storageKey.bucket(), storageKey)
                 .flatMap(lockConfig -> {
                     var retainUntil = lockConfig.retention().appliedAt().plus(lockConfig.retention().duration());
                     if (!retainUntil.isAfter(Instant.now())) {
                         return Mono.empty();
                     }
+                    String formattedUntil = DateTimeFormatter.ISO_INSTANT.format(retainUntil);
                     if (lockConfig.mode() == com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.COMPLIANCE) {
-                        return Mono.just("Access Denied: Object is protected by COMPLIANCE retention until " + retainUntil);
+                        return Mono.just("Access Denied: Object is protected by COMPLIANCE retention until " + formattedUntil);
                     }
                     if (!bypassGovernance) {
-                        return Mono.just("Access Denied: Object is protected by GOVERNANCE retention until " + retainUntil);
+                        return Mono.just("Access Denied: Object is protected by GOVERNANCE retention until " + formattedUntil);
                     }
                     return Mono.empty();
                 })))

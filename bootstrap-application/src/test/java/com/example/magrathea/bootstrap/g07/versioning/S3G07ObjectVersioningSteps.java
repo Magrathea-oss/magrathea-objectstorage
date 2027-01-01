@@ -27,6 +27,7 @@ import org.springframework.core.env.Environment;
 public final class S3G07ObjectVersioningSteps {
 
     private static final String BUCKET = "g07-versioning-bucket";
+    private static final String SUSPEND_BUCKET = "g07-versioning-suspend-bucket";
 
     private Path tempRoot;
     private Path catalogRoot;
@@ -42,6 +43,7 @@ public final class S3G07ObjectVersioningSteps {
     private String deleteMarkerVersionId;
     private String batchUnlockedVersionId;
     private String batchLockedVersionId;
+    private String suspendHistoricalVersionId;
     private HttpResponse<byte[]> batchDeleteResponse;
     private String keyUnderTest;
 
@@ -328,6 +330,12 @@ public final class S3G07ObjectVersioningSteps {
     @When("the client runs batch DeleteObjects with real, absent, and Legal-Hold-protected VersionIds, suspends bucket versioning, and restarts the server")
     public void runBatchDeleteObjectsAndSuspendVersioning() throws Exception {
         enableVersioning();
+        assertStatus(
+            request("PUT", "/" + BUCKET, "object-lock",
+                "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>"
+                    .getBytes(StandardCharsets.UTF_8),
+                Map.of("Content-Type", "application/xml")),
+            200, "Enable bucket Object Lock");
 
         batchUnlockedVersionId = requireHeader(assertStatus(
             request("PUT", "/" + BUCKET + "/batch/unlocked.txt", "", "unlocked-v1".getBytes(StandardCharsets.UTF_8), Map.of()),
@@ -353,9 +361,21 @@ public final class S3G07ObjectVersioningSteps {
                 Map.of("Content-Type", "application/xml")),
             200, "Batch DeleteObjects");
 
-        // Suspend versioning
+        // Suspending versioning is rejected on an Object-Lock-enabled bucket (409 InvalidBucketState),
+        // so exercise Suspended versioning on a dedicated non-Object-Lock versioned bucket.
+        assertStatus(request("PUT", "/" + SUSPEND_BUCKET, "", new byte[0], Map.of()), 200, "CreateBucket suspend");
         assertStatus(
-            request("PUT", "/" + BUCKET, "versioning",
+            request("PUT", "/" + SUSPEND_BUCKET, "versioning",
+                "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"
+                    .getBytes(StandardCharsets.UTF_8),
+                Map.of("Content-Type", "application/xml")),
+            200, "PutBucketVersioning Enabled on suspend bucket");
+        suspendHistoricalVersionId = requireHeader(assertStatus(
+            request("PUT", "/" + SUSPEND_BUCKET + "/batch/suspended-doc.txt", "",
+                "locked-v1".getBytes(StandardCharsets.UTF_8), Map.of()),
+            200, "PUT suspended-doc.txt v1"), "x-amz-version-id", "suspended historical v1");
+        assertStatus(
+            request("PUT", "/" + SUSPEND_BUCKET, "versioning",
                 "<VersioningConfiguration><Status>Suspended</Status></VersioningConfiguration>"
                     .getBytes(StandardCharsets.UTF_8),
                 Map.of("Content-Type", "application/xml")),
@@ -383,25 +403,25 @@ public final class S3G07ObjectVersioningSteps {
 
     @Then("PutObject while versioning is Suspended assigns versionId null while preserving historical UUID versions")
     public void verifySuspendedVersioningNullVersion() throws Exception {
-        var verCfg = assertStatus(request("GET", "/" + BUCKET, "versioning", new byte[0], Map.of()),
+        var verCfg = assertStatus(request("GET", "/" + SUSPEND_BUCKET, "versioning", new byte[0], Map.of()),
             200, "GetBucketVersioning Suspended");
         assertContains(bodyStr(verCfg), "<Status>Suspended</Status>", "Suspended status persisted");
 
         var putNull = assertStatus(
-            request("PUT", "/" + BUCKET + "/batch/locked.txt", "",
+            request("PUT", "/" + SUSPEND_BUCKET + "/batch/suspended-doc.txt", "",
                 "suspended-null-version-bytes".getBytes(StandardCharsets.UTF_8), Map.of()),
             200, "PutObject while Suspended");
         assertHeaderEquals(putNull, "x-amz-version-id", "null", "Suspended PutObject versionId=null");
 
         // Historical UUID version still readable
         var getUuid = assertStatus(
-            request("GET", "/" + BUCKET + "/batch/locked.txt", "versionId=" + batchLockedVersionId, new byte[0], Map.of()),
+            request("GET", "/" + SUSPEND_BUCKET + "/batch/suspended-doc.txt", "versionId=" + suspendHistoricalVersionId, new byte[0], Map.of()),
             200, "historical UUID version readable after Suspended put");
         assertBytes("locked-v1", getUuid.body(), "historical UUID bytes intact");
 
         // Current returns null version bytes
         var getNull = assertStatus(
-            request("GET", "/" + BUCKET + "/batch/locked.txt", "", new byte[0], Map.of()),
+            request("GET", "/" + SUSPEND_BUCKET + "/batch/suspended-doc.txt", "", new byte[0], Map.of()),
             200, "current GET returns Suspended null version");
         assertBytes("suspended-null-version-bytes", getNull.body(), "Suspended null version bytes");
     }

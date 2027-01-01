@@ -2,6 +2,8 @@ package com.example.magrathea.s3api.adapter.web;
 
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
+import com.example.magrathea.objectstore.domain.valueobject.BucketConfig;
+import com.example.magrathea.objectstore.domain.valueobject.BucketObjectLockConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.Region;
 import com.example.magrathea.objectstore.domain.valueobject.StorageClass;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery;
@@ -75,6 +77,20 @@ public class S3BucketOperationsHandler {
     /** PUT /{bucket} — CreateBucket (supports general-purpose and S3 Express directory buckets) */
     public Mono<ServerResponse> createBucket(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
+        String lockHeader = request.headers().firstHeader("x-amz-bucket-object-lock-enabled");
+        boolean objectLockEnabled = false;
+        if (lockHeader != null && !lockHeader.isBlank()) {
+            String trimmed = lockHeader.trim();
+            if ("true".equalsIgnoreCase(trimmed)) {
+                objectLockEnabled = true;
+            } else if (!"false".equalsIgnoreCase(trimmed)) {
+                return ServerResponse.status(HttpStatus.BAD_REQUEST)
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(ErrorQuery.from("InvalidArgument",
+                        "Invalid x-amz-bucket-object-lock-enabled header value"));
+            }
+        }
+        final boolean enableObjectLock = objectLockEnabled;
         return bucketService.findByName(bucketName)
             .flatMap(existing -> ServerResponse.status(HttpStatus.CONFLICT)
                 .bodyValue(ErrorQuery.from("BucketAlreadyExists", bucketName)))
@@ -84,9 +100,16 @@ public class S3BucketOperationsHandler {
                         || xml.contains("<Type>Directory</Type>");
                     Region region = parseRegionFromXml(xml);
                     var bucketId = Bucket.Id.generate();
+                    BucketConfig initialConfig = enableObjectLock
+                        ? BucketConfig.EMPTY.withObjectLockConfiguration(
+                            BucketObjectLockConfiguration.enabledWithoutRule())
+                        : BucketConfig.EMPTY;
                     var bucket = Bucket.create(
                         bucketId, bucketName, region, StorageClass.STANDARD,
-                        directoryBucket, com.example.magrathea.objectstore.domain.valueobject.BucketConfig.EMPTY);
+                        directoryBucket, initialConfig);
+                    if (enableObjectLock) {
+                        bucket = bucket.withVersioningEnabled();
+                    }
                     return bucketService.createBucket(bucket)
                         .then(ServerResponse.ok()
                             .header("Location", "/" + bucketName)
@@ -166,6 +189,16 @@ public class S3BucketOperationsHandler {
             .flatMap(b -> xmlRequest.bodyToMono(VersioningConfigurationCommand.class)
                 .flatMap(cmd -> {
                     var enabled = "Enabled".equals(cmd.status());
+                    boolean hasObjectLock = b.bucketConfig() != null
+                        && b.bucketConfig().getObjectLockConfiguration()
+                            .map(BucketObjectLockConfiguration::enabled)
+                            .orElse(false);
+                    if (!enabled && hasObjectLock) {
+                        return ServerResponse.status(HttpStatus.CONFLICT)
+                            .contentType(MediaType.APPLICATION_XML)
+                            .bodyValue(ErrorQuery.from("InvalidBucketState",
+                                "An Object Lock configuration is present on this bucket, so the versioning state cannot be changed."));
+                    }
                     var updated = enabled ? b.withVersioningEnabled() : b.withVersioningSuspended();
                     return bucketService.updateBucket(updated)
                         .then(ServerResponse.ok().build());

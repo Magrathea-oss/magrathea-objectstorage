@@ -337,19 +337,31 @@ public class InMemoryReactiveS3ObjectRepository
 
     @Override
     public Mono<Void> saveLegalHold(String bucketName, ObjectKey key, LegalHold hold) {
-        legalHoldByKey.put(storeKey(bucketName, key), hold);
+        if (hold == null) {
+            legalHoldByKey.remove(storeKey(bucketName, key));
+        } else {
+            legalHoldByKey.put(storeKey(bucketName, key), hold);
+        }
         return Mono.empty();
     }
 
     @Override
     public Mono<Void> saveObjectLockConfiguration(String bucketName, ObjectKey key, ObjectLockConfiguration config) {
-        lockConfigByKey.put(storeKey(bucketName, key), config);
+        if (config == null) {
+            lockConfigByKey.remove(storeKey(bucketName, key));
+        } else {
+            lockConfigByKey.put(storeKey(bucketName, key), config);
+        }
         return Mono.empty();
     }
 
     @Override
     public Mono<Void> saveRetention(String bucketName, ObjectKey key, ObjectLockConfiguration.RetentionPeriod retention) {
-        retentionByKey.put(storeKey(bucketName, key), retention);
+        if (retention == null) {
+            retentionByKey.remove(storeKey(bucketName, key));
+        } else {
+            retentionByKey.put(storeKey(bucketName, key), retention);
+        }
         return Mono.empty();
     }
 

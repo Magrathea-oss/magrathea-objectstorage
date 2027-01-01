@@ -12,13 +12,30 @@ package com.example.magrathea.objectstore.domain.valueobject;
 public record BucketObjectLockConfiguration(
     boolean enabled,
     String mode,
-    int days
+    int days,
+    Integer years
 ) {
+    public BucketObjectLockConfiguration(boolean enabled, String mode, int days) {
+        this(enabled, mode, days, null);
+    }
+
     public static BucketObjectLockConfiguration disabled() {
-        return new BucketObjectLockConfiguration(false, null, 0);
+        return new BucketObjectLockConfiguration(false, null, 0, null);
+    }
+
+    public static BucketObjectLockConfiguration enabledWithoutRule() {
+        return new BucketObjectLockConfiguration(true, null, 0, null);
     }
 
     public static BucketObjectLockConfiguration of(String mode, int days) {
-        return new BucketObjectLockConfiguration(true, mode, days);
+        return new BucketObjectLockConfiguration(true, mode, days, null);
+    }
+
+    public static BucketObjectLockConfiguration ofYears(String mode, int years) {
+        return new BucketObjectLockConfiguration(true, mode, Math.multiplyExact(years, 365), years);
+    }
+
+    public boolean hasDefaultRetention() {
+        return enabled && mode != null && !mode.isBlank() && days > 0;
     }
 }
