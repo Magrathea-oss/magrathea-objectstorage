@@ -155,12 +155,14 @@ public final class S3ResponseBuilder {
     private static void applyChecksumHeaders(ServerResponse.HeadersBuilder<?> builder, S3Object obj) {
         var checksum = obj.checksum();
         if (checksum == null) return;
+        boolean explicitMd5Checksum = obj.userMetadata() != null
+            && "1".equals(obj.userMetadata().get("x-magrathea-internal-explicit-checksum-md5"));
         var checksums = checksum.checksums();
         if (checksums != null && !checksums.isEmpty()) {
             for (var cv : checksums) {
                 // Content-MD5 is a PutObject request-integrity header, not a
-                // persisted response header. ETag is exposed separately above.
-                if (cv.algorithm() != ChecksumAlgorithm.MD5) {
+                // persisted response header, unless x-amz-checksum-md5 was explicitly used.
+                if (cv.algorithm() != ChecksumAlgorithm.MD5 || explicitMd5Checksum) {
                     builder.header("x-amz-checksum-" + cv.algorithm().apiName(), cv.base64Value());
                 }
             }
@@ -253,12 +255,45 @@ public final class S3ResponseBuilder {
         builder.header("Content-Length", String.valueOf(obj.size()));
     }
 
+    private static void applySystemMetadataHeaders(ServerResponse.HeadersBuilder<?> builder,
+                                                   Map<String, String> userMetadata) {
+        if (userMetadata == null || userMetadata.isEmpty()) {
+            return;
+        }
+        putIfPresent(builder, "Cache-Control", userMetadata.get("x-magrathea-internal-cache-control"));
+        putIfPresent(builder, "Expires", userMetadata.get("x-magrathea-internal-expires"));
+        putIfPresent(builder, "Content-Disposition", userMetadata.get("x-magrathea-internal-content-disposition"));
+        putIfPresent(builder, "Content-Encoding", userMetadata.get("x-magrathea-internal-content-encoding"));
+        putIfPresent(builder, "Content-Language", userMetadata.get("x-magrathea-internal-content-language"));
+    }
+
+    private static void putIfPresent(ServerResponse.HeadersBuilder<?> builder, String header, String value) {
+        if (value != null && !value.isBlank()) {
+            builder.header(header, value);
+        }
+    }
+
+    private static void applyTaggingCountHeader(ServerResponse.HeadersBuilder<?> builder, Map<String, String> tags) {
+        if (tags != null && !tags.isEmpty()) {
+            builder.header("x-amz-tagging-count", String.valueOf(tags.size()));
+        }
+    }
+
     private static void applyContentType(ServerResponse.HeadersBuilder<?> builder, S3Object obj, String contentType) {
-        if (contentType != null && !contentType.isBlank()) {
-            builder.header("Content-Type", contentType);
+        String effective = contentType;
+        if ((effective == null || effective.isBlank()) && obj != null && obj.userMetadata() != null) {
+            effective = obj.userMetadata().get("x-magrathea-internal-content-type");
+        }
+        if (effective != null && !effective.isBlank()) {
+            builder.header("Content-Type", effective);
         } else {
             builder.header("Content-Type", "application/octet-stream");
         }
+    }
+
+    private static void applyContentTypeFromMeta(ServerResponse.HeadersBuilder<?> builder, Map<String, String> userMetadata) {
+        String stored = userMetadata != null ? userMetadata.get("x-magrathea-internal-content-type") : null;
+        builder.header("Content-Type", (stored != null && !stored.isBlank()) ? stored : "application/octet-stream");
     }
 
     // ─────────────────────────────────────────────────────
@@ -307,12 +342,21 @@ public final class S3ResponseBuilder {
     }
 
     public static Mono<ServerResponse> headObject(S3Object obj, String versionId, Map<String, String> extraHeaders) {
+        return headObject(obj, versionId, extraHeaders, true);
+    }
+
+    public static Mono<ServerResponse> headObject(S3Object obj, String versionId,
+                                                  Map<String, String> extraHeaders, boolean includeChecksums) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
         applyLastModified(builder, obj.createdAt());
         applyStoredInternalEncryptionHeadersIfNeeded(builder, obj.encryption(), obj.userMetadata());
-        applyChecksumHeaders(builder, obj);
+        if (includeChecksums) {
+            applyChecksumHeaders(builder, obj);
+        }
         applyUserMetadataHeaders(builder, obj);
+        applySystemMetadataHeaders(builder, obj.userMetadata());
+        applyTaggingCountHeader(builder, obj.objectTags());
         applyStorageClassHeader(builder, obj.storageClass());
         applyContentLength(builder, obj);
         applyContentType(builder, obj, null);
@@ -334,9 +378,11 @@ public final class S3ResponseBuilder {
         applyLastModified(builder, entry.lastModified());
         applyStoredInternalEncryptionHeadersIfNeeded(builder, null, entry.userMetadata());
         applyUserMetadataHeaders(builder, entry.userMetadata(), false);
+        applySystemMetadataHeaders(builder, entry.userMetadata());
+        applyTaggingCountHeader(builder, entry.objectTags());
         applyStorageClassHeader(builder, entry.storageClass());
         builder.header("Content-Length", String.valueOf(entry.size()));
-        builder.header("Content-Type", "application/octet-stream");
+        applyContentTypeFromMeta(builder, entry.userMetadata());
         applyVersionId(builder, entry.versionId());
         applyExtraHeaders(builder, extraHeaders);
         return builder.build();
@@ -360,12 +406,22 @@ public final class S3ResponseBuilder {
 
     public static Mono<ServerResponse> okWithBody(S3Object obj, Flux<DataBuffer> body,
                                                   String versionId, Map<String, String> extraHeaders) {
+        return okWithBody(obj, body, versionId, extraHeaders, true);
+    }
+
+    public static Mono<ServerResponse> okWithBody(S3Object obj, Flux<DataBuffer> body,
+                                                  String versionId, Map<String, String> extraHeaders,
+                                                  boolean includeChecksums) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
         applyLastModified(builder, obj.createdAt());
         applyStoredInternalEncryptionHeadersIfNeeded(builder, obj.encryption(), obj.userMetadata());
-        applyChecksumHeaders(builder, obj);
+        if (includeChecksums) {
+            applyChecksumHeaders(builder, obj);
+        }
         applyUserMetadataHeaders(builder, obj.userMetadata(), true);
+        applySystemMetadataHeaders(builder, obj.userMetadata());
+        applyTaggingCountHeader(builder, obj.objectTags());
         applyStorageClassHeader(builder, obj.storageClass());
         applyContentLength(builder, obj);
         applyContentType(builder, obj, null);
@@ -388,9 +444,11 @@ public final class S3ResponseBuilder {
         applyLastModified(builder, entry.lastModified());
         applyStoredInternalEncryptionHeadersIfNeeded(builder, null, entry.userMetadata());
         applyUserMetadataHeaders(builder, entry.userMetadata(), true);
+        applySystemMetadataHeaders(builder, entry.userMetadata());
+        applyTaggingCountHeader(builder, entry.objectTags());
         applyStorageClassHeader(builder, entry.storageClass());
         builder.header("Content-Length", String.valueOf(entry.size()));
-        builder.header("Content-Type", "application/octet-stream");
+        applyContentTypeFromMeta(builder, entry.userMetadata());
         applyVersionId(builder, entry.versionId());
         applyExtraHeaders(builder, extraHeaders);
         return builder.body(BodyInserters.fromDataBuffers(body));
@@ -435,11 +493,11 @@ public final class S3ResponseBuilder {
     private static void applyExtraHeaders(ServerResponse.HeadersBuilder<?> builder,
                                           Map<String, String> extraHeaders) {
         if (extraHeaders != null && !extraHeaders.isEmpty()) {
-            extraHeaders.forEach((k, v) -> {
+            builder.headers(h -> extraHeaders.forEach((k, v) -> {
                 if (k != null && v != null && !v.isBlank()) {
-                    builder.header(k, v);
+                    h.set(k, v);
                 }
-            });
+            }));
         }
     }
 

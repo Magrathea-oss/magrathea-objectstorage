@@ -73,6 +73,11 @@ public class S3BucketMetadataHandler {
     /** PUT /{bucket}?acl — PutBucketAcl */
     public Mono<ServerResponse> putBucketAcl(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
+        String rawAcl = request.headers().firstHeader("x-amz-acl");
+        if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                "Invalid x-amz-acl header value");
+        }
         return bucketService.findByName(bucket)
             .flatMap(b -> request.bodyToMono(String.class)
                 .defaultIfEmpty("")
@@ -110,6 +115,7 @@ public class S3BucketMetadataHandler {
                         "NoSuchTagSet", "The TagSet does not exist");
                 }
                 var tagEntries = tags.entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
                     .map(entry -> new TaggingQuery.TagEntry(entry.getKey(), entry.getValue()))
                     .toList();
                 return ServerResponse.ok()
@@ -128,13 +134,13 @@ public class S3BucketMetadataHandler {
             .flatMap(existing -> readBucketTagging(request)
                 .flatMap(tagging -> bucketService.updateBucket(existing.withBucketTaggingConfiguration(tagging)))
                 .then(ServerResponse.ok().build())
+                .onErrorResume(MalformedBucketTaggingXmlException.class, error ->
+                    S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                        "The XML you provided was not well-formed or did not validate against our published schema"))
                 .onErrorResume(InvalidBucketTaggingRequestException.class, error ->
-                    ServerResponse.badRequest()
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(ErrorQuery.from("InvalidTag", "The bucket tagging XML is invalid"))))
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
+                    S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidTag",
+                        "The bucket tagging XML is invalid")))
+            .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
 
     /** DELETE /{bucket}?tagging — DeleteBucketTagging */
@@ -149,37 +155,89 @@ public class S3BucketMetadataHandler {
     }
 
     private static Mono<BucketTaggingConfiguration> readBucketTagging(ServerRequest request) {
-        return asXmlRequest(request).bodyToMono(TaggingCommand.class)
-            .defaultIfEmpty(new TaggingCommand(new TaggingCommand.TagSet(List.of())))
-            .map(S3BucketMetadataHandler::toBucketTaggingConfiguration)
-            .onErrorMap(error -> new InvalidBucketTaggingRequestException(error));
+        return request.bodyToMono(String.class)
+            .defaultIfEmpty("")
+            .map(xml -> {
+                if (xml.isBlank()) {
+                    return new BucketTaggingConfiguration(Map.of());
+                }
+                Map<String, String> parsed = parseStrictTaggingXml(xml);
+                try {
+                    return new BucketTaggingConfiguration(parsed);
+                } catch (IllegalArgumentException invalid) {
+                    throw new InvalidBucketTaggingRequestException(invalid);
+                }
+            });
     }
 
-    private static BucketTaggingConfiguration toBucketTaggingConfiguration(TaggingCommand command) {
-        Map<String, String> tags = new LinkedHashMap<>();
-        if (command.tagSet() != null && command.tagSet().tags() != null) {
-            for (var tag : command.tagSet().tags()) {
-                if (tag == null || tag.key() == null || tag.value() == null || tag.key().isBlank()) {
-                    throw new IllegalArgumentException("Bucket tag keys and values must be present");
+    static Map<String, String> parseStrictTaggingXml(String xml) {
+        try {
+            var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            factory.setExpandEntityReferences(false);
+            factory.setNamespaceAware(true);
+            var doc = factory.newDocumentBuilder().parse(
+                new java.io.ByteArrayInputStream(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            var root = doc.getDocumentElement();
+            if (root == null || !"Tagging".equals(root.getLocalName())) {
+                throw new MalformedBucketTaggingXmlException(new IllegalArgumentException("Expected Tagging root"));
+            }
+            Map<String, String> tags = new LinkedHashMap<>();
+            var children = root.getChildNodes();
+            boolean sawTagSet = false;
+            for (int i = 0; i < children.getLength(); i++) {
+                var child = children.item(i);
+                if (child.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
+                if (!"TagSet".equals(child.getLocalName()) || sawTagSet) {
+                    throw new MalformedBucketTaggingXmlException(new IllegalArgumentException("Invalid child under Tagging"));
                 }
-                if (tags.putIfAbsent(tag.key(), tag.value()) != null) {
-                    throw new IllegalArgumentException("Bucket tag keys must be unique");
+                sawTagSet = true;
+                var tagNodes = child.getChildNodes();
+                for (int j = 0; j < tagNodes.getLength(); j++) {
+                    var tagNode = tagNodes.item(j);
+                    if (tagNode.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
+                    if (!"Tag".equals(tagNode.getLocalName())) {
+                        throw new MalformedBucketTaggingXmlException(new IllegalArgumentException("Invalid child under TagSet"));
+                    }
+                    String k = null;
+                    String v = null;
+                    var kvNodes = tagNode.getChildNodes();
+                    for (int m = 0; m < kvNodes.getLength(); m++) {
+                        var kv = kvNodes.item(m);
+                        if (kv.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
+                        if ("Key".equals(kv.getLocalName())) {
+                            k = kv.getTextContent();
+                        } else if ("Value".equals(kv.getLocalName())) {
+                            v = kv.getTextContent();
+                        } else {
+                            throw new MalformedBucketTaggingXmlException(new IllegalArgumentException("Invalid child under Tag"));
+                        }
+                    }
+                    if (k == null || v == null || k.isBlank()) {
+                        throw new InvalidBucketTaggingRequestException(new IllegalArgumentException("Tag key/value required"));
+                    }
+                    if (tags.putIfAbsent(k, v) != null) {
+                        throw new InvalidBucketTaggingRequestException(new IllegalArgumentException("Duplicate tag key"));
+                    }
                 }
             }
+            if (!sawTagSet) {
+                throw new MalformedBucketTaggingXmlException(new IllegalArgumentException("TagSet required"));
+            }
+            return tags;
+        } catch (MalformedBucketTaggingXmlException | InvalidBucketTaggingRequestException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new MalformedBucketTaggingXmlException(ex);
         }
-        return new BucketTaggingConfiguration(tags);
     }
 
-    private static ServerRequest asXmlRequest(ServerRequest request) {
-        var contentType = request.headers().contentType();
-        if (contentType.isEmpty()
-                || contentType.filter(MediaType.APPLICATION_XML::isCompatibleWith).isEmpty()) {
-            return ServerRequest.from(request)
-                .headers(headers -> headers.setContentType(MediaType.APPLICATION_XML))
-                .body(request.exchange().getRequest().getBody())
-                .build();
+    private static final class MalformedBucketTaggingXmlException extends RuntimeException {
+        private MalformedBucketTaggingXmlException(Throwable cause) {
+            super(cause);
         }
-        return request;
     }
 
     private static final class InvalidBucketTaggingRequestException extends RuntimeException {

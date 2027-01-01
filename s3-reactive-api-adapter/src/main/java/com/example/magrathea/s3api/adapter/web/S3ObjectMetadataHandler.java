@@ -98,6 +98,11 @@ public class S3ObjectMetadataHandler {
     public Mono<ServerResponse> putObjectAcl(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
+        String rawAcl = request.headers().firstHeader("x-amz-acl");
+        if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                "Invalid x-amz-acl header value");
+        }
         return findBucketOptional(bucketName)
             .flatMap(bucketOpt -> request.bodyToMono(String.class)
                 .defaultIfEmpty("")
@@ -143,6 +148,7 @@ public class S3ObjectMetadataHandler {
             return objectService.getObjectVersionTags(objectKey, versionId)
                 .flatMap(existingTags -> {
                     var tagEntries = existingTags.entrySet().stream()
+                        .sorted(Map.Entry.comparingByKey())
                         .map(e -> new TaggingQuery.TagEntry(e.getKey(), e.getValue()))
                         .toList();
                     return ServerResponse.ok()
@@ -162,6 +168,7 @@ public class S3ObjectMetadataHandler {
             .flatMap(obj -> {
                 var existingTags = obj.objectTags();
                 var tagEntries = existingTags.entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
                     .map(e -> new TaggingQuery.TagEntry(e.getKey(), e.getValue()))
                     .toList();
                 return ServerResponse.ok()
@@ -284,13 +291,29 @@ public class S3ObjectMetadataHandler {
     }
 
     private static Mono<ObjectTaggingConfiguration> readObjectTagging(ServerRequest request) {
-        return request.bodyToMono(TaggingCommand.class)
+        return request.bodyToMono(String.class)
             .switchIfEmpty(Mono.error(new MalformedObjectTaggingXmlException(
                 new IllegalArgumentException("Object tagging XML is required"))))
-            .map(S3ObjectMetadataHandler::toObjectTaggingConfiguration)
-            .onErrorResume(error -> error instanceof InvalidObjectTaggingRequestException
-                ? Mono.error(error)
-                : Mono.error(new MalformedObjectTaggingXmlException(error)));
+            .map(xml -> {
+                if (xml.isBlank()) {
+                    throw new MalformedObjectTaggingXmlException(
+                        new IllegalArgumentException("Object tagging XML is required"));
+                }
+                Map<String, String> tags;
+                try {
+                    tags = S3BucketMetadataHandler.parseStrictTaggingXml(xml);
+                } catch (RuntimeException ex) {
+                    if (ex.getClass().getSimpleName().contains("Invalid")) {
+                        throw new InvalidObjectTaggingRequestException(ex.getMessage(), ex);
+                    }
+                    throw new MalformedObjectTaggingXmlException(ex);
+                }
+                try {
+                    return new ObjectTaggingConfiguration(tags);
+                } catch (IllegalArgumentException invalidTags) {
+                    throw new InvalidObjectTaggingRequestException(invalidTags.getMessage(), invalidTags);
+                }
+            });
     }
 
     private static ObjectTaggingConfiguration toObjectTaggingConfiguration(TaggingCommand command) {
@@ -337,13 +360,44 @@ public class S3ObjectMetadataHandler {
     public Mono<ServerResponse> getObjectAttributes(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
+        String attrsHeader = request.headers().firstHeader("x-amz-object-attributes");
+        java.util.Set<String> requestedAttrs = new java.util.LinkedHashSet<>();
+        if (attrsHeader != null && !attrsHeader.isBlank()) {
+            for (String token : attrsHeader.split(",")) {
+                String trimmed = token.trim();
+                if (!trimmed.isEmpty()) {
+                    requestedAttrs.add(trimmed);
+                }
+            }
+        }
+        int maxParts = 1000;
+        String maxPartsRaw = request.headers().firstHeader("x-amz-max-parts");
+        if (maxPartsRaw != null && !maxPartsRaw.isBlank()) {
+            try {
+                maxParts = Integer.parseInt(maxPartsRaw.trim());
+            } catch (NumberFormatException ex) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument", "Invalid x-amz-max-parts");
+            }
+        }
+        int partNumberMarker = 0;
+        String markerRaw = request.headers().firstHeader("x-amz-part-number-marker");
+        if (markerRaw != null && !markerRaw.isBlank()) {
+            try {
+                partNumberMarker = Integer.parseInt(markerRaw.trim());
+            } catch (NumberFormatException ex) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument", "Invalid x-amz-part-number-marker");
+            }
+        }
+        final int finalMaxParts = maxParts;
+        final int finalMarker = partNumberMarker;
+        boolean unquoteEtag = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
         return objectService.getObject(ObjectKey.of(bucketName, key))
             .flatMap(obj -> ServerResponse.ok()
+                .headers(h -> h.setLastModified(obj.createdAt() != null ? obj.createdAt().toInstant() : java.time.Instant.EPOCH))
                 .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(GetObjectAttributesQuery.from(obj)))
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")))
+                .bodyValue(GetObjectAttributesQuery.from(obj, requestedAttrs, finalMaxParts, finalMarker, unquoteEtag)))
+            .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
             .onErrorResume(BucketNotFoundException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }

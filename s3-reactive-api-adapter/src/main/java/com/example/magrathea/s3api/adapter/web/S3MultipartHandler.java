@@ -108,6 +108,31 @@ public class S3MultipartHandler {
     public Mono<ServerResponse> initiateMultipartUpload(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
+        String rawAcl = request.headers().firstHeader("x-amz-acl");
+        if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
+            return xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument", "Invalid x-amz-acl header value");
+        }
+        Map<String, String> inlineTags;
+        try {
+            inlineTags = S3RequestExtractor.extractObjectTagging(request);
+        } catch (IllegalArgumentException invalidTags) {
+            return xmlError(HttpStatus.BAD_REQUEST, "InvalidTag", "Invalid object tags");
+        }
+        var initMetadata = new java.util.LinkedHashMap<String, String>(
+            S3RequestExtractor.extractUserMetadata(request).entries());
+        String contentType = S3RequestExtractor.extractContentType(request);
+        if (contentType != null && !contentType.isBlank()) {
+            initMetadata.put("x-magrathea-internal-content-type", contentType);
+        }
+        putHeaderIfPresent(request, initMetadata, "Cache-Control", "x-magrathea-internal-cache-control");
+        putHeaderIfPresent(request, initMetadata, "Expires", "x-magrathea-internal-expires");
+        putHeaderIfPresent(request, initMetadata, "Content-Disposition", "x-magrathea-internal-content-disposition");
+        putHeaderIfPresent(request, initMetadata, "Content-Language", "x-magrathea-internal-content-language");
+        String contentEncoding = request.headers().firstHeader("Content-Encoding");
+        if (contentEncoding != null && !contentEncoding.isBlank() && !"aws-chunked".equalsIgnoreCase(contentEncoding.trim())) {
+            initMetadata.put("x-magrathea-internal-content-encoding", contentEncoding.trim());
+        }
+        String checksumAlgo = request.headers().firstHeader("x-amz-checksum-algorithm");
         var uploadId = UploadId.generate();
         var requestedStorageClass = S3RequestExtractor.extractStorageClass(request);
         String rawMode = request.headers().firstHeader("x-amz-object-lock-mode");
@@ -124,6 +149,15 @@ public class S3MultipartHandler {
                 if (requestedStorageClass != null && !requestedStorageClass.isBlank()) {
                     partStore.recordUploadStorageClass(uploadId, requestedStorageClass);
                 }
+                if (!initMetadata.isEmpty()) {
+                    partStore.recordUploadMetadata(uploadId, initMetadata);
+                }
+                if (!inlineTags.isEmpty()) {
+                    partStore.recordUploadTags(uploadId, inlineTags);
+                }
+                if (checksumAlgo != null && !checksumAlgo.isBlank()) {
+                    partStore.recordUploadChecksumAlgorithm(uploadId, checksumAlgo);
+                }
                 if (hasLockHeaders) {
                     partStore.recordUploadObjectLock(uploadId, new S3MultipartPartStore.UploadObjectLockHeaders(
                         rawMode != null ? rawMode.trim() : null,
@@ -131,10 +165,14 @@ public class S3MultipartHandler {
                         rawHold != null ? rawHold.trim() : null));
                 }
                 return multipartUploadService.saveUpload(upload)
-                    .then(ServerResponse.ok()
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(InitiateMultipartUploadQuery.from(
-                            bucket, key, upload.uploadId().value())));
+                    .then(Mono.defer(() -> {
+                        var resp = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
+                        if (checksumAlgo != null && !checksumAlgo.isBlank()) {
+                            resp.header("x-amz-checksum-algorithm", checksumAlgo.trim());
+                        }
+                        return resp.bodyValue(InitiateMultipartUploadQuery.from(
+                            bucket, key, upload.uploadId().value()));
+                    }));
             });
         };
         if (hasLockHeaders && bucketService != null) {
@@ -150,6 +188,14 @@ public class S3MultipartHandler {
                 .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
         }
         return proceed.get();
+    }
+
+    private static void putHeaderIfPresent(
+            ServerRequest request, Map<String, String> target, String headerName, String metaKey) {
+        String val = request.headers().firstHeader(headerName);
+        if (val != null && !val.isBlank()) {
+            target.put(metaKey, val);
+        }
     }
 
     /** PUT /{bucket}/{key}?uploadId=...&partNumber=... + x-amz-copy-source — UploadPartCopy */
@@ -174,6 +220,8 @@ public class S3MultipartHandler {
         var sourceObjectKey = ObjectKey.of(decodedSource.bucket(), decodedSource.key());
         var targetPartNumber = PartNumber.of(partNumber);
         var rangeHeader = request.headers().firstHeader("x-amz-copy-source-range");
+        boolean isAuthenticated = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
 
         return withForegroundFence(uploadId, () ->
             multipartUploadService.findById(uploadId)
@@ -198,7 +246,7 @@ public class S3MultipartHandler {
                                     () -> objectService.getIntegrityVerifiedVersionWithContent(
                                             sourceObjectKey, decodedSource.versionId())
                                         .flatMapMany(ReactiveObjectService.VersionedObjectWithContent::content),
-                                    decodedSource.versionId());
+                                    decodedSource.versionId(), isAuthenticated);
                             })
                             .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
                                 "The specified version does not exist."));
@@ -213,7 +261,7 @@ public class S3MultipartHandler {
                             return copyPartFromResolvedSource(
                                 upload, targetPartNumber, rangeHeader, sourceObject.size(),
                                 () -> objectService.getContent(sourceObjectKey),
-                                null);
+                                null, isAuthenticated);
                         })
                         .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                             .contentType(MediaType.APPLICATION_XML)
@@ -230,18 +278,27 @@ public class S3MultipartHandler {
             String rangeHeader,
             long sourceSize,
             Supplier<Flux<DataBuffer>> contentSupplier,
-            String sourceVersionId) {
+            String sourceVersionId,
+            boolean isAuthenticated) {
         CopySourceRange range = null;
         if (rangeHeader != null) {
-            if (sourceSize <= MIN_RANGED_COPY_SOURCE_BYTES) {
-                return xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
-                    "A ranged copy source must exceed 5 MiB");
+            var matcher = COPY_SOURCE_RANGE.matcher(rangeHeader);
+            if (!matcher.matches()) {
+                return isAuthenticated
+                    ? xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                        "The x-amz-copy-source-range value must be of the form bytes=first-last where first and last are the zero-based offsets of the first and last bytes to copy")
+                    : xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, "InvalidRange",
+                        "The copy source range is invalid or unsatisfiable");
             }
             try {
                 range = parseCopySourceRange(rangeHeader, sourceSize);
             } catch (IllegalArgumentException invalidRange) {
                 return xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, "InvalidRange",
                     "The copy source range is invalid or unsatisfiable");
+            }
+            if (!isAuthenticated && sourceSize <= 5L * 1024 * 1024) {
+                return xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+                    "The specified copy source is not supported as a byte-range copy source");
             }
         }
         long copiedBytes = range == null ? sourceSize : range.length();
@@ -361,6 +418,19 @@ public class S3MultipartHandler {
                         return xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
                             "The XML you provided was not well-formed or did not validate against our published schema");
                     }
+                    var cachedCompleted = partStore.resolveCompletedUpload(uploadId);
+                    if (cachedCompleted.isPresent()
+                            && bucket.equals(cachedCompleted.get().bucket())
+                            && key.equals(cachedCompleted.get().key())) {
+                        var rec = cachedCompleted.get();
+                        var resp = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
+                        if (rec.versionId() != null && !rec.versionId().isBlank()) {
+                            resp.header("x-amz-version-id", rec.versionId());
+                        }
+                        return resp.bodyValue(CompleteMultipartUploadQuery.from(bucket, key, rec.etag()));
+                    }
+                    String destIfMatch = request.headers().firstHeader("If-Match");
+                    String destIfNoneMatch = request.headers().firstHeader("If-None-Match");
                     return multipartUploadService.findById(uploadId)
                         .flatMap(upload -> {
                             if (!upload.isActive()) {
@@ -370,17 +440,18 @@ public class S3MultipartHandler {
                             if (sortedParts == null) {
                                 return xmlError(HttpStatus.BAD_REQUEST, "InvalidPart", "One or more of the specified parts could not be found or had an invalid ETag");
                             }
-                            String finalEtag;
                             if (sortedParts.isEmpty()) {
-                                finalEtag = "\"\"";
-                            } else {
-                                var partEtags = sortedParts.stream()
-                                    .map(com.example.magrathea.objectstore.domain.valueobject.UploadPart::etag)
-                                    .collect(Collectors.toList());
-                                finalEtag = ETagComputer.computeMultipartETag(partEtags);
+                                return xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                    "The XML you provided was not well-formed or did not validate against our published schema");
                             }
+                            var partEtags = sortedParts.stream()
+                                .map(com.example.magrathea.objectstore.domain.valueobject.UploadPart::etag)
+                                .collect(Collectors.toList());
+                            String finalEtag = ETagComputer.computeMultipartETag(partEtags);
 
                             var objectKey = ObjectKey.of(bucket, key);
+                            Mono<ServerResponse> destConditionError = evaluateDestinationConditionals(
+                                objectKey, destIfMatch, destIfNoneMatch);
                             long totalSize;
                             try {
                                 totalSize = sortedParts.stream().mapToLong(part -> part.size()).reduce(0L, Math::addExact);
@@ -397,14 +468,22 @@ public class S3MultipartHandler {
                             }
                             var effectiveStorageClass = partStore.resolveUploadStorageClass(uploadId)
                                 .orElse("STANDARD");
+                            var objectMetadata = new java.util.LinkedHashMap<String, String>(
+                                partStore.resolveUploadMetadata(uploadId));
+                            String partSizesCsv = sortedParts.stream()
+                                .map(p -> String.valueOf(p.size()))
+                                .collect(Collectors.joining(","));
+                            objectMetadata.put("x-magrathea-internal-mp-parts", partSizesCsv);
+                            var recordedTags = partStore.resolveUploadTags(uploadId);
                             var completedObject = ActiveS3Object.create(
                                     objectKey,
                                     effectiveStorageClass,
-                                    Map.of(),
+                                    objectMetadata,
                                     null,
                                     ObjectChecksum.of(Set.of()),
                                     totalSize)
-                                .withEtag(finalEtag);
+                                .withEtag(finalEtag)
+                                .withObjectTags(recordedTags);
                             Supplier<Flux<DataBuffer>> lazyFallbackStream = () -> Flux.fromIterable(sortedParts)
                                 .concatMap(part -> partStore.readPart(upload, part.partNumber()), 1);
                             var completed = upload.withCompleted();
@@ -412,7 +491,7 @@ public class S3MultipartHandler {
 
                             final long finalTotalSize = totalSize;
                             var recordedLock = partStore.resolveUploadObjectLock(uploadId);
-                            return (bucketService != null
+                            return destConditionError.switchIfEmpty(Mono.defer(() -> (bucketService != null
                                     ? bucketService.findByName(bucket).map(java.util.Optional::of)
                                         .defaultIfEmpty(java.util.Optional.empty())
                                     : Mono.just(java.util.Optional.<Bucket>empty()))
@@ -425,30 +504,39 @@ public class S3MultipartHandler {
                                     return partStore.resolveStitchedParts(upload.uploadId(), sortedParts)
                                         .flatMap(stitchedParts -> objectService.completeMultipartObject(
                                             completedObject, stitchedParts, lazyFallbackStream, effectiveStorageClass))
-                                        .flatMap(saved -> S3WebSupport.applyObjectLockOnWrite(
-                                                resolvedBucket, objectKey, saved.versionId(), lockSpec, objectService)
-                                            .then(S3WebSupport.replicateObjectIfConfigured(
-                                                resolvedBucket, saved.object(), Map.of(),
-                                                bucketService, objectService))
-                                            .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
-                                                    resolvedBucket, "REST.POST.UPLOAD", request,
-                                                    key, 200, finalTotalSize, bucketService, objectService)
-                                                .then(multipartUploadService.saveUpload(completed))
-                                                .then(partStore.deleteUpload(upload))
-                                                .then(Mono.defer(() -> {
-                                                    var response = ServerResponse.ok()
-                                                        .contentType(MediaType.APPLICATION_XML);
-                                                    if (saved.versionId() != null && !saved.versionId().isBlank()) {
-                                                        response.header("x-amz-version-id", saved.versionId());
-                                                    }
-                                                    replStatusOpt.ifPresent(st ->
-                                                        response.header("x-amz-replication-status", st));
-                                                    if (S3WebSupport.isRequesterCharged(request, resolvedBucket)) {
-                                                        response.header("x-amz-request-charged", "requester");
-                                                    }
-                                                    return response.bodyValue(result);
-                                                }))));
-                                });
+                                        .flatMap(saved -> {
+                                            Mono<Void> applyTags = !recordedTags.isEmpty()
+                                                ? objectService.updateObjectTags(objectKey, recordedTags).then()
+                                                : Mono.empty();
+                                            return applyTags
+                                                .then(S3WebSupport.applyObjectLockOnWrite(
+                                                    resolvedBucket, objectKey, saved.versionId(), lockSpec, objectService))
+                                                .then(S3WebSupport.replicateObjectIfConfigured(
+                                                    resolvedBucket, saved.object(), recordedTags,
+                                                    bucketService, objectService))
+                                                .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
+                                                        resolvedBucket, "REST.POST.UPLOAD", request,
+                                                        key, 200, finalTotalSize, bucketService, objectService)
+                                                    .then(multipartUploadService.saveUpload(completed))
+                                                    .then(Mono.fromRunnable(() -> partStore.recordCompletedUpload(
+                                                        uploadId, new S3MultipartPartStore.CompletedUploadRecord(
+                                                            bucket, key, finalEtag, saved.versionId()))))
+                                                    .then(partStore.deleteUpload(upload))
+                                                    .then(Mono.defer(() -> {
+                                                        var response = ServerResponse.ok()
+                                                            .contentType(MediaType.APPLICATION_XML);
+                                                        if (saved.versionId() != null && !saved.versionId().isBlank()) {
+                                                            response.header("x-amz-version-id", saved.versionId());
+                                                        }
+                                                        replStatusOpt.ifPresent(st ->
+                                                            response.header("x-amz-replication-status", st));
+                                                        if (S3WebSupport.isRequesterCharged(request, resolvedBucket)) {
+                                                            response.header("x-amz-request-charged", "requester");
+                                                        }
+                                                        return response.bodyValue(result);
+                                                    })));
+                                        });
+                                })));
                         })
                         .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found"));
                 }));
@@ -533,10 +621,40 @@ public class S3MultipartHandler {
                         "UploadId not found")));
     }
 
+    private Mono<ServerResponse> evaluateDestinationConditionals(
+            ObjectKey targetKey, String ifMatch, String ifNoneMatch) {
+        if ((ifMatch == null || ifMatch.isBlank()) && (ifNoneMatch == null || ifNoneMatch.isBlank())) {
+            return Mono.empty();
+        }
+        return objectService.getObject(targetKey)
+            .map(java.util.Optional::of)
+            .defaultIfEmpty(java.util.Optional.empty())
+            .flatMap(existingOpt -> {
+                if (ifNoneMatch != null && !ifNoneMatch.isBlank() && existingOpt.isPresent()) {
+                    String existingEtag = existingOpt.get().etag();
+                    if ("*".equals(ifNoneMatch.trim())
+                            || normalizeEtag(ifNoneMatch).equals(normalizeEtag(existingEtag))) {
+                        return xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                            "At least one of the pre-conditions you specified did not hold");
+                    }
+                }
+                if (ifMatch != null && !ifMatch.isBlank()) {
+                    if (existingOpt.isEmpty()) {
+                        return xmlError(HttpStatus.NOT_FOUND, "NoSuchKey", "The specified key does not exist.");
+                    }
+                    String existingEtag = existingOpt.get().etag();
+                    if (!"*".equals(ifMatch.trim())
+                            && !normalizeEtag(ifMatch).equals(normalizeEtag(existingEtag))) {
+                        return xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                            "At least one of the pre-conditions you specified did not hold");
+                    }
+                }
+                return Mono.empty();
+            });
+    }
+
     private static Mono<ServerResponse> xmlError(HttpStatus status, String code, String message) {
-        return ServerResponse.status(status)
-            .contentType(MediaType.APPLICATION_XML)
-            .bodyValue(ErrorQuery.from(code, message));
+        return S3WebSupport.xmlError(status, code, message);
     }
 
     private static List<CompletePartSpec> parseCompleteMultipartUploadParts(String body) {
@@ -549,6 +667,7 @@ public class S3MultipartHandler {
         }
         try {
             var factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
             factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
@@ -556,10 +675,11 @@ public class S3MultipartHandler {
             var document = factory.newDocumentBuilder()
                 .parse(new ByteArrayInputStream(trimmed.getBytes(StandardCharsets.UTF_8)));
             var root = document.getDocumentElement();
-            if (root == null || !"CompleteMultipartUpload".equals(root.getNodeName())) {
+            String rootName = root == null ? null : (root.getLocalName() != null ? root.getLocalName() : root.getNodeName());
+            if (!"CompleteMultipartUpload".equals(rootName)) {
                 throw new IllegalArgumentException("Unexpected root element");
             }
-            var nodes = root.getElementsByTagName("Part");
+            var nodes = root.getElementsByTagNameNS("*", "Part");
             var parts = new ArrayList<CompletePartSpec>();
             for (int i = 0; i < nodes.getLength(); i++) {
                 var children = nodes.item(i).getChildNodes();
@@ -567,9 +687,10 @@ public class S3MultipartHandler {
                 String etag = null;
                 for (int j = 0; j < children.getLength(); j++) {
                     var child = children.item(j);
-                    if ("PartNumber".equals(child.getNodeName())) {
+                    String childName = child.getLocalName() != null ? child.getLocalName() : child.getNodeName();
+                    if ("PartNumber".equals(childName)) {
                         partNumber = child.getTextContent();
-                    } else if ("ETag".equals(child.getNodeName())) {
+                    } else if ("ETag".equals(childName)) {
                         etag = child.getTextContent();
                     }
                 }

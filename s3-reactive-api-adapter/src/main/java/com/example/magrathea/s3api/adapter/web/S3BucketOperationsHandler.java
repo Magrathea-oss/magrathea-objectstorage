@@ -55,11 +55,35 @@ public class S3BucketOperationsHandler {
 
     private static final Pattern LOCATION_CONSTRAINT_PATTERN =
         Pattern.compile("<LocationConstraint>\\s*([^<\\s]+)\\s*</LocationConstraint>");
+    private static final Pattern IPV4_BUCKET_PATTERN =
+        Pattern.compile("^\\d+\\.\\d+\\.\\d+\\.\\d+$");
+    private static final java.util.Set<String> VALID_OBJECT_OWNERSHIPS = java.util.Set.of(
+        "BucketOwnerEnforced", "BucketOwnerPreferred", "ObjectWriter");
+    private final java.util.concurrent.ConcurrentHashMap<String, String> bucketOwners =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** GET / — ListBuckets (XML, general-purpose buckets) */
+    /** GET / — ListBuckets (XML, general-purpose buckets, supports prefix / max-buckets / continuation-token) */
     public Mono<ServerResponse> listBucketsXml(ServerRequest request) {
-        return ListAllMyBucketsResultQuery.from(
-                bucketService.findAllBuckets().filter(b -> !b.directoryBucket()))
+        String prefix = request.queryParam("prefix").orElse(null);
+        String continuationToken = request.queryParam("continuation-token").orElse(null);
+        Integer maxBuckets = null;
+        var maxBucketsOpt = request.queryParam("max-buckets");
+        if (maxBucketsOpt.isPresent()) {
+            try {
+                int parsed = Integer.parseInt(maxBucketsOpt.get());
+                if (parsed <= 0 || parsed > 10_000) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                        "max-buckets must be between 1 and 10000");
+                }
+                maxBuckets = parsed;
+            } catch (NumberFormatException ex) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "max-buckets must be an integer");
+            }
+        }
+        return ListAllMyBucketsResultQuery.fromPage(
+                bucketService.findAllBuckets().filter(b -> !b.directoryBucket()),
+                prefix, maxBuckets, continuationToken)
             .flatMap(result -> ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(result));
@@ -77,6 +101,30 @@ public class S3BucketOperationsHandler {
     /** PUT /{bucket} — CreateBucket (supports general-purpose and S3 Express directory buckets) */
     public Mono<ServerResponse> createBucket(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
+        if (!isValidS3BucketName(bucketName)) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidBucketName",
+                "The specified bucket is not valid.");
+        }
+        String rawAcl = request.headers().firstHeader("x-amz-acl");
+        if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                "Invalid x-amz-acl header value");
+        }
+        String rawOwnership = request.headers().firstHeader("x-amz-object-ownership");
+        if (rawOwnership != null && !rawOwnership.isBlank()) {
+            String trimmedOwnership = rawOwnership.trim();
+            if (!VALID_OBJECT_OWNERSHIPS.contains(trimmedOwnership)) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Invalid x-amz-object-ownership header value");
+            }
+            if ("BucketOwnerEnforced".equals(trimmedOwnership)
+                    && rawAcl != null && !rawAcl.isBlank()
+                    && !"private".equals(rawAcl.trim())
+                    && !"bucket-owner-full-control".equals(rawAcl.trim())) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidBucketAclWithObjectOwnership",
+                    "Bucket cannot have ACLs set with ObjectOwnership's BucketOwnerEnforced setting");
+            }
+        }
         String lockHeader = request.headers().firstHeader("x-amz-bucket-object-lock-enabled");
         boolean objectLockEnabled = false;
         if (lockHeader != null && !lockHeader.isBlank()) {
@@ -84,37 +132,118 @@ public class S3BucketOperationsHandler {
             if ("true".equalsIgnoreCase(trimmed)) {
                 objectLockEnabled = true;
             } else if (!"false".equalsIgnoreCase(trimmed)) {
-                return ServerResponse.status(HttpStatus.BAD_REQUEST)
-                    .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(ErrorQuery.from("InvalidArgument",
-                        "Invalid x-amz-bucket-object-lock-enabled header value"));
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Invalid x-amz-bucket-object-lock-enabled header value");
             }
         }
         final boolean enableObjectLock = objectLockEnabled;
-        return bucketService.findByName(bucketName)
-            .flatMap(existing -> ServerResponse.status(HttpStatus.CONFLICT)
-                .bodyValue(ErrorQuery.from("BucketAlreadyExists", bucketName)))
-            .switchIfEmpty(Mono.defer(() -> readCreateBucketXml(request)
-                .flatMap(xml -> {
-                    boolean directoryBucket = bucketName.endsWith("--x-s3")
-                        || xml.contains("<Type>Directory</Type>");
-                    Region region = parseRegionFromXml(xml);
-                    var bucketId = Bucket.Id.generate();
-                    BucketConfig initialConfig = enableObjectLock
-                        ? BucketConfig.EMPTY.withObjectLockConfiguration(
-                            BucketObjectLockConfiguration.enabledWithoutRule())
-                        : BucketConfig.EMPTY;
-                    var bucket = Bucket.create(
-                        bucketId, bucketName, region, StorageClass.STANDARD,
-                        directoryBucket, initialConfig);
-                    if (enableObjectLock) {
-                        bucket = bucket.withVersioningEnabled();
-                    }
-                    return bucketService.createBucket(bucket)
-                        .then(ServerResponse.ok()
-                            .header("Location", "/" + bucketName)
-                            .build());
-                })));
+        final String ownershipHeader = (rawOwnership != null && !rawOwnership.isBlank()) ? rawOwnership.trim() : null;
+        return resolveRequestPrincipal(request)
+            .flatMap(principalOpt -> {
+                String currentPrincipal = principalOpt.orElse(null);
+                return bucketService.findByName(bucketName)
+                    .flatMap(existing -> {
+                        String existingOwner = bucketOwners.get(bucketName);
+                        if (currentPrincipal == null || existingOwner == null || !currentPrincipal.equals(existingOwner)) {
+                            return S3WebSupport.xmlError(HttpStatus.CONFLICT, "BucketAlreadyExists", bucketName);
+                        }
+                        return readCreateBucketXml(request)
+                            .flatMap(xml -> {
+                                boolean existingHasLock = existing.bucketConfig() != null
+                                    && existing.bucketConfig().getObjectLockConfiguration()
+                                        .map(BucketObjectLockConfiguration::enabled)
+                                        .orElse(false);
+                                String explicitConstraint = extractRawLocationConstraint(xml);
+                                boolean nonDefaultRegion = explicitConstraint != null
+                                    && !"us-east-1".equalsIgnoreCase(explicitConstraint)
+                                    && !"default".equalsIgnoreCase(explicitConstraint);
+                                if (nonDefaultRegion || enableObjectLock != existingHasLock) {
+                                    return S3WebSupport.xmlError(HttpStatus.CONFLICT,
+                                        "BucketAlreadyOwnedByYou",
+                                        "Your previous request to create the named bucket succeeded and you already own it.");
+                                }
+                                return ServerResponse.ok()
+                                    .header("Location", "/" + bucketName)
+                                    .build();
+                            });
+                    })
+                    .switchIfEmpty(Mono.defer(() -> readCreateBucketXml(request)
+                        .flatMap(xml -> {
+                            boolean directoryBucket = bucketName.endsWith("--x-s3")
+                                || xml.contains("<Type>Directory</Type>");
+                            Region region = parseRegionFromXml(xml);
+                            var bucketId = Bucket.Id.generate();
+                            BucketConfig initialConfig = enableObjectLock
+                                ? BucketConfig.EMPTY.withObjectLockConfiguration(
+                                    BucketObjectLockConfiguration.enabledWithoutRule())
+                                : BucketConfig.EMPTY;
+                            if (ownershipHeader != null) {
+                                initialConfig = initialConfig.withOwnershipControls(
+                                    new com.example.magrathea.objectstore.domain.valueobject.BucketOwnershipControls(
+                                        bucketName, "default", ownershipHeader));
+                            }
+                            var bucket = Bucket.create(
+                                bucketId, bucketName, region, StorageClass.STANDARD,
+                                directoryBucket, initialConfig);
+                            if (enableObjectLock) {
+                                bucket = bucket.withVersioningEnabled();
+                            }
+                            return bucketService.createBucket(bucket)
+                                .doOnSuccess(ignored -> {
+                                    if (currentPrincipal != null) {
+                                        bucketOwners.put(bucketName, currentPrincipal);
+                                    }
+                                })
+                                .then(ServerResponse.ok()
+                                    .header("Location", "/" + bucketName)
+                                    .build());
+                        })));
+            });
+    }
+
+    private static Mono<java.util.Optional<String>> resolveRequestPrincipal(ServerRequest request) {
+        String headerPrincipal = request.headers().firstHeader("x-magrathea-principal");
+        if (headerPrincipal != null && !headerPrincipal.isBlank()) {
+            return Mono.just(java.util.Optional.of(headerPrincipal.trim()));
+        }
+        return request.principal()
+            .map(java.security.Principal::getName)
+            .filter(name -> name != null && !name.isBlank())
+            .map(java.util.Optional::of)
+            .defaultIfEmpty(java.util.Optional.empty());
+    }
+
+    private static boolean isValidS3BucketName(String name) {
+        if (name == null || name.length() < 3 || name.length() > 63) {
+            return false;
+        }
+        char first = name.charAt(0);
+        char last = name.charAt(name.length() - 1);
+        if (!isLowerAlphaNum(first) || !isLowerAlphaNum(last)) {
+            return false;
+        }
+        if (name.contains("..") || name.contains(".-") || name.contains("-.")) {
+            return false;
+        }
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (!isLowerAlphaNum(c) && c != '.' && c != '-') {
+                return false;
+            }
+        }
+        return !IPV4_BUCKET_PATTERN.matcher(name).matches();
+    }
+
+    private static boolean isLowerAlphaNum(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    }
+
+    private static String extractRawLocationConstraint(String xml) {
+        if (xml == null || xml.isBlank()) {
+            return null;
+        }
+        var matcher = LOCATION_CONSTRAINT_PATTERN.matcher(xml);
+        return matcher.find() ? matcher.group(1).trim() : null;
     }
 
     private static Mono<String> readCreateBucketXml(ServerRequest request) {
@@ -274,6 +403,7 @@ public class S3BucketOperationsHandler {
         }
         var startAfter = request.queryParam("start-after").orElse(null);
         var continuationToken = request.queryParam("continuation-token").orElse(null);
+        boolean fetchOwner = "true".equalsIgnoreCase(request.queryParam("fetch-owner").orElse("false"));
         int maxKeys;
         try {
             maxKeys = Integer.parseInt(request.queryParam("max-keys").orElse("1000"));
@@ -285,7 +415,7 @@ public class S3BucketOperationsHandler {
         }
 
         String afterKey = startAfter == null ? "" : startAfter;
-        if (continuationToken != null) {
+        if (continuationToken != null && !continuationToken.isEmpty()) {
             try {
                 var cursor = continuationTokenCodec.decode(continuationToken);
                 if (!bucket.equals(cursor.bucket()) || !prefix.equals(cursor.prefix())) {
@@ -298,22 +428,24 @@ public class S3BucketOperationsHandler {
             }
         }
         final String pageAfterKey = afterKey;
+        boolean isAuthenticated = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
 
         return bucketService.findByName(bucket)
             .flatMap(b -> S3WebSupport.validateDataPlaneAccess(request, b)
                 .switchIfEmpty(Mono.defer(() -> {
                     Mono<ListObjectsV2Query> queryMono = (delimiter == null || delimiter.isEmpty())
                         ? ListObjectsV2Query.page(bucket,
-                            objectService.findByBucketPage(new S3ObjectListingPageQuery(
+                            (maxKeys == 0 && isAuthenticated) ? Flux.empty() : objectService.findByBucketPage(new S3ObjectListingPageQuery(
                                     bucket, prefix, pageAfterKey, maxKeys + 1,
                                     List.of(S3InternalObjectKeys.PREFIX))),
                             prefix, maxKeys, pageAfterKey, continuationToken, startAfter,
-                            continuationTokenCodec, encodingType)
+                            continuationTokenCodec, encodingType, fetchOwner, isAuthenticated)
                         : ListObjectsV2Query.pageWithDelimiter(bucket,
-                            objectService.findByBucket(bucket)
+                            (maxKeys == 0 && isAuthenticated) ? Flux.empty() : objectService.findByBucket(bucket)
                                 .filter(o -> !o.key().key().startsWith(S3InternalObjectKeys.PREFIX)),
                             prefix, delimiter, maxKeys, pageAfterKey, continuationToken, startAfter,
-                            continuationTokenCodec, encodingType);
+                            continuationTokenCodec, encodingType, fetchOwner, isAuthenticated);
                     return queryMono
                         .flatMap(result -> S3WebSupport.recordServerAccessLog(
                                 b, "REST.GET.BUCKET", request, null, 200, 0L, bucketService, objectService)
@@ -395,12 +527,13 @@ public class S3BucketOperationsHandler {
         return bucketService.findByName(bucket)
             .flatMap(b -> objectService.hasObjectsInBucket(bucket)
                 .flatMap(nonEmpty -> nonEmpty
-                    ? ServerResponse.status(HttpStatus.CONFLICT)
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(ErrorQuery.from("BucketNotEmpty", "The bucket you tried to delete is not empty"))
+                    ? S3WebSupport.xmlError(HttpStatus.CONFLICT,
+                        "BucketNotEmpty", "The bucket you tried to delete is not empty")
                     : bucketService.deleteBucket(b)
+                        .doOnSuccess(ignored -> bucketOwners.remove(bucket))
                         .then(ServerResponse.noContent().build())))
-            .switchIfEmpty(ServerResponse.notFound().build());
+            .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
+                "NoSuchBucket", "The specified bucket does not exist"));
     }
 
     /**

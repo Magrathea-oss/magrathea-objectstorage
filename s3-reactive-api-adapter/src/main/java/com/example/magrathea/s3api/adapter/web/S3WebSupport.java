@@ -224,13 +224,29 @@ final class S3WebSupport {
             .build();
     }
 
+    private static final java.util.Set<String> VALID_CANNED_ACLS = java.util.Set.of(
+        "private",
+        "public-read",
+        "public-read-write",
+        "authenticated-read",
+        "aws-exec-read",
+        "bucket-owner-read",
+        "bucket-owner-full-control",
+        "log-delivery-write");
+
+    static boolean isValidCannedAcl(String acl) {
+        return acl == null || acl.isBlank() || VALID_CANNED_ACLS.contains(acl.trim());
+    }
+
     static Mono<ServerResponse> xmlError(
             HttpStatus status, String code, String message,
             Consumer<ServerResponse.BodyBuilder> configureResponse) {
+        String requestId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         var response = ServerResponse.status(status)
+            .header("x-amz-request-id", requestId)
             .contentType(MediaType.APPLICATION_XML);
         configureResponse.accept(response);
-        return response.bodyValue(ErrorQuery.from(code, message));
+        return response.bodyValue(ErrorQuery.from(code, message, requestId));
     }
 
     // ─────────────────────────────────────────────────────

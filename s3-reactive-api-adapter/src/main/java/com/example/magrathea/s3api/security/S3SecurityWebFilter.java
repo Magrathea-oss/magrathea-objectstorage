@@ -49,7 +49,9 @@ public final class S3SecurityWebFilter implements WebFilter, Ordered {
 
         var result = verifier.verify(exchange.getRequest());
         if (!result.allowed()) {
-            return xmlError(exchange, HttpStatus.FORBIDDEN, result.errorCode(), result.message());
+            return S3XmlErrorResponse.write(
+                exchange, S3XmlErrorResponse.statusForAuthError(result.errorCode()),
+                result.errorCode(), result.message());
         }
 
         var authorization = authorizer.authorize(result.principal(), exchange.getRequest());

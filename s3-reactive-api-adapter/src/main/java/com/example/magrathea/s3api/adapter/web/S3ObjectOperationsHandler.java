@@ -116,7 +116,56 @@ public class S3ObjectOperationsHandler {
         if (objectLockHeaders != null && !objectLockHeaders.isEmpty()) {
             extra.putAll(objectLockHeaders);
         }
+        applyResponseOverrideQueryParam(request, extra, "response-content-type", "Content-Type");
+        applyResponseOverrideQueryParam(request, extra, "response-content-language", "Content-Language");
+        applyResponseOverrideQueryParam(request, extra, "response-expires", "Expires");
+        applyResponseOverrideQueryParam(request, extra, "response-cache-control", "Cache-Control");
+        applyResponseOverrideQueryParam(request, extra, "response-content-disposition", "Content-Disposition");
+        applyResponseOverrideQueryParam(request, extra, "response-content-encoding", "Content-Encoding");
         return extra;
+    }
+
+    private static void applyResponseOverrideQueryParam(
+            ServerRequest request, Map<String, String> target, String queryParam, String headerName) {
+        request.queryParam(queryParam)
+            .filter(v -> !v.isBlank())
+            .ifPresent(v -> target.put(headerName, v));
+    }
+
+    private static boolean isAuthenticatedRequest(ServerRequest request) {
+        return request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
+    }
+
+    private static boolean shouldIncludeChecksumsOnRead(ServerRequest request) {
+        if (!isAuthenticatedRequest(request)) {
+            return true;
+        }
+        return "ENABLED".equalsIgnoreCase(request.headers().firstHeader("x-amz-checksum-mode"));
+    }
+
+    private static void captureSystemMetadataHeaders(ServerRequest request, Map<String, String> effectiveMetadata) {
+        var requestContentType = S3RequestExtractor.extractContentType(request);
+        if (requestContentType != null && !requestContentType.isBlank()) {
+            effectiveMetadata.put("x-magrathea-internal-content-type", requestContentType);
+        }
+        copyHeaderToMeta(request, effectiveMetadata, "Cache-Control", "x-magrathea-internal-cache-control");
+        copyHeaderToMeta(request, effectiveMetadata, "Expires", "x-magrathea-internal-expires");
+        copyHeaderToMeta(request, effectiveMetadata, "Content-Disposition", "x-magrathea-internal-content-disposition");
+        copyHeaderToMeta(request, effectiveMetadata, "Content-Language", "x-magrathea-internal-content-language");
+        String contentEncoding = request.headers().firstHeader("Content-Encoding");
+        if (contentEncoding != null && !contentEncoding.isBlank()
+                && !"aws-chunked".equalsIgnoreCase(contentEncoding.trim())) {
+            effectiveMetadata.put("x-magrathea-internal-content-encoding", contentEncoding.trim());
+        }
+    }
+
+    private static void copyHeaderToMeta(
+            ServerRequest request, Map<String, String> target, String headerName, String metaKey) {
+        String value = request.headers().firstHeader(headerName);
+        if (value != null && !value.isBlank()) {
+            target.put(metaKey, value);
+        }
     }
 
     // ─────────────────────────────────────────────────────
@@ -128,6 +177,32 @@ public class S3ObjectOperationsHandler {
     /** PUT /{bucket}/{key} -- PutObject */
     public Mono<ServerResponse> putObject(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
+        String rawAcl = request.headers().firstHeader("x-amz-acl");
+        if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                "Invalid x-amz-acl header value");
+        }
+        var rawContentLength = request.headers().firstHeader("Content-Length");
+        boolean hasContentLengthHeader = request.headers().asHttpHeaders().containsHeader("Content-Length");
+        if (hasContentLengthHeader) {
+            if (rawContentLength == null || rawContentLength.isBlank()) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Invalid Content-Length header");
+            }
+            try {
+                if (Long.parseLong(rawContentLength.trim()) < 0L) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                        "Content-Length must be non-negative");
+                }
+            } catch (NumberFormatException ex) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Invalid Content-Length header");
+            }
+        } else if (isAuthenticatedRequest(request)
+                && request.headers().firstHeader("X-Amz-Decoded-Content-Length") == null) {
+            return S3WebSupport.xmlError(HttpStatus.LENGTH_REQUIRED, "MissingContentLength",
+                "You must provide the Content-Length HTTP header.");
+        }
         Map<String, String> inlineTags;
         try {
             inlineTags = S3RequestExtractor.extractObjectTagging(request);
@@ -144,9 +219,9 @@ public class S3ObjectOperationsHandler {
         if (websiteRedirect != null && !websiteRedirect.isBlank()) {
             effectiveMetadata.put(S3Header.X_AMZ_WEBSITE_REDIRECT_LOCATION.headerName(), websiteRedirect);
         }
-        var requestContentType = S3RequestExtractor.extractContentType(request);
-        if (requestContentType != null && !requestContentType.isBlank()) {
-            effectiveMetadata.put("x-magrathea-internal-content-type", requestContentType);
+        captureSystemMetadataHeaders(request, effectiveMetadata);
+        if (request.headers().firstHeader("x-amz-checksum-md5") != null) {
+            effectiveMetadata.put("x-magrathea-internal-explicit-checksum-md5", "1");
         }
         if ("true".equalsIgnoreCase(request.headers().firstHeader("X-Magrathea-Wan-Replica"))) {
             effectiveMetadata.put("x-magrathea-internal-wan-replica", "true");
@@ -189,7 +264,8 @@ public class S3ObjectOperationsHandler {
             }
         }
         var checksum = S3RequestExtractor.extractChecksum(request);
-        boolean enforceAllChecksums = request.headers().firstHeader("Authorization") != null
+        String authHeader = request.headers().firstHeader("Authorization");
+        boolean enforceAllChecksums = (authHeader != null && !authHeader.contains("Credential=.../"))
             || request.queryParam("X-Amz-Signature").isPresent();
         var verifiedContent = (plaintextMeasurements == null)
             ? S3DeclaredChecksumStreamValidator.wrap(content, checksum, enforceAllChecksums)
@@ -313,6 +389,11 @@ public class S3ObjectOperationsHandler {
     public Mono<ServerResponse> copyObject(ServerRequest request) {
         var sourceHeader = request.headers().firstHeader(
             S3Header.X_AMZ_COPY_SOURCE.headerName());
+        String rawAcl = request.headers().firstHeader("x-amz-acl");
+        if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                "Invalid x-amz-acl header value");
+        }
         var sourceOpt = S3WebSupport.decodeCopySourceWithVersion(sourceHeader);
         if (sourceOpt.isEmpty()) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
@@ -342,6 +423,7 @@ public class S3ObjectOperationsHandler {
 
         return resolveBucketOptional(request, targetKey.bucket())
             .flatMap(targetBucketOpt -> S3WebSupport.validateDataPlaneAccess(request, targetBucketOpt.orElse(null))
+                .switchIfEmpty(Mono.defer(() -> evaluateCopyDestinationConditionals(request, targetKey)))
                 .switchIfEmpty(Mono.defer(() -> {
                     if (copySource.versionId() != null) {
                         return objectService.verifyBucketExists(targetKey.bucket())
@@ -373,6 +455,11 @@ public class S3ObjectOperationsHandler {
                     return objectService.verifyBucketExists(targetKey.bucket())
                         .then(objectService.getObject(sourceObjectKey))
                         .flatMap(sourceObject -> {
+                            if (sourceObjectKey.equals(targetKey)
+                                    && isIllegalSelfCopy(request, directive, sourceObject.storageClass())) {
+                                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+                                    "This copy request is illegal because it is trying to copy an object to itself without changing the object's metadata, storage class, website redirect location or encryption attributes.");
+                            }
                             var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
                                 request, sourceObject.etag(), sourceObject.createdAt());
                             if (conditionFailure.isPresent()) {
@@ -412,7 +499,7 @@ public class S3ObjectOperationsHandler {
         var destCustomerKeyOpt = S3CustomerEncryptionSupport.destinationCustomerKey(request);
         var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
         var baseMetadata = "REPLACE".equals(directive)
-            ? S3RequestExtractor.extractUserMetadata(request).entries()
+            ? extractReplacementCopyMetadata(request)
             : sourceEntry.userMetadata();
         var effectiveMetadata = prepareCopiedMetadata(baseMetadata, destCustomerKeyOpt);
         var effectiveStorageClass = sourceEntry.storageClass() == null || sourceEntry.storageClass().isBlank()
@@ -531,7 +618,7 @@ public class S3ObjectOperationsHandler {
             ? null : sourceObject.encryption();
         var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
         var baseMetadata = "REPLACE".equals(directive)
-            ? S3RequestExtractor.extractUserMetadata(request).entries()
+            ? extractReplacementCopyMetadata(request)
             : sourceObject.userMetadata();
         var effectiveMetadata = prepareCopiedMetadata(baseMetadata, destCustomerKeyOpt);
         var storageClass = sourceObject.storageClass();
@@ -627,6 +714,71 @@ public class S3ObjectOperationsHandler {
             });
     }
 
+    private static Map<String, String> extractReplacementCopyMetadata(ServerRequest request) {
+        var meta = new java.util.LinkedHashMap<String, String>(
+            S3RequestExtractor.extractUserMetadata(request).entries());
+        captureSystemMetadataHeaders(request, meta);
+        var websiteRedirect = request.headers().firstHeader(
+            S3Header.X_AMZ_WEBSITE_REDIRECT_LOCATION.headerName());
+        if (websiteRedirect != null && !websiteRedirect.isBlank()) {
+            meta.put(S3Header.X_AMZ_WEBSITE_REDIRECT_LOCATION.headerName(), websiteRedirect);
+        }
+        return meta;
+    }
+
+    private static boolean isIllegalSelfCopy(ServerRequest request, String directive, String currentStorageClass) {
+        if ("REPLACE".equals(directive)) {
+            return false;
+        }
+        String reqStorageClass = S3RequestExtractor.extractStorageClass(request);
+        if (reqStorageClass != null && !reqStorageClass.isBlank()
+                && !reqStorageClass.equals(currentStorageClass != null ? currentStorageClass : "STANDARD")) {
+            return false;
+        }
+        if (request.headers().firstHeader(S3Header.X_AMZ_WEBSITE_REDIRECT_LOCATION.headerName()) != null) {
+            return false;
+        }
+        if (request.headers().firstHeader(S3Header.X_AMZ_SERVER_SIDE_ENCRYPTION.headerName()) != null
+                || request.headers().firstHeader(S3Header.X_AMZ_SERVER_SIDE_ENCRYPTION_CUSTOMER_ALGORITHM.headerName()) != null) {
+            return false;
+        }
+        return true;
+    }
+
+    private Mono<ServerResponse> evaluateCopyDestinationConditionals(ServerRequest request, ObjectKey targetKey) {
+        String ifMatch = request.headers().firstHeader("If-Match");
+        String ifNoneMatch = request.headers().firstHeader("If-None-Match");
+        if ((ifMatch == null || ifMatch.isBlank()) && (ifNoneMatch == null || ifNoneMatch.isBlank())) {
+            return Mono.empty();
+        }
+        return objectService.getObject(targetKey)
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty())
+            .flatMap(existingOpt -> {
+                if (ifNoneMatch != null && !ifNoneMatch.isBlank() && existingOpt.isPresent()) {
+                    String existingEtag = existingOpt.get().etag();
+                    if ("*".equals(ifNoneMatch.trim())
+                            || (existingEtag != null && etagMatches(existingEtag, ifNoneMatch))) {
+                        return S3WebSupport.xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                            "At least one of the pre-conditions you specified did not hold");
+                    }
+                }
+                if (ifMatch != null && !ifMatch.isBlank()) {
+                    if (existingOpt.isEmpty()) {
+                        return S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey",
+                            "The specified key does not exist.");
+                    }
+                    String existingEtag = existingOpt.get().etag();
+                    if (!"*".equals(ifMatch.trim())
+                            && (existingEtag == null || !etagMatches(existingEtag, ifMatch))) {
+                        return S3WebSupport.xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                            "At least one of the pre-conditions you specified did not hold");
+                    }
+                }
+                return Mono.empty();
+            });
+    }
+
     private static Map<String, String> prepareCopiedMetadata(
             Map<String, String> baseMetadata,
             Optional<S3CustomerEncryptionSupport.ValidatedCustomerKey> destCustomerKeyOpt) {
@@ -658,6 +810,10 @@ public class S3ObjectOperationsHandler {
             .flatMap(resolvedBucket -> S3WebSupport.validateDataPlaneAccess(request, resolvedBucket)
                 .switchIfEmpty(Mono.defer(() -> xmlRequest.bodyToMono(DeleteObjectsCommand.class)
                     .flatMap(cmd -> {
+                        if (cmd.objects() == null || cmd.objects().isEmpty() || cmd.objects().size() > 1000) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                                "The XML you provided was not well-formed or did not validate against our published schema");
+                        }
                         var errors = new java.util.ArrayList<DeleteResultQuery.ErrorEntry>();
                         var deletedEntries = new java.util.ArrayList<DeleteResultQuery.DeletedEntry>();
 
@@ -760,8 +916,9 @@ public class S3ObjectOperationsHandler {
                                                     request, objectKey.bucket(), objectKey.key(),
                                                     ssecAccess.verifiedKey(), vc.content())
                                                 : vc.content();
-                                            return evaluateVersionConditionals(entry, request, () ->
-                                                S3WebSupport.loadObjectLockResponseHeaders(
+                                            return evaluateVersionConditionals(entry, request, false,
+                                                () -> cancelUnusedDeferredStream(readableContent),
+                                                () -> S3WebSupport.loadObjectLockResponseHeaders(
                                                         bucket, objectKey, entry.versionId(), objectService)
                                                     .flatMap(lockHeaders -> S3WebSupport.recordServerAccessLog(
                                                             bucket, "REST.GET.OBJECT", request, objectKey.key(),
@@ -821,38 +978,36 @@ public class S3ObjectOperationsHandler {
                                             .defaultIfEmpty("")
                                             .flatMap(latestVersionId -> {
                                                 String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
-                                                return evaluateConditionals(obj, request, () ->
-                                                    S3WebSupport.loadObjectLockResponseHeaders(
+                                                boolean includeChecksums = shouldIncludeChecksumsOnRead(request);
+                                                var partNumberOpt = request.queryParam("partNumber").filter(v -> !v.isBlank());
+                                                return evaluateConditionals(obj, request, false,
+                                                    () -> cancelUnusedDeferredStream(oc.content()),
+                                                    () -> S3WebSupport.loadObjectLockResponseHeaders(
                                                             bucket, objectKey, effectiveVersionId, objectService)
                                                         .flatMap(lockHeaders -> S3WebSupport.recordServerAccessLog(
                                                                 bucket, "REST.GET.OBJECT", request, objectKey.key(),
                                                                 200, obj.size(), bucketService, objectService)
                                                             .then(Mono.defer(() -> {
-                                                                if (ssecAccess.verifiedKey() != null) {
-                                                                    Flux<DataBuffer> decrypted =
-                                                                        S3CustomerEncryptionSupport.decryptStream(
-                                                                            request, objectKey.bucket(), objectKey.key(),
-                                                                            ssecAccess.verifiedKey(), oc.content());
-                                                                    if (rangeHeader != null && !rangeHeader.isBlank()) {
-                                                                        return serveRange(
-                                                                            obj, decrypted, rangeHeader, effectiveVersionId);
-                                                                    }
-                                                                    return S3ResponseBuilder.okWithBody(
-                                                                        obj,
-                                                                        S3StreamingBody.bounded(decrypted),
-                                                                        effectiveVersionId,
-                                                                        buildExtraHeaders(request, bucket,
-                                                                            restoreOutcome.restoreHeader(), null, lockHeaders));
+                                                                Flux<DataBuffer> bodyStream = ssecAccess.verifiedKey() != null
+                                                                    ? S3CustomerEncryptionSupport.decryptStream(
+                                                                        request, objectKey.bucket(), objectKey.key(),
+                                                                        ssecAccess.verifiedKey(), oc.content())
+                                                                    : oc.content();
+                                                                if (partNumberOpt.isPresent()) {
+                                                                    return servePartNumber(
+                                                                        obj, bodyStream, partNumberOpt.get(),
+                                                                        effectiveVersionId, false);
                                                                 }
                                                                 if (rangeHeader != null && !rangeHeader.isBlank()) {
-                                                                    return serveRange(obj, oc.content(), rangeHeader, effectiveVersionId);
+                                                                    return serveRange(obj, bodyStream, rangeHeader, effectiveVersionId);
                                                                 }
                                                                 return S3ResponseBuilder.okWithBody(
                                                                     obj,
-                                                                    S3StreamingBody.bounded(oc.content()),
+                                                                    S3StreamingBody.bounded(bodyStream),
                                                                     effectiveVersionId,
                                                                     buildExtraHeaders(request, bucket,
-                                                                        restoreOutcome.restoreHeader(), null, lockHeaders));
+                                                                        restoreOutcome.restoreHeader(), null, lockHeaders),
+                                                                    includeChecksums);
                                                             }))));
                                             });
                                     });
@@ -1056,7 +1211,7 @@ public class S3ObjectOperationsHandler {
                                         return ServerResponse.status(ssecAccess.status()).build();
                                     }
                                     return checkRestoreState(objectKey, entry.storageClass())
-                                        .flatMap(restoreOutcome -> evaluateVersionConditionals(entry, request,
+                                        .flatMap(restoreOutcome -> evaluateVersionConditionals(entry, request, true, () -> {},
                                             () -> S3WebSupport.loadObjectLockResponseHeaders(
                                                     bucket, objectKey, entry.versionId(), objectService)
                                                 .flatMap(lockHeaders -> S3WebSupport.recordServerAccessLog(
@@ -1083,17 +1238,27 @@ public class S3ObjectOperationsHandler {
                                         .defaultIfEmpty("")
                                         .flatMap(latestVersionId -> {
                                             String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
-                                            return evaluateConditionals(obj, request,
+                                            boolean includeChecksums = shouldIncludeChecksumsOnRead(request);
+                                            var partNumberOpt = request.queryParam("partNumber").filter(v -> !v.isBlank());
+                                            return evaluateConditionals(obj, request, true, () -> {},
                                                 () -> S3WebSupport.loadObjectLockResponseHeaders(
                                                         bucket, objectKey, effectiveVersionId, objectService)
                                                     .flatMap(lockHeaders -> S3WebSupport.recordServerAccessLog(
                                                             bucket, "REST.HEAD.OBJECT", request, objectKey.key(),
                                                             200, 0L, bucketService, objectService)
-                                                        .then(S3ResponseBuilder.headObject(
-                                                            obj,
-                                                            effectiveVersionId,
-                                                            buildExtraHeaders(request, bucket,
-                                                                restoreOutcome.restoreHeader(), null, lockHeaders)))));
+                                                        .then(Mono.defer(() -> {
+                                                            if (partNumberOpt.isPresent()) {
+                                                                return servePartNumber(
+                                                                    obj, null, partNumberOpt.get(),
+                                                                    effectiveVersionId, true);
+                                                            }
+                                                            return S3ResponseBuilder.headObject(
+                                                                obj,
+                                                                effectiveVersionId,
+                                                                buildExtraHeaders(request, bucket,
+                                                                    restoreOutcome.restoreHeader(), null, lockHeaders),
+                                                                includeChecksums);
+                                                        }))));
                                         }));
                             })
                             .switchIfEmpty(Mono.defer(() -> objectService.findLatestVersionEntry(objectKey)
@@ -1108,35 +1273,84 @@ public class S3ObjectOperationsHandler {
             });
     }
 
-    private Mono<ServerResponse> evaluateVersionConditionals(ObjectVersionEntry entry, ServerRequest request,
-            Supplier<Mono<ServerResponse>> normalResponse) {
-        var ifMatch = request.headers().firstHeader("If-Match");
-        var ifNoneMatch = request.headers().firstHeader("If-None-Match");
-        var ifModifiedSince = request.headers().firstHeader("If-Modified-Since");
-        var ifUnmodifiedSince = request.headers().firstHeader("If-Unmodified-Since");
-
-        var etag = entry.etag();
-        var lastModified = entry.lastModified();
-
-        if (ifMatch != null && etag != null && !etagMatches(etag, ifMatch)) {
-            return ServerResponse.status(HttpStatus.PRECONDITION_FAILED).build();
+    private Mono<ServerResponse> servePartNumber(
+            S3Object obj, Flux<DataBuffer> content, String rawPartNumber,
+            String versionId, boolean isHead) {
+        int partNumber;
+        try {
+            partNumber = Integer.parseInt(rawPartNumber.trim());
+        } catch (NumberFormatException ex) {
+            cancelUnusedDeferredStream(content);
+            return isHead
+                ? ServerResponse.status(HttpStatus.BAD_REQUEST).build()
+                : S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument", "Invalid partNumber");
         }
-        if (ifNoneMatch != null && etag != null && etagMatches(etag, ifNoneMatch)) {
-            return ServerResponse.status(HttpStatus.NOT_MODIFIED).build();
+        if (partNumber < 1 || partNumber > 10_000) {
+            cancelUnusedDeferredStream(content);
+            return isHead
+                ? ServerResponse.status(HttpStatus.BAD_REQUEST).build()
+                : S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument", "Invalid partNumber");
         }
-        if (ifModifiedSince != null && lastModified != null) {
-            var since = parseHttpDate(ifModifiedSince);
-            if (since != null && !lastModified.isAfter(since)) {
-                return ServerResponse.status(HttpStatus.NOT_MODIFIED).build();
+        Map<String, String> meta = obj.userMetadata() != null ? obj.userMetadata() : Map.of();
+        String rawParts = meta.get("x-magrathea-internal-mp-parts");
+        long total = obj.size();
+        long start;
+        long partSize;
+        Integer partsCount = null;
+        if (rawParts != null && !rawParts.isBlank()) {
+            String[] tokens = rawParts.split(",");
+            partsCount = tokens.length;
+            if (partNumber > tokens.length) {
+                cancelUnusedDeferredStream(content);
+                return isHead
+                    ? ServerResponse.status(HttpStatus.BAD_REQUEST).build()
+                    : S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidPart", "The requested partNumber is invalid");
             }
-        }
-        if (ifUnmodifiedSince != null && lastModified != null) {
-            var since = parseHttpDate(ifUnmodifiedSince);
-            if (since != null && lastModified.isAfter(since)) {
-                return ServerResponse.status(HttpStatus.PRECONDITION_FAILED).build();
+            long offset = 0L;
+            for (int i = 0; i < partNumber - 1; i++) {
+                offset += Long.parseLong(tokens[i].trim());
             }
+            start = offset;
+            partSize = Long.parseLong(tokens[partNumber - 1].trim());
+        } else {
+            if (partNumber > 1) {
+                cancelUnusedDeferredStream(content);
+                return isHead
+                    ? ServerResponse.status(HttpStatus.BAD_REQUEST).build()
+                    : S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidPart", "The requested partNumber is invalid");
+            }
+            start = 0L;
+            partSize = total;
         }
-        return normalResponse.get();
+        long end = partSize > 0 ? (start + partSize - 1L) : start;
+        var builder = ServerResponse.status(total > 0 ? HttpStatus.PARTIAL_CONTENT : HttpStatus.OK)
+            .header("ETag", obj.etag() != null ? obj.etag() : "\"\"")
+            .header("Content-Length", String.valueOf(partSize))
+            .header("Content-Type", meta.getOrDefault("x-magrathea-internal-content-type", "application/octet-stream"));
+        if (total > 0 && partSize > 0) {
+            builder.header("Content-Range", "bytes " + start + "-" + end + "/" + total);
+        }
+        if (partsCount != null) {
+            builder.header("x-amz-mp-parts-count", String.valueOf(partsCount));
+        }
+        if (versionId != null && !versionId.isBlank()) {
+            builder.header("x-amz-version-id", versionId);
+        }
+        if (isHead) {
+            return builder.build();
+        }
+        if (partSize <= 0) {
+            cancelUnusedDeferredStream(content);
+            return builder.build();
+        }
+        return builder.body(BodyInserters.fromDataBuffers(S3StreamingBody.sliceRange(content, start, end)));
+    }
+
+    private Mono<ServerResponse> evaluateVersionConditionals(
+            ObjectVersionEntry entry, ServerRequest request, boolean isHead,
+            Runnable onShortCircuit, Supplier<Mono<ServerResponse>> normalResponse) {
+        return evaluateConditionalHeaders(
+            entry.etag(), entry.lastModified(), request, isHead, onShortCircuit, normalResponse);
     }
 
     private static Mono<ServerResponse> deleteMarkerMethodNotAllowed(String versionId) {
@@ -1154,42 +1368,56 @@ public class S3ObjectOperationsHandler {
     //  Conditional Request Evaluation (REQ-S3-004)
     // ─────────────────────────────────────────────────────
 
-    /**
-     * Evaluates S3 conditional request headers (If-Match, If-None-Match, If-Modified-Since,
-     * If-Unmodified-Since) against the stored object. If no condition fails, delegates to
-     * {@code normalResponse}.
-     */
-    private Mono<ServerResponse> evaluateConditionals(S3Object obj, ServerRequest request,
-            Supplier<Mono<ServerResponse>> normalResponse) {
+    private Mono<ServerResponse> evaluateConditionals(
+            S3Object obj, ServerRequest request, boolean isHead,
+            Runnable onShortCircuit, Supplier<Mono<ServerResponse>> normalResponse) {
+        return evaluateConditionalHeaders(
+            obj.etag(), obj.createdAt(), request, isHead, onShortCircuit, normalResponse);
+    }
+
+    private Mono<ServerResponse> evaluateConditionalHeaders(
+            String etag, ZonedDateTime lastModified, ServerRequest request, boolean isHead,
+            Runnable onShortCircuit, Supplier<Mono<ServerResponse>> normalResponse) {
         var ifMatch = request.headers().firstHeader("If-Match");
         var ifNoneMatch = request.headers().firstHeader("If-None-Match");
         var ifModifiedSince = request.headers().firstHeader("If-Modified-Since");
         var ifUnmodifiedSince = request.headers().firstHeader("If-Unmodified-Since");
 
-        // Use the stored ETag (hex MD5 or checksum-derived) for comparison
-        var etag = obj.etag() != null ? obj.etag() : null;
-        var lastModified = obj.createdAt(); // createdAt serves as last-modified
-
-        // If-Match: condition succeeds only if ETag matches
         if (ifMatch != null && etag != null && !etagMatches(etag, ifMatch)) {
-            return ServerResponse.status(HttpStatus.PRECONDITION_FAILED).build();
+            onShortCircuit.run();
+            return isHead
+                ? ServerResponse.status(HttpStatus.PRECONDITION_FAILED).build()
+                : S3WebSupport.xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                    "At least one of the pre-conditions you specified did not hold");
         }
-        // If-None-Match: condition fails (→ 304) if ETag matches
         if (ifNoneMatch != null && etag != null && etagMatches(etag, ifNoneMatch)) {
-            return ServerResponse.status(HttpStatus.NOT_MODIFIED).build();
+            onShortCircuit.run();
+            var builder = ServerResponse.status(HttpStatus.NOT_MODIFIED).header("ETag", etag);
+            if (lastModified != null) {
+                builder.headers(h -> h.setLastModified(lastModified.toInstant()));
+            }
+            return builder.build();
         }
-        // If-Modified-Since: return 304 if the object was NOT modified after the given date
         if (ifModifiedSince != null && lastModified != null) {
             var since = parseHttpDate(ifModifiedSince);
             if (since != null && !lastModified.isAfter(since)) {
-                return ServerResponse.status(HttpStatus.NOT_MODIFIED).build();
+                onShortCircuit.run();
+                var builder = ServerResponse.status(HttpStatus.NOT_MODIFIED);
+                if (etag != null) {
+                    builder.header("ETag", etag);
+                }
+                builder.headers(h -> h.setLastModified(lastModified.toInstant()));
+                return builder.build();
             }
         }
-        // If-Unmodified-Since: return 412 if the object WAS modified after the given date
         if (ifUnmodifiedSince != null && lastModified != null) {
             var since = parseHttpDate(ifUnmodifiedSince);
             if (since != null && lastModified.isAfter(since)) {
-                return ServerResponse.status(HttpStatus.PRECONDITION_FAILED).build();
+                onShortCircuit.run();
+                return isHead
+                    ? ServerResponse.status(HttpStatus.PRECONDITION_FAILED).build()
+                    : S3WebSupport.xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                        "At least one of the pre-conditions you specified did not hold");
             }
         }
         return normalResponse.get();

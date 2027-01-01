@@ -98,6 +98,7 @@ public class S3PathRouter {
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsXml))
             .GET("/", accept(APPLICATION_JSON),
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsJson))
+            .GET("/", iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsXml))
             .POST("/WriteGetObjectResponse", objectOperations::writeGetObjectResponse);
 
         // Support both "/{bucket}" (AWS SDKs) and "/{bucket}/" (minio-go, warp, mc, rclone, restic)

@@ -18,6 +18,7 @@ public final class S3AuthenticationEntryPoint implements ServerAuthenticationEnt
         } else if (ex != null && ex.getMessage() != null && !ex.getMessage().isBlank()) {
             message = ex.getMessage();
         }
-        return S3XmlErrorResponse.write(exchange, HttpStatus.FORBIDDEN, errorCode, message);
+        return S3XmlErrorResponse.write(
+            exchange, S3XmlErrorResponse.statusForAuthError(errorCode), errorCode, message);
     }
 }

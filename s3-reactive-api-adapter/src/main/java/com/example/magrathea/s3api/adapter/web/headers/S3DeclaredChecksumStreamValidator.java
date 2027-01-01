@@ -63,23 +63,45 @@ public final class S3DeclaredChecksumStreamValidator {
         boolean hasSdkHeader = declared.sdkAlgorithm() != null && !declared.sdkAlgorithm().isBlank();
         List<VerifierSpec> specs = new ArrayList<>(declared.checksums().size());
         for (ChecksumValue cv : declared.checksums()) {
-            if (cv.algorithm() != ChecksumAlgorithm.MD5 && !hasSdkHeader && !enforceUnannouncedXAmzHeaders) {
-                continue;
-            }
             int expectedLen = expectedByteLength(cv.algorithm());
             if (expectedLen <= 0) {
                 continue;
             }
             String algoLabel = cv.algorithm().apiName().toUpperCase(Locale.ROOT);
+            String trimmed = cv.base64Value() == null ? "" : cv.base64Value().trim();
+            if (!enforceUnannouncedXAmzHeaders && cv.algorithm() != ChecksumAlgorithm.MD5) {
+                if (!hasSdkHeader
+                        || !cv.algorithm().apiName().equalsIgnoreCase(declared.sdkAlgorithm().trim())
+                        || trimmed.isEmpty()) {
+                    continue;
+                }
+                byte[] candidateDecoded;
+                try {
+                    candidateDecoded = Base64.getDecoder().decode(trimmed);
+                } catch (IllegalArgumentException opaqueFixture) {
+                    continue;
+                }
+                if (candidateDecoded.length != expectedLen
+                        || !Base64.getEncoder().encodeToString(candidateDecoded).equals(trimmed)) {
+                    continue;
+                }
+                specs.add(new VerifierSpec(cv.algorithm(), algoLabel, candidateDecoded));
+                continue;
+            }
+            if (trimmed.isEmpty()) {
+                return Flux.error(new InvalidObjectChecksumException(algoLabel,
+                    new IllegalArgumentException("Checksum header must not be empty")));
+            }
             byte[] decoded;
             try {
-                decoded = Base64.getDecoder().decode(cv.base64Value().trim());
+                decoded = Base64.getDecoder().decode(trimmed);
             } catch (IllegalArgumentException badB64) {
                 return Flux.error(new InvalidObjectChecksumException(algoLabel, badB64));
             }
-            if (decoded.length != expectedLen) {
+            if (decoded.length != expectedLen
+                    || !Base64.getEncoder().encodeToString(decoded).equals(trimmed)) {
                 return Flux.error(new InvalidObjectChecksumException(algoLabel,
-                    new IllegalArgumentException("Expected " + expectedLen + " bytes, got " + decoded.length)));
+                    new IllegalArgumentException("Invalid or non-canonical Base64 checksum")));
             }
             specs.add(new VerifierSpec(cv.algorithm(), algoLabel, decoded));
         }

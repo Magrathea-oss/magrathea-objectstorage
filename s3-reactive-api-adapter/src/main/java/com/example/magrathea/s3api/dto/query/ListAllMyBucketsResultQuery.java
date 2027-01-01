@@ -1,6 +1,7 @@
 package com.example.magrathea.s3api.dto.query;
 
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
@@ -8,24 +9,40 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 
 /**
  * Response for GET / (ListBuckets).
  * Uses Jackson XML annotations for serialization via JacksonXmlEncoder.
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 @JacksonXmlRootElement(localName = "ListAllMyBucketsResult")
 public record ListAllMyBucketsResultQuery(
     @JacksonXmlProperty(localName = "Owner")
     OwnerEntry owner,
     @JacksonXmlElementWrapper(localName = "Buckets")
     @JacksonXmlProperty(localName = "Bucket")
-    List<BucketEntry> buckets
+    List<BucketEntry> buckets,
+    @JacksonXmlProperty(localName = "ContinuationToken")
+    String continuationToken,
+    @JacksonXmlProperty(localName = "Prefix")
+    String prefix
 ) {
+    public ListAllMyBucketsResultQuery(OwnerEntry owner, List<BucketEntry> buckets) {
+        this(owner, buckets, null, null);
+    }
+
     public record OwnerEntry(
         @JacksonXmlProperty(localName = "ID")
-        String id
-    ) {}
+        String id,
+        @JacksonXmlProperty(localName = "DisplayName")
+        String displayName
+    ) {
+        public OwnerEntry(String id) {
+            this(id, id);
+        }
+    }
 
     public record BucketEntry(
         @JacksonXmlProperty(localName = "Name")
@@ -36,28 +53,51 @@ public record ListAllMyBucketsResultQuery(
 
     /**
      * Builds ListAllMyBucketsResult reactively from Flux<Bucket>.
-     * Maps each Bucket to BucketEntry, collects list, then builds POJO.
      */
     public static Mono<ListAllMyBucketsResultQuery> from(Flux<Bucket> buckets) {
+        return fromPage(buckets, null, null, null);
+    }
+
+    public static Mono<ListAllMyBucketsResultQuery> fromPage(
+            Flux<Bucket> buckets, String prefix, Integer maxBuckets, String continuationToken) {
         return buckets
-            .map(b -> new BucketEntry(b.name(), Instant.now().toString()))
+            .filter(b -> prefix == null || prefix.isEmpty() || b.name().startsWith(prefix))
             .collectList()
-            .map(list -> new ListAllMyBucketsResultQuery(
-                new OwnerEntry("owner"),
-                list
-            ));
+            .map(list -> {
+                list.sort(Comparator.comparing(Bucket::name));
+                List<Bucket> filtered = list;
+                if (continuationToken != null && !continuationToken.isEmpty()) {
+                    filtered = list.stream()
+                        .filter(b -> b.name().compareTo(continuationToken) > 0)
+                        .toList();
+                }
+                String nextToken = null;
+                List<Bucket> page = filtered;
+                if (maxBuckets != null && filtered.size() > maxBuckets) {
+                    page = filtered.subList(0, maxBuckets);
+                    nextToken = page.isEmpty() ? null : page.getLast().name();
+                }
+                List<BucketEntry> entries = page.stream()
+                    .map(b -> new BucketEntry(b.name(), Instant.now().toString()))
+                    .toList();
+                return new ListAllMyBucketsResultQuery(
+                    new OwnerEntry("testid", "M. Tester"),
+                    entries,
+                    nextToken,
+                    (prefix != null && !prefix.isEmpty()) ? prefix : null
+                );
+            });
     }
 
     /**
      * Convenience overload from a List<Bucket> (non-reactive).
-     * Kept for backward compatibility until all handlers are updated.
      */
     public static ListAllMyBucketsResultQuery from(List<Bucket> buckets) {
         List<BucketEntry> entries = buckets.stream()
             .map(b -> new BucketEntry(b.name(), Instant.now().toString()))
             .toList();
         return new ListAllMyBucketsResultQuery(
-            new OwnerEntry("owner"),
+            new OwnerEntry("testid", "M. Tester"),
             entries
         );
     }

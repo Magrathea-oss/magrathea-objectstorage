@@ -118,17 +118,19 @@ public final class S3RequestExtractor {
     public static ObjectChecksum extractChecksum(ServerRequest request) {
         Set<ChecksumValue> checksums = new HashSet<>();
 
-        var contentMd5 = request.headers().firstHeader(S3Header.CONTENT_MD5.headerName());
-        if (contentMd5 != null && !contentMd5.isBlank()) {
-            checksums.add(new ChecksumValue(ChecksumAlgorithm.MD5, contentMd5));
+        var headers = request.headers().asHttpHeaders();
+        if (headers.containsHeader(S3Header.CONTENT_MD5.headerName())) {
+            var contentMd5 = headers.getFirst(S3Header.CONTENT_MD5.headerName());
+            checksums.add(new ChecksumValue(ChecksumAlgorithm.MD5, contentMd5 == null ? "" : contentMd5));
         }
 
         for (var algorithm : ChecksumAlgorithm.values()) {
-            if (algorithm == ChecksumAlgorithm.MD5) continue;
             var headerName = "x-amz-checksum-" + algorithm.apiName();
-            var hash = request.headers().firstHeader(headerName);
-            if (hash != null && !hash.isBlank()) {
-                checksums.add(new ChecksumValue(algorithm, hash));
+            if (headers.containsHeader(headerName)) {
+                var hash = headers.getFirst(headerName);
+                if (hash != null && !hash.isBlank()) {
+                    checksums.add(new ChecksumValue(algorithm, hash));
+                }
             }
         }
 
@@ -244,14 +246,17 @@ public final class S3RequestExtractor {
         if (tagging == null || tagging.isBlank()) {
             return Map.of();
         }
-        Map<String, String> tags = new HashMap<>();
+        Map<String, String> tags = new java.util.LinkedHashMap<>();
         for (String pair : tagging.split("&", -1)) {
+            if (pair.isEmpty()) {
+                throw new IllegalArgumentException("Invalid object tag pair");
+            }
             var idx = pair.indexOf('=');
             if (idx <= 0) {
                 throw new IllegalArgumentException("Invalid object tag pair");
             }
-            var key = decodeTagComponent(pair.substring(0, idx));
-            var value = decodeTagComponent(pair.substring(idx + 1));
+            String key = decodeTagComponent(pair.substring(0, idx));
+            String value = decodeTagComponent(pair.substring(idx + 1));
             if (key.isEmpty() || tags.putIfAbsent(key, value) != null) {
                 throw new IllegalArgumentException("Object tag keys must be nonempty and unique");
             }

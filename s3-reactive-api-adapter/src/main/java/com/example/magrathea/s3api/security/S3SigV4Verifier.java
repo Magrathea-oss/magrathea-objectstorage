@@ -90,6 +90,9 @@ public final class S3SigV4Verifier {
             }
             return VerificationResult.denied("AccessDenied", "Anonymous requests are not allowed in secured S3 mode");
         }
+        if (authorization.startsWith("AWS ")) {
+            return verifySigV2(request, authorization.substring(4).trim());
+        }
         if (!authorization.startsWith(ALGORITHM + " ")) {
             return VerificationResult.denied("InvalidArgument", "Unsupported authorization algorithm");
         }
@@ -106,7 +109,7 @@ public final class S3SigV4Verifier {
         if (scope == null) {
             return VerificationResult.denied("AuthorizationHeaderMalformed", "Invalid credential scope");
         }
-        if (!properties.getRegion().equals(scope.region())) {
+        if (!isAllowedRegion(scope.region())) {
             return VerificationResult.denied("AuthorizationHeaderMalformed", "Credential scope region does not match server region");
         }
         if (!"s3".equals(scope.service()) || !"aws4_request".equals(scope.terminal())) {
@@ -125,14 +128,25 @@ public final class S3SigV4Verifier {
         }
 
         String amzDate = request.getHeaders().getFirst("X-Amz-Date");
-        if (amzDate == null || amzDate.isBlank()) {
-            return VerificationResult.denied("AccessDenied", "Missing X-Amz-Date header");
-        }
         Instant requestTime;
-        try {
-            requestTime = AMZ_DATE.parse(amzDate, Instant::from);
-        } catch (DateTimeParseException ex) {
-            return VerificationResult.denied("AuthorizationHeaderMalformed", "Invalid X-Amz-Date header");
+        String stringToSignDate;
+        if (amzDate != null && !amzDate.isBlank()) {
+            try {
+                requestTime = AMZ_DATE.parse(amzDate, Instant::from);
+            } catch (DateTimeParseException ex) {
+                return VerificationResult.denied("AuthorizationHeaderMalformed", "Invalid X-Amz-Date header");
+            }
+            stringToSignDate = amzDate;
+        } else {
+            String httpDate = request.getHeaders().getFirst(HttpHeaders.DATE);
+            if (httpDate == null || httpDate.isBlank()) {
+                return VerificationResult.denied("AccessDenied", "Missing X-Amz-Date header");
+            }
+            requestTime = parseHttpDateHeader(httpDate);
+            if (requestTime == null) {
+                return VerificationResult.denied("AuthorizationHeaderMalformed", "Invalid Date header");
+            }
+            stringToSignDate = AMZ_DATE.format(requestTime);
         }
         long skew = Math.abs(Duration.between(Instant.now(clock), requestTime).toSeconds());
         if (skew > properties.getAllowedClockSkewSeconds()) {
@@ -156,10 +170,15 @@ public final class S3SigV4Verifier {
                 return VerificationResult.denied("SignatureDoesNotMatch", "Signed header is missing: " + headerName);
             }
         }
+        String unsignedAmzHeader = findUnsignedAmzHeader(requestHeaders, signedHeaderNames, false);
+        if (unsignedAmzHeader != null) {
+            return VerificationResult.denied("AccessDenied",
+                "There were headers present in the request which were not signed: " + unsignedAmzHeader);
+        }
 
         String scopeString = scope.date() + "/" + scope.region() + "/" + scope.service() + "/" + scope.terminal();
         String canonicalRequest = canonicalRequest(request, signedHeaderNames, signedHeaders, payloadHash);
-        String stringToSign = ALGORITHM + "\n" + amzDate + "\n" + scopeString + "\n" + sha256Hex(canonicalRequest);
+        String stringToSign = ALGORITHM + "\n" + stringToSignDate + "\n" + scopeString + "\n" + sha256Hex(canonicalRequest);
         CachedSigningKey cachedKey = cachedSigningKey(
             credentialEntry.get().accessKey(),
             credentialEntry.get().secretKey(),
@@ -173,7 +192,7 @@ public final class S3SigV4Verifier {
 
         return VerificationResult.allowed(
             credentialEntry.get(),
-            new ChunkSigningContext(cachedKey.rawKey(), amzDate, scopeString, expectedSignature));
+            new ChunkSigningContext(cachedKey.rawKey(), stringToSignDate, scopeString, expectedSignature));
     }
 
     private VerificationResult verifyPresignedQuery(ServerHttpRequest request) {
@@ -225,7 +244,7 @@ public final class S3SigV4Verifier {
         if (scope == null) {
             return VerificationResult.denied("AuthorizationQueryParametersError", "Invalid credential scope");
         }
-        if (!properties.getRegion().equals(scope.region())) {
+        if (!isAllowedRegion(scope.region())) {
             return VerificationResult.denied("AuthorizationQueryParametersError",
                 "Credential scope region does not match server region");
         }
@@ -279,6 +298,11 @@ public final class S3SigV4Verifier {
                 return VerificationResult.denied("SignatureDoesNotMatch", "Signed header is missing: " + headerName);
             }
         }
+        String unsignedAmzHeader = findUnsignedAmzHeader(request.getHeaders(), signedHeaderNames, true);
+        if (unsignedAmzHeader != null) {
+            return VerificationResult.denied("AccessDenied",
+                "There were headers present in the request which were not signed: " + unsignedAmzHeader);
+        }
 
         String payloadHash = request.getHeaders().getFirst("X-Amz-Content-SHA256");
         if (payloadHash == null || payloadHash.isBlank() || !signedHeaderNames.contains("x-amz-content-sha256")) {
@@ -307,6 +331,187 @@ public final class S3SigV4Verifier {
         }
 
         return VerificationResult.allowed(credentialEntry.get());
+    }
+
+    private boolean isAllowedRegion(String scopeRegion) {
+        if (properties.getRegion().equals(scopeRegion)) {
+            return true;
+        }
+        return "us-east-1".equals(properties.getRegion()) && "default".equals(scopeRegion);
+    }
+
+    private static String findUnsignedAmzHeader(
+            HttpHeaders headers, List<String> signedHeaderNames, boolean presigned) {
+        for (String name : headers.headerNames()) {
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (!lower.startsWith("x-amz-")) {
+                continue;
+            }
+            if (!presigned && ("x-amz-content-sha256".equals(lower)
+                    || "x-amz-expected-bucket-owner".equals(lower))) {
+                continue;
+            }
+            if (!signedHeaderNames.contains(lower)) {
+                return lower;
+            }
+        }
+        return null;
+    }
+
+    private static final java.util.Set<String> SIGV2_SUBRESOURCES = java.util.Set.of(
+        "acl", "cors", "delete", "legal-hold", "lifecycle", "location", "logging",
+        "notification", "object-lock", "partNumber", "policy", "requestPayment",
+        "response-cache-control", "response-content-disposition", "response-content-encoding",
+        "response-content-language", "response-content-type", "response-expires",
+        "restore", "retention", "tagging", "torrent", "uploadId", "uploads",
+        "versionId", "versioning", "versions", "website");
+
+    private VerificationResult verifySigV2(ServerHttpRequest request, String authPayload) {
+        int colon = authPayload.indexOf(':');
+        if (colon <= 0 || colon >= authPayload.length() - 1 || authPayload.indexOf(':', colon + 1) >= 0) {
+            return VerificationResult.denied("InvalidArgument", "Invalid AWS2 authorization header");
+        }
+        String accessKey = authPayload.substring(0, colon).trim();
+        String providedSignature = authPayload.substring(colon + 1).trim();
+        if (accessKey.isEmpty() || providedSignature.isEmpty()) {
+            return VerificationResult.denied("InvalidArgument", "Invalid AWS2 authorization header");
+        }
+
+        HttpHeaders headers = request.getHeaders();
+        boolean hasAmzDateHeader = false;
+        String amzDateValue = null;
+        for (String name : headers.headerNames()) {
+            if ("x-amz-date".equalsIgnoreCase(name)) {
+                hasAmzDateHeader = true;
+                amzDateValue = headers.getFirst(name);
+                break;
+            }
+        }
+        String rawDate = hasAmzDateHeader ? amzDateValue : headers.getFirst(HttpHeaders.DATE);
+        if (rawDate == null || rawDate.isBlank()) {
+            return VerificationResult.denied("AccessDenied", "Missing or empty Date/x-amz-date header");
+        }
+        Instant requestTime = parseHttpDateHeader(rawDate);
+        if (requestTime == null || requestTime.isBefore(Instant.EPOCH)) {
+            return VerificationResult.denied("AccessDenied", "Invalid Date/x-amz-date header");
+        }
+        long skew = Math.abs(Duration.between(Instant.now(clock), requestTime).toSeconds());
+        if (skew > properties.getAllowedClockSkewSeconds()) {
+            return VerificationResult.denied("RequestTimeTooSkewed",
+                "The difference between the request time and the current time is too large");
+        }
+
+        Optional<S3CredentialStore.Credential> credentialEntry = credentialStore.findByAccessKey(accessKey);
+        if (credentialEntry.isEmpty()) {
+            return VerificationResult.denied("InvalidAccessKeyId",
+                "The AWS access key Id you provided does not exist in our records");
+        }
+
+        String method = request.getMethod().name();
+        String contentMd5 = headers.getFirst("Content-MD5");
+        if (contentMd5 == null) {
+            contentMd5 = "";
+        }
+        String contentType = headers.getFirst(HttpHeaders.CONTENT_TYPE);
+        if (contentType == null) {
+            contentType = "";
+        }
+        String dateForStringToSign = hasAmzDateHeader ? "" : rawDate;
+        String canonicalAmzHeaders = buildSigV2AmzHeaders(headers);
+        String canonicalResource = buildSigV2Resource(request.getURI());
+        String stringToSign = method + "\n" + contentMd5 + "\n" + contentType + "\n"
+            + dateForStringToSign + "\n" + canonicalAmzHeaders + canonicalResource;
+
+        String expectedSignature = hmacSha1Base64(credentialEntry.get().secretKey(), stringToSign);
+        if (!constantTimeEquals(expectedSignature, providedSignature)) {
+            return VerificationResult.denied("SignatureDoesNotMatch",
+                "The request signature we calculated does not match the signature you provided");
+        }
+        return VerificationResult.allowed(credentialEntry.get());
+    }
+
+    private static String buildSigV2AmzHeaders(HttpHeaders headers) {
+        java.util.TreeMap<String, List<String>> amzHeaders = new java.util.TreeMap<>();
+        headers.forEach((name, values) -> {
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("x-amz-")) {
+                amzHeaders.computeIfAbsent(lower, k -> new ArrayList<>()).addAll(values);
+            }
+        });
+        StringBuilder sb = new StringBuilder();
+        amzHeaders.forEach((name, values) -> {
+            sb.append(name).append(':');
+            for (int i = 0; i < values.size(); i++) {
+                if (i > 0) sb.append(',');
+                appendNormalizedHeaderValue(sb, values.get(i));
+            }
+            sb.append('\n');
+        });
+        return sb.toString();
+    }
+
+    private static String buildSigV2Resource(URI uri) {
+        String rawPath = uri.getRawPath();
+        if (rawPath == null || rawPath.isEmpty()) {
+            rawPath = "/";
+        }
+        String rawQuery = uri.getRawQuery();
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return rawPath;
+        }
+        java.util.TreeMap<String, String> matched = new java.util.TreeMap<>();
+        for (String pair : rawQuery.split("&")) {
+            if (pair.isEmpty()) continue;
+            int eq = pair.indexOf('=');
+            String k = eq >= 0 ? pair.substring(0, eq) : pair;
+            String decodedKey = java.net.URLDecoder.decode(k, StandardCharsets.UTF_8);
+            if (SIGV2_SUBRESOURCES.contains(decodedKey)) {
+                if (eq >= 0) {
+                    String decodedVal = java.net.URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+                    matched.put(decodedKey, decodedKey + "=" + decodedVal);
+                } else {
+                    matched.put(decodedKey, decodedKey);
+                }
+            }
+        }
+        if (matched.isEmpty()) {
+            return rawPath;
+        }
+        return rawPath + "?" + String.join("&", matched.values());
+    }
+
+    private static Instant parseHttpDateHeader(String raw) {
+        String trimmed = raw.trim();
+        try {
+            return DateTimeFormatter.RFC_1123_DATE_TIME.withLocale(Locale.US).parse(trimmed, Instant::from);
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return AMZ_DATE.parse(trimmed, Instant::from);
+        } catch (DateTimeParseException ignored) {
+        }
+        for (String pattern : new String[] {
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "EEEE, dd-MMM-yy HH:mm:ss zzz",
+            "EEE MMM ppd HH:mm:ss yyyy"
+        }) {
+            try {
+                DateTimeFormatter fmt = DateTimeFormatter.ofPattern(pattern, Locale.US).withZone(ZoneOffset.UTC);
+                return fmt.parse(trimmed, Instant::from);
+            } catch (DateTimeParseException ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static String hmacSha1Base64(String secretKey, String data) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA1");
+            mac.init(new SecretKeySpec(secretKey.getBytes(StandardCharsets.UTF_8), "HmacSHA1"));
+            return java.util.Base64.getEncoder().encodeToString(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("HmacSHA1 unavailable", e);
+        }
     }
 
     private VerificationResult verifyTemporaryStsToken(

@@ -69,6 +69,16 @@ public class S3MultipartPartStore {
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, UploadObjectLockHeaders> uploadObjectLockHeaders =
             new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, java.util.Map<String, String>> uploadMetadataById =
+            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, java.util.Map<String, String>> uploadTagsById =
+            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> uploadChecksumAlgorithmById =
+            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CompletedUploadRecord> completedUploadsById =
+            new ConcurrentHashMap<>();
+
+    public record CompletedUploadRecord(String bucket, String key, String etag, String versionId) {}
 
     protected S3MultipartPartStore() {
         this.root = null;
@@ -194,6 +204,55 @@ public class S3MultipartPartStore {
             : Optional.ofNullable(uploadObjectLockHeaders.get(uploadId.value()));
     }
 
+    public void recordUploadMetadata(UploadId uploadId, java.util.Map<String, String> metadata) {
+        if (uploadId != null && metadata != null && !metadata.isEmpty()) {
+            uploadMetadataById.put(uploadId.value(), java.util.Map.copyOf(metadata));
+        }
+    }
+
+    public java.util.Map<String, String> resolveUploadMetadata(UploadId uploadId) {
+        if (uploadId == null) return java.util.Map.of();
+        return uploadMetadataById.getOrDefault(uploadId.value(), java.util.Map.of());
+    }
+
+    public void recordUploadTags(UploadId uploadId, java.util.Map<String, String> tags) {
+        if (uploadId != null && tags != null && !tags.isEmpty()) {
+            uploadTagsById.put(uploadId.value(), new java.util.LinkedHashMap<>(tags));
+        }
+    }
+
+    public java.util.Map<String, String> resolveUploadTags(UploadId uploadId) {
+        if (uploadId == null) return java.util.Map.of();
+        return uploadTagsById.getOrDefault(uploadId.value(), java.util.Map.of());
+    }
+
+    public void recordUploadChecksumAlgorithm(UploadId uploadId, String algorithm) {
+        if (uploadId != null && algorithm != null && !algorithm.isBlank()) {
+            uploadChecksumAlgorithmById.put(uploadId.value(), algorithm.trim());
+        }
+    }
+
+    public Optional<String> resolveUploadChecksumAlgorithm(UploadId uploadId) {
+        return uploadId == null
+            ? Optional.empty()
+            : Optional.ofNullable(uploadChecksumAlgorithmById.get(uploadId.value()));
+    }
+
+    public void recordCompletedUpload(UploadId uploadId, CompletedUploadRecord record) {
+        if (uploadId != null && record != null) {
+            if (completedUploadsById.size() > 4096) {
+                completedUploadsById.clear();
+            }
+            completedUploadsById.put(uploadId.value(), record);
+        }
+    }
+
+    public Optional<CompletedUploadRecord> resolveCompletedUpload(UploadId uploadId) {
+        return uploadId == null
+            ? Optional.empty()
+            : Optional.ofNullable(completedUploadsById.get(uploadId.value()));
+    }
+
     /**
      * Resolves locally persisted part files and their SHA-256 digests for zero-copy manifest
      * stitching. Returns an empty list for non-local/cluster subclasses where {@code root == null}.
@@ -235,6 +294,9 @@ public class S3MultipartPartStore {
         partSha256ByKey.keySet().removeIf(k -> k.startsWith(prefix));
         uploadStorageClasses.remove(uploadId.value());
         uploadObjectLockHeaders.remove(uploadId.value());
+        uploadMetadataById.remove(uploadId.value());
+        uploadTagsById.remove(uploadId.value());
+        uploadChecksumAlgorithmById.remove(uploadId.value());
     }
 
     private static String computeBoundedSha256Hex(Path file) throws IOException {

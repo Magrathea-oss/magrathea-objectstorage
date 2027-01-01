@@ -23,33 +23,35 @@ import java.util.TreeMap;
  * {@code encoding-type}, and {@code max-keys}.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JacksonXmlRootElement(localName = "ListBucketResult")
+@JacksonXmlRootElement(localName = "ListBucketResult", namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
 public record ListObjectsQuery(
-    @JacksonXmlProperty(localName = "Bucket")
+    @JacksonXmlProperty(localName = "Bucket", namespace = S3_XML_NAMESPACE)
     String bucket,
-    @JacksonXmlProperty(localName = "Name")
+    @JacksonXmlProperty(localName = "Name", namespace = S3_XML_NAMESPACE)
     String name,
-    @JacksonXmlProperty(localName = "Prefix")
+    @JacksonXmlProperty(localName = "Prefix", namespace = S3_XML_NAMESPACE)
     String prefix,
-    @JacksonXmlProperty(localName = "Marker")
+    @JacksonXmlProperty(localName = "Marker", namespace = S3_XML_NAMESPACE)
     String marker,
-    @JacksonXmlProperty(localName = "NextMarker")
+    @JacksonXmlProperty(localName = "NextMarker", namespace = S3_XML_NAMESPACE)
     String nextMarker,
-    @JacksonXmlProperty(localName = "Delimiter")
+    @JacksonXmlProperty(localName = "Delimiter", namespace = S3_XML_NAMESPACE)
     String delimiter,
-    @JacksonXmlProperty(localName = "EncodingType")
+    @JacksonXmlProperty(localName = "EncodingType", namespace = S3_XML_NAMESPACE)
     String encodingType,
-    @JacksonXmlProperty(localName = "MaxKeys")
+    @JacksonXmlProperty(localName = "MaxKeys", namespace = S3_XML_NAMESPACE)
     Integer maxKeys,
-    @JacksonXmlProperty(localName = "IsTruncated")
+    @JacksonXmlProperty(localName = "IsTruncated", namespace = S3_XML_NAMESPACE)
     Boolean isTruncated,
-    @JacksonXmlElementWrapper(useWrapping = false)
-    @JacksonXmlProperty(localName = "Contents")
+    @JacksonXmlElementWrapper(localName = "Contents", namespace = S3_XML_NAMESPACE, useWrapping = false)
+    @JacksonXmlProperty(localName = "Contents", namespace = S3_XML_NAMESPACE)
     List<ContentEntry> contents,
-    @JacksonXmlElementWrapper(useWrapping = false)
-    @JacksonXmlProperty(localName = "CommonPrefixes")
+    @JacksonXmlElementWrapper(localName = "CommonPrefixes", namespace = S3_XML_NAMESPACE, useWrapping = false)
+    @JacksonXmlProperty(localName = "CommonPrefixes", namespace = S3_XML_NAMESPACE)
     List<CommonPrefixEntry> commonPrefixes
 ) {
+    private static final String S3_XML_NAMESPACE = "http://s3.amazonaws.com/doc/2006-03-01/";
+
     public ListObjectsQuery(String bucket, List<ContentEntry> contents) {
         this(bucket, bucket, null, null, null, null, null, null, false, contents, null);
     }
@@ -66,19 +68,46 @@ public record ListObjectsQuery(
         this(bucket, name, prefix, marker, nextMarker, null, null, maxKeys, isTruncated, contents, null);
     }
 
-    public record ContentEntry(
-        @JacksonXmlProperty(localName = "Key")
-        String key,
-        @JacksonXmlProperty(localName = "ContentType")
-        String contentType,
-        @JacksonXmlProperty(localName = "Size")
-        long size,
-        @JacksonXmlProperty(localName = "ETag")
-        String eTag
+    public record OwnerEntry(
+        @JacksonXmlProperty(localName = "ID", namespace = S3_XML_NAMESPACE)
+        String id,
+        @JacksonXmlProperty(localName = "DisplayName", namespace = S3_XML_NAMESPACE)
+        String displayName
     ) {}
 
+    public record ContentEntry(
+        @JacksonXmlProperty(localName = "Key", namespace = S3_XML_NAMESPACE)
+        String key,
+        @JacksonXmlProperty(localName = "LastModified", namespace = S3_XML_NAMESPACE)
+        String lastModified,
+        @JacksonXmlProperty(localName = "ContentType", namespace = S3_XML_NAMESPACE)
+        String contentType,
+        @JacksonXmlProperty(localName = "Size", namespace = S3_XML_NAMESPACE)
+        long size,
+        @JacksonXmlProperty(localName = "ETag", namespace = S3_XML_NAMESPACE)
+        String eTag,
+        @JacksonXmlProperty(localName = "StorageClass", namespace = S3_XML_NAMESPACE)
+        String storageClass,
+        @JacksonXmlProperty(localName = "Owner", namespace = S3_XML_NAMESPACE)
+        OwnerEntry owner
+    ) {
+        public ContentEntry(String key, String contentType, long size, String eTag) {
+            this(key, java.time.Instant.EPOCH.toString(), contentType, size, eTag, "STANDARD",
+                new OwnerEntry("testid", "M. Tester"));
+        }
+
+        static ContentEntry fromObject(S3Object o, String displayKey) {
+            String lm = o.createdAt() != null
+                ? java.time.format.DateTimeFormatter.ISO_INSTANT.format(o.createdAt().toInstant())
+                : java.time.Instant.EPOCH.toString();
+            String sc = (o.storageClass() != null && !o.storageClass().isBlank()) ? o.storageClass() : "STANDARD";
+            String etag = o.etag() != null && !o.etag().isBlank() ? o.etag() : "\"\"";
+            return new ContentEntry(displayKey, lm, null, o.size(), etag, sc, new OwnerEntry("testid", "M. Tester"));
+        }
+    }
+
     public record CommonPrefixEntry(
-        @JacksonXmlProperty(localName = "Prefix")
+        @JacksonXmlProperty(localName = "Prefix", namespace = S3_XML_NAMESPACE)
         String prefix
     ) {}
 
@@ -167,11 +196,7 @@ public record ListObjectsQuery(
                 int pageSize = Math.min(candidates.size(), maxKeys);
                 List<S3Object> page = candidates.subList(0, pageSize);
                 List<ContentEntry> entries = page.stream()
-                    .map(o -> new ContentEntry(
-                        maybeEncode(o.key().key(), urlEncode),
-                        null,
-                        o.size(),
-                        o.etag() != null && !o.etag().isBlank() ? o.etag() : "\"\""))
+                    .map(o -> ContentEntry.fromObject(o, maybeEncode(o.key().key(), urlEncode)))
                     .toList();
                 String nextMarker = truncated && !page.isEmpty()
                     ? maybeEncode(page.getLast().key().key(), urlEncode)
@@ -236,11 +261,7 @@ public record ListObjectsQuery(
                             rolled.putIfAbsent(cp, new CommonPrefixEntry(maybeEncode(cp, urlEncode)));
                         }
                     } else {
-                        rolled.put(k, new ContentEntry(
-                            maybeEncode(k, urlEncode),
-                            null,
-                            obj.size(),
-                            obj.etag() != null && !obj.etag().isBlank() ? obj.etag() : "\"\""));
+                        rolled.put(k, ContentEntry.fromObject(obj, maybeEncode(k, urlEncode)));
                     }
                 }
                 boolean truncated = rolled.size() > maxKeys;
