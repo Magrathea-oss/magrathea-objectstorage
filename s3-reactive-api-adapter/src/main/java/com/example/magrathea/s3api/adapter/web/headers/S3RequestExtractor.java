@@ -242,6 +242,10 @@ public final class S3RequestExtractor {
      * @return a map of tag key to tag value, empty if the header is absent or blank
      */
     public static Map<String, String> extractObjectTagging(ServerRequest request) {
+        return extractObjectTagging(request, false);
+    }
+
+    public static Map<String, String> extractObjectTagging(ServerRequest request, boolean allowValuelessKeys) {
         var tagging = request.headers().firstHeader("x-amz-tagging");
         if (tagging == null || tagging.isBlank()) {
             return Map.of();
@@ -252,11 +256,17 @@ public final class S3RequestExtractor {
                 throw new IllegalArgumentException("Invalid object tag pair");
             }
             var idx = pair.indexOf('=');
-            if (idx <= 0) {
+            String key;
+            String value;
+            if (idx < 0 && allowValuelessKeys) {
+                key = decodeTagComponent(pair);
+                value = "";
+            } else if (idx <= 0) {
                 throw new IllegalArgumentException("Invalid object tag pair");
+            } else {
+                key = decodeTagComponent(pair.substring(0, idx));
+                value = decodeTagComponent(pair.substring(idx + 1));
             }
-            String key = decodeTagComponent(pair.substring(0, idx));
-            String value = decodeTagComponent(pair.substring(idx + 1));
             if (key.isEmpty() || tags.putIfAbsent(key, value) != null) {
                 throw new IllegalArgumentException("Object tag keys must be nonempty and unique");
             }

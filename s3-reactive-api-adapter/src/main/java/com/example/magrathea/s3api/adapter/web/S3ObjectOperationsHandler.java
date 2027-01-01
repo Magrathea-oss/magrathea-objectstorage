@@ -69,21 +69,30 @@ public class S3ObjectOperationsHandler {
     private final ReactiveObjectService objectService;
     private final S3CapacityProperties capacityProperties;
     private final ReactiveBucketService bucketService;
+    private final S3ObjectAclStore aclStore;
 
     public S3ObjectOperationsHandler(ReactiveObjectService objectService) {
-        this(objectService, new S3CapacityProperties(), null);
+        this(objectService, new S3CapacityProperties(), null, null);
     }
 
     public S3ObjectOperationsHandler(ReactiveObjectService objectService, S3CapacityProperties capacityProperties) {
-        this(objectService, capacityProperties, null);
+        this(objectService, capacityProperties, null, null);
     }
 
     public S3ObjectOperationsHandler(ReactiveObjectService objectService,
                                      S3CapacityProperties capacityProperties,
                                      ReactiveBucketService bucketService) {
+        this(objectService, capacityProperties, bucketService, null);
+    }
+
+    public S3ObjectOperationsHandler(ReactiveObjectService objectService,
+                                     S3CapacityProperties capacityProperties,
+                                     ReactiveBucketService bucketService,
+                                     S3ObjectAclStore aclStore) {
         this.objectService = objectService;
         this.capacityProperties = capacityProperties;
         this.bucketService = bucketService;
+        this.aclStore = aclStore;
     }
 
     private Mono<Optional<Bucket>> resolveBucketOptional(String bucketName) {
@@ -205,7 +214,7 @@ public class S3ObjectOperationsHandler {
         }
         Map<String, String> inlineTags;
         try {
-            inlineTags = S3RequestExtractor.extractObjectTagging(request);
+            inlineTags = S3RequestExtractor.extractObjectTagging(request, true);
         } catch (IllegalArgumentException invalidTags) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidTag", "Invalid object tags");
         }
@@ -288,43 +297,52 @@ public class S3ObjectOperationsHandler {
                 }
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)
                     .switchIfEmpty(Mono.defer(() -> S3WebSupport.validatePutObjectInlineAcl(bucket, request)))
-                    .switchIfEmpty(Mono.defer(() -> objectService.saveVersionedObjectWithContent(
-                            bucket,
-                            objectKey,
-                            effectiveStorageClass,
-                            checksum,
-                            encryption,
-                            null,
-                            initialLength,
-                            effectiveMetadata,
-                            verifiedContent,
-                            writePrecondition)
-                        .flatMap(result -> persistComputedUploadMeasurements(
-                                result.object(), plaintextMeasurements)
-                            .map(saved -> new ReactiveObjectService.VersionedObjectResult(saved, result.versionId())))
-                        .flatMap(result -> {
-                            var saved = result.object();
-                            var versionId = result.versionId();
-                            Mono<S3Object> taggedMono = (!inlineTags.isEmpty() && saved instanceof ActiveS3Object)
-                                ? objectService.updateObjectTags(objectKey, inlineTags).map(r -> r.aggregate())
-                                : Mono.just(saved);
-                            return taggedMono.flatMap(finalObj ->
-                                S3WebSupport.applyObjectLockOnWrite(
-                                        bucket, objectKey, versionId, lockValidation.spec(), objectService)
-                                    .then(S3WebSupport.replicateObjectIfConfigured(
-                                        bucket, finalObj, inlineTags, bucketService, objectService))
-                                    .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
-                                            bucket, "REST.PUT.OBJECT", request, objectKey.key(),
-                                            200, finalObj.size(), bucketService, objectService)
-                                        .then(S3LocalRuntimeSideEffects.recordObjectMutation(
-                                            bucket, "s3:ObjectCreated:Put", "PUT", objectKey.key(),
-                                            versionId, finalObj.size(), finalObj.etag(),
-                                            finalObj.storageClass(), bucketService, objectService))
-                                        .then(S3ResponseBuilder.ok(
-                                            finalObj,
-                                            versionId,
-                                            buildExtraHeaders(request, bucket, null, replStatusOpt.orElse(null))))));
-                        })));
+                    .switchIfEmpty(Mono.defer(() -> resolveObjectWriteAclPolicy(request, bucket, rawAcl)
+                        .flatMap(aclPolicy -> objectService.saveVersionedObjectWithContent(
+                                bucket,
+                                objectKey,
+                                effectiveStorageClass,
+                                checksum,
+                                encryption,
+                                null,
+                                initialLength,
+                                effectiveMetadata,
+                                verifiedContent,
+                                writePrecondition)
+                            .flatMap(result -> persistComputedUploadMeasurements(
+                                    result.object(), plaintextMeasurements)
+                                .map(saved -> new ReactiveObjectService.VersionedObjectResult(saved, result.versionId())))
+                            .flatMap(result -> {
+                                var saved = result.object();
+                                var versionId = result.versionId();
+                                if (aclStore != null) {
+                                    aclStore.saveAclPolicy(objectKey.bucket(), objectKey.key(), aclPolicy);
+                                    if (versionId != null && !versionId.isBlank()) {
+                                        aclStore.saveAclPolicy(objectKey.bucket(), objectKey.key() + "#ver#" + versionId, aclPolicy);
+                                    }
+                                }
+                                Mono<S3Object> taggedMono = (!inlineTags.isEmpty() && saved instanceof ActiveS3Object)
+                                    ? objectService.updateObjectTags(objectKey, inlineTags).map(r -> r.aggregate())
+                                    : Mono.just(saved);
+                                return taggedMono.flatMap(finalObj ->
+                                    S3WebSupport.applyObjectLockOnWrite(
+                                            bucket, objectKey, versionId, lockValidation.spec(), objectService)
+                                        .then(S3WebSupport.replicateObjectIfConfigured(
+                                            bucket, finalObj, inlineTags, bucketService, objectService))
+                                        .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
+                                                bucket, "REST.PUT.OBJECT", request, objectKey.key(),
+                                                200, finalObj.size(), bucketService, objectService)
+                                            .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                                                bucket, "s3:ObjectCreated:Put", "PUT", objectKey.key(),
+                                                versionId, finalObj.size(), finalObj.etag(),
+                                                finalObj.storageClass(), bucketService, objectService))
+                                            .then(S3ResponseBuilder.ok(
+                                                finalObj,
+                                                versionId,
+                                                buildExtraHeaders(request, bucket, null, replStatusOpt.orElse(null))))));
+                            }))
+                        .onErrorResume(S3AclSupport.InvalidAclException.class,
+                            ex -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, ex.errorCode(), ex.getMessage()))));
             })
             .onErrorResume(ObjectWritePreconditionFailedException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.PRECONDITION_FAILED,
@@ -423,6 +441,7 @@ public class S3ObjectOperationsHandler {
 
         return resolveBucketOptional(request, targetKey.bucket())
             .flatMap(targetBucketOpt -> S3WebSupport.validateDataPlaneAccess(request, targetBucketOpt.orElse(null))
+                .switchIfEmpty(Mono.defer(() -> S3WebSupport.validatePutObjectInlineAcl(targetBucketOpt.orElse(null), request)))
                 .switchIfEmpty(Mono.defer(() -> evaluateCopyDestinationConditionals(request, targetKey)))
                 .switchIfEmpty(Mono.defer(() -> {
                     if (copySource.versionId() != null) {
@@ -565,8 +584,9 @@ public class S3ObjectOperationsHandler {
                 var savedObj = result.object();
                 var etag = savedObj.etag() != null ? savedObj.etag()
                     : (sourceEntry.etag() != null ? sourceEntry.etag() : "\"\"");
-                return S3WebSupport.applyObjectLockOnWrite(
-                        targetBucket, targetKey, result.versionId(), lockValidation.spec(), objectService)
+                return persistObjectAclAfterWrite(request, targetBucket, targetKey, result.versionId())
+                    .then(S3WebSupport.applyObjectLockOnWrite(
+                        targetBucket, targetKey, result.versionId(), lockValidation.spec(), objectService))
                     .then(S3WebSupport.replicateObjectIfConfigured(
                         targetBucket, savedObj, resolvedTags, bucketService, objectService))
                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
@@ -686,8 +706,9 @@ public class S3ObjectOperationsHandler {
                 // Use the ETag computed by the repository; fall back to source ETag or empty
                 var etag = savedObj.etag() != null ? savedObj.etag()
                     : (sourceObject.etag() != null ? sourceObject.etag() : "\"\"");
-                return S3WebSupport.applyObjectLockOnWrite(
-                        targetBucket, targetKey, result.versionId(), lockValidation.spec(), objectService)
+                return persistObjectAclAfterWrite(request, targetBucket, targetKey, result.versionId())
+                    .then(S3WebSupport.applyObjectLockOnWrite(
+                        targetBucket, targetKey, result.versionId(), lockValidation.spec(), objectService))
                     .then(S3WebSupport.replicateObjectIfConfigured(
                         targetBucket, savedObj, resolvedTags, bucketService, objectService))
                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
@@ -712,6 +733,53 @@ public class S3ObjectOperationsHandler {
                             return builder.bodyValue(CopyObjectResultQuery.from(Instant.now().toString(), etag));
                         })));
             });
+    }
+
+    private Mono<S3AclSupport.AclPolicy> resolveObjectWriteAclPolicy(
+            ServerRequest request, Bucket bucket, String rawAcl) {
+        String headerPrincipal = request.headers().firstHeader("x-magrathea-principal");
+        Mono<String> callerMono = (headerPrincipal != null && !headerPrincipal.isBlank())
+            ? Mono.just(headerPrincipal.trim())
+            : request.principal()
+                .map(java.security.Principal::getName)
+                .filter(name -> name != null && !name.isBlank())
+                .defaultIfEmpty("");
+        return callerMono.flatMap(caller -> {
+            S3AclSupport.CanonicalIdentity bucketOwner = (aclStore != null && bucket != null)
+                ? aclStore.findBucketOwner(bucket.name()).map(S3AclSupport::identityForPrincipal)
+                    .orElse(S3AclSupport.MAIN_IDENTITY)
+                : S3AclSupport.MAIN_IDENTITY;
+            S3AclSupport.CanonicalIdentity uploader = (caller != null && !caller.isBlank())
+                ? S3AclSupport.identityForPrincipal(caller) : bucketOwner;
+            S3AclSupport.CanonicalIdentity effectiveOwner = S3MultipartHandler.resolveEffectiveObjectOwner(
+                bucket, rawAcl, uploader, bucketOwner);
+            boolean strictAcl = isAuthenticatedRequest(request);
+            try {
+                if (S3AclSupport.hasGrantHeaders(request)) {
+                    return Mono.just(S3AclSupport.fromGrantHeaders(request, effectiveOwner, strictAcl));
+                }
+                return Mono.just(S3AclSupport.fromCannedAcl(rawAcl, effectiveOwner, bucketOwner, false));
+            } catch (S3AclSupport.InvalidAclException ex) {
+                return Mono.error(ex);
+            }
+        });
+    }
+
+    private Mono<Void> persistObjectAclAfterWrite(
+            ServerRequest request, Bucket targetBucket, ObjectKey targetKey, String versionId) {
+        if (aclStore == null) {
+            return Mono.empty();
+        }
+        String rawAcl = request.headers().firstHeader("x-amz-acl");
+        return resolveObjectWriteAclPolicy(request, targetBucket, rawAcl)
+            .doOnNext(policy -> {
+                aclStore.saveAclPolicy(targetKey.bucket(), targetKey.key(), policy);
+                if (versionId != null && !versionId.isBlank()) {
+                    aclStore.saveAclPolicy(targetKey.bucket(), targetKey.key() + "#ver#" + versionId, policy);
+                }
+            })
+            .onErrorResume(S3AclSupport.InvalidAclException.class, ignored -> Mono.empty())
+            .then();
     }
 
     private static Map<String, String> extractReplacementCopyMetadata(ServerRequest request) {

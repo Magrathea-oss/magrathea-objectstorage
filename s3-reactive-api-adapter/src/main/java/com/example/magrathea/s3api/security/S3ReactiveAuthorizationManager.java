@@ -68,13 +68,14 @@ public final class S3ReactiveAuthorizationManager
     private final RouterFunction<ServerResponse> s3Routes;
     private final ReactiveBucketService bucketService;
     private final ReactiveObjectService objectService;
+    private final com.example.magrathea.s3api.adapter.web.S3ObjectAclStore aclStore;
     private final List<HttpMessageReader<?>> messageReaders;
 
     public S3ReactiveAuthorizationManager(S3SecurityAuthorizer authorizer,
                                           S3SecurityAuditSink auditSink,
                                           RouterFunction<ServerResponse> s3Routes,
                                           ReactiveBucketService bucketService) {
-        this(authorizer, auditSink, s3Routes, bucketService, null);
+        this(authorizer, auditSink, s3Routes, bucketService, null, null);
     }
 
     public S3ReactiveAuthorizationManager(S3SecurityAuthorizer authorizer,
@@ -82,11 +83,21 @@ public final class S3ReactiveAuthorizationManager
                                           RouterFunction<ServerResponse> s3Routes,
                                           ReactiveBucketService bucketService,
                                           ReactiveObjectService objectService) {
+        this(authorizer, auditSink, s3Routes, bucketService, objectService, null);
+    }
+
+    public S3ReactiveAuthorizationManager(S3SecurityAuthorizer authorizer,
+                                          S3SecurityAuditSink auditSink,
+                                          RouterFunction<ServerResponse> s3Routes,
+                                          ReactiveBucketService bucketService,
+                                          ReactiveObjectService objectService,
+                                          com.example.magrathea.s3api.adapter.web.S3ObjectAclStore aclStore) {
         this.authorizer = authorizer;
         this.auditSink = auditSink;
         this.s3Routes = s3Routes;
         this.bucketService = bucketService;
         this.objectService = objectService;
+        this.aclStore = aclStore;
         this.messageReaders = HandlerStrategies.withDefaults().messageReaders();
     }
 
@@ -116,8 +127,22 @@ public final class S3ReactiveAuthorizationManager
 
     private Mono<AuthorizationDecision> authorize(S3AuthenticationToken authToken,
                                                    AuthorizationContext context,
-                                                   S3RouteAuthorization.Resource resource) {
+                                                   S3RouteAuthorization.Resource rawResource) {
+        String normalizedBucket = com.example.magrathea.s3api.adapter.web.S3AclSupport
+            .normalizeTenantedBucketName(rawResource.bucket());
+        String effectiveAction = rawResource.action();
+        var qp = context.getExchange().getRequest().getQueryParams();
+        if ("s3:DeleteObject".equals(effectiveAction)
+                && qp.getFirst("versionId") != null && !qp.getFirst("versionId").isBlank()) {
+            effectiveAction = "s3:DeleteObjectVersion";
+        }
+        S3RouteAuthorization.Resource resource =
+            ((normalizedBucket != null && !normalizedBucket.equals(rawResource.bucket()))
+                || !effectiveAction.equals(rawResource.action()))
+            ? new S3RouteAuthorization.Resource(effectiveAction, normalizedBucket, rawResource.key())
+            : rawResource;
         String principal = authToken.getName();
+        boolean signed = authToken.isSignedPrincipal();
         String expectedOwner = context.getExchange().getRequest().getHeaders()
             .getFirst("x-amz-expected-bucket-owner");
         S3SecurityProperties props = authorizer.properties();
@@ -139,6 +164,49 @@ public final class S3ReactiveAuthorizationManager
                     S3IamPolicyEngine.PolicyEvalContext evalContext =
                         withResourceTags(baseContext, effectiveTags);
 
+                    // 1. Anonymous request path: never uses IAM AllowRules; allowed only by Bucket Policy or Public ACLs.
+                    if (!signed) {
+                        if (expectedOwner != null && !expectedOwner.isBlank()) {
+                            String recOwner = (aclStore != null && resource.bucket() != null && !resource.bucket().isBlank())
+                                ? aclStore.findBucketOwner(resource.bucket()).orElse(null)
+                                : null;
+                            String recOwnerCanonical = recOwner != null
+                                ? com.example.magrathea.s3api.adapter.web.S3AclSupport.canonicalIdFor(recOwner)
+                                : null;
+                            boolean ownerMatches = expectedOwner.equals(ownerAccount)
+                                || expectedOwner.equals(recOwner)
+                                || expectedOwner.equals(recOwnerCanonical);
+                            if (!ownerMatches) {
+                                return audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
+                                    resource.action(), resource.bucket(), resource.key(), "expected-owner-mismatch"));
+                            }
+                        }
+                        if (meta.bucketPolicy() != null && !meta.bucketPolicy().isBlank()) {
+                            S3IamPolicyEngine.PolicyDecision bpDecision =
+                                S3IamPolicyEngine.evaluateBucketPolicy(meta.bucketPolicy(), evalContext);
+                            if (bpDecision == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
+                                return audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
+                                    resource.action(), resource.bucket(), resource.key(), "bucket-policy-deny"));
+                            }
+                            if (bpDecision == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW) {
+                                return audit(principal, S3SecurityAuthorizer.AuthorizationResult.allowed(
+                                    resource.action(), resource.bucket(), resource.key()));
+                            }
+                        }
+                        if (aclGrantsAction(resource, null, false, meta.ignorePublicAcls())) {
+                            return audit(principal, S3SecurityAuthorizer.AuthorizationResult.allowed(
+                                resource.action(), resource.bucket(), resource.key()));
+                        }
+                        String denyReason = (bucketRule != null
+                            && bucketRule.isBlockPublicAcls()
+                            && bucketRule.getPublicReadKeys().contains(resource.key()))
+                            ? "public-access-block"
+                            : "anonymous-denied";
+                        return audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
+                            resource.action(), resource.bucket(), resource.key(), denyReason));
+                    }
+
+                    // 2. Signed principal path
                     S3SecurityAuthorizer.AuthorizationResult iamResult =
                         authorizer.authorize(evalContext, expectedOwner);
 
@@ -147,35 +215,238 @@ public final class S3ReactiveAuthorizationManager
                         return audit(principal, iamResult);
                     }
 
-                    // Evaluate S3 Bucket Policy (Explicit Deny > IAM Allow || Bucket Policy Allow || ABAC Allow > Implicit Deny)
+                    // Evaluate S3 Bucket Policy (Explicit Deny always wins)
+                    S3IamPolicyEngine.PolicyDecision bucketDecision = S3IamPolicyEngine.PolicyDecision.IMPLICIT_DENY;
                     if (meta.bucketPolicy() != null && !meta.bucketPolicy().isBlank()) {
-                        S3IamPolicyEngine.PolicyDecision bucketDecision =
-                            S3IamPolicyEngine.evaluateBucketPolicy(meta.bucketPolicy(), evalContext);
+                        bucketDecision = S3IamPolicyEngine.evaluateBucketPolicy(meta.bucketPolicy(), evalContext);
                         if (bucketDecision == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
                             return audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
                                 resource.action(), resource.bucket(), resource.key(), "bucket-policy-deny"));
                         }
-                        if (bucketDecision == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW) {
-                            return audit(principal, S3SecurityAuthorizer.AuthorizationResult.allowed(
-                                resource.action(), resource.bucket(), resource.key()));
+                    }
+
+                    String recordedOwner = (aclStore != null && resource.bucket() != null && !resource.bucket().isBlank())
+                        ? aclStore.findBucketOwner(resource.bucket()).orElse(null)
+                        : null;
+                    boolean isBucketOwner = "s3:CreateBucket".equals(resource.action())
+                        || recordedOwner == null
+                        || recordedOwner.equals(principal);
+
+                    // Secondary check for s3:BypassGovernanceRetention when requested
+                    String bypassHeader = context.getExchange().getRequest().getHeaders()
+                        .getFirst("x-amz-bypass-governance-retention");
+                    if ("true".equalsIgnoreCase(bypassHeader)
+                            && ("s3:PutObjectRetention".equals(resource.action())
+                                || "s3:DeleteObject".equals(resource.action())
+                                || "s3:DeleteObjectVersion".equals(resource.action()))) {
+                        S3IamPolicyEngine.PolicyEvalContext bypassCtx = withAction(evalContext, "s3:BypassGovernanceRetention");
+                        S3IamPolicyEngine.PolicyDecision bypassBp = (meta.bucketPolicy() != null && !meta.bucketPolicy().isBlank())
+                            ? S3IamPolicyEngine.evaluateBucketPolicy(meta.bucketPolicy(), bypassCtx)
+                            : S3IamPolicyEngine.PolicyDecision.IMPLICIT_DENY;
+                        if (bypassBp == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
+                            return audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
+                                "s3:BypassGovernanceRetention", resource.bucket(), resource.key(), "bucket-policy-deny"));
+                        }
+                        if (!isBucketOwner
+                                && bypassBp != S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW
+                                && !authorizer.hasExplicitNonWildcardAllow(bypassCtx)) {
+                            return audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
+                                "s3:BypassGovernanceRetention", resource.bucket(), resource.key(), "bypass-governance-denied"));
                         }
                     }
 
-                    if (!iamResult.allowed()
-                            && meta.abacConfiguration() != null
-                            && meta.abacConfiguration().grantsAccess(
-                                principal,
-                                authToken.principalArn(),
-                                resource.action(),
-                                resource.bucket(),
-                                resource.key(),
-                                effectiveTags)) {
-                        return audit(principal, S3SecurityAuthorizer.AuthorizationResult.allowed(
-                            resource.action(), resource.bucket(), resource.key()));
+                    boolean destinationAllowed;
+                    if (bucketDecision == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW) {
+                        destinationAllowed = true;
+                    } else if (isBucketOwner) {
+                        destinationAllowed = iamResult.allowed()
+                            || (meta.abacConfiguration() != null
+                                && meta.abacConfiguration().grantsAccess(
+                                    principal,
+                                    authToken.principalArn(),
+                                    resource.action(),
+                                    resource.bucket(),
+                                    resource.key(),
+                                    effectiveTags));
+                    } else {
+                        destinationAllowed = authorizer.hasExplicitNonWildcardAllow(evalContext)
+                            || (meta.abacConfiguration() != null
+                                && meta.abacConfiguration().grantsAccess(
+                                    principal,
+                                    authToken.principalArn(),
+                                    resource.action(),
+                                    resource.bucket(),
+                                    resource.key(),
+                                    effectiveTags))
+                            || aclGrantsAction(resource, principal, true, meta.ignorePublicAcls());
                     }
 
-                    return audit(principal, iamResult);
+                    if (!destinationAllowed) {
+                        // S3 semantics: if caller has s3:ListBucket on the bucket and the target object does not exist,
+                        // allow the request to reach the handler so it returns 404 NoSuchKey instead of 403 AccessDenied.
+                        if ("s3:GetObject".equals(resource.action())
+                                && meta.bucketExists()
+                                && objectService != null
+                                && resource.key() != null && !resource.key().isBlank()
+                                && hasListBucketPermission(evalContext, meta, principal)) {
+                            return objectService.findByBucketAndKey(ObjectKey.of(resource.bucket(), resource.key()))
+                                .flatMap(existing -> audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
+                                    resource.action(), resource.bucket(), resource.key(), "bucket-owner-mismatch")))
+                                .switchIfEmpty(Mono.defer(() -> audit(principal, S3SecurityAuthorizer.AuthorizationResult.allowed(
+                                    resource.action(), resource.bucket(), resource.key()))));
+                        }
+                        return audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
+                            resource.action(), resource.bucket(), resource.key(),
+                            !iamResult.allowed() ? iamResult.reason() : "bucket-owner-mismatch"));
+                    }
+
+                    // Secondary check for CopyObject / UploadPartCopy source bucket read permission
+                    String copySourceHeader = context.getExchange().getRequest().getHeaders()
+                        .getFirst("x-amz-copy-source");
+                    if (copySourceHeader != null && !copySourceHeader.isBlank()
+                            && "s3:PutObject".equals(resource.action())) {
+                        return verifyCopySourceReadAccess(authToken, context, copySourceHeader, props)
+                            .flatMap(srcAllowed -> srcAllowed
+                                ? audit(principal, S3SecurityAuthorizer.AuthorizationResult.allowed(
+                                    resource.action(), resource.bucket(), resource.key()))
+                                : audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
+                                    "s3:GetObject", resource.bucket(), resource.key(), "copy-source-access-denied")));
+                    }
+
+                    return audit(principal, S3SecurityAuthorizer.AuthorizationResult.allowed(
+                        resource.action(), resource.bucket(), resource.key()));
                 }));
+    }
+
+    private boolean hasListBucketPermission(
+            S3IamPolicyEngine.PolicyEvalContext baseCtx,
+            BucketSecurityMetadata meta,
+            String principal) {
+        S3IamPolicyEngine.PolicyEvalContext listCtx = withActionAndKey(baseCtx, "s3:ListBucket", "");
+        if (meta.bucketPolicy() != null && !meta.bucketPolicy().isBlank()) {
+            S3IamPolicyEngine.PolicyDecision d = S3IamPolicyEngine.evaluateBucketPolicy(meta.bucketPolicy(), listCtx);
+            if (d == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
+                return false;
+            }
+            if (d == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW) {
+                return true;
+            }
+        }
+        return aclGrantsAction(
+            new S3RouteAuthorization.Resource("s3:ListBucket", baseCtx.bucket(), ""),
+            principal, true, meta.ignorePublicAcls());
+    }
+
+    private Mono<Boolean> verifyCopySourceReadAccess(
+            S3AuthenticationToken authToken,
+            AuthorizationContext context,
+            String copySourceHeader,
+            S3SecurityProperties props) {
+        String raw = copySourceHeader.trim();
+        if (raw.startsWith("/")) {
+            raw = raw.substring(1);
+        }
+        int qIdx = raw.indexOf('?');
+        if (qIdx >= 0) {
+            raw = raw.substring(0, qIdx);
+        }
+        int slash = raw.indexOf('/');
+        if (slash <= 0 || slash == raw.length() - 1) {
+            return Mono.just(true); // Let handler return 400 InvalidArgument
+        }
+        String srcBucket = com.example.magrathea.s3api.adapter.web.S3AclSupport
+            .normalizeTenantedBucketName(URLDecoder.decode(raw.substring(0, slash), StandardCharsets.UTF_8));
+        String srcKey = URLDecoder.decode(raw.substring(slash + 1), StandardCharsets.UTF_8);
+        String principal = authToken.getName();
+        String srcOwner = aclStore != null ? aclStore.findBucketOwner(srcBucket).orElse(null) : null;
+        if (srcOwner == null || srcOwner.equals(principal)) {
+            return Mono.just(true);
+        }
+        return loadBucketSecurityMetadata(null, srcBucket)
+            .map(srcMeta -> {
+                S3RouteAuthorization.Resource srcRes =
+                    new S3RouteAuthorization.Resource("s3:GetObject", srcBucket, srcKey);
+                S3IamPolicyEngine.PolicyEvalContext srcCtx =
+                    S3IamPolicyEngine.PolicyEvalContext.fromExchange(
+                        authToken, srcRes, context.getExchange(), null,
+                        srcMeta.restrictPublicBuckets(), props.isTrustForwardedFor(), Instant.now());
+                if (srcMeta.bucketPolicy() != null && !srcMeta.bucketPolicy().isBlank()) {
+                    S3IamPolicyEngine.PolicyDecision d =
+                        S3IamPolicyEngine.evaluateBucketPolicy(srcMeta.bucketPolicy(), srcCtx);
+                    if (d == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
+                        return false;
+                    }
+                    if (d == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW) {
+                        return true;
+                    }
+                }
+                if (authorizer.hasExplicitNonWildcardAllow(srcCtx)) {
+                    return true;
+                }
+                return aclGrantsAction(srcRes, principal, true, srcMeta.ignorePublicAcls());
+            });
+    }
+
+    private boolean aclGrantsAction(
+            S3RouteAuthorization.Resource resource,
+            String principal,
+            boolean authenticated,
+            boolean ignorePublicAcls) {
+        if (aclStore == null || resource.bucket() == null || resource.bucket().isBlank()) {
+            return false;
+        }
+        String action = resource.action();
+        String requiredPerm = switch (action) {
+            case "s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectTagging",
+                 "s3:ListBucket", "s3:ListBucketVersions", "s3:ListBucketMultipartUploads" -> "READ";
+            case "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion",
+                 "s3:AbortMultipartUpload" -> "WRITE";
+            case "s3:GetBucketAcl", "s3:GetObjectAcl" -> "READ_ACP";
+            case "s3:PutBucketAcl", "s3:PutObjectAcl" -> "WRITE_ACP";
+            default -> null;
+        };
+        if (requiredPerm == null) {
+            return false;
+        }
+        boolean isObjectAclOp = ("s3:GetObject".equals(action)
+            || "s3:GetObjectVersion".equals(action)
+            || "s3:GetObjectTagging".equals(action)
+            || "s3:GetObjectAcl".equals(action)
+            || "s3:PutObjectAcl".equals(action))
+            && resource.key() != null && !resource.key().isBlank();
+        if (isObjectAclOp) {
+            var objAclOpt = aclStore.findAclPolicy(resource.bucket(), resource.key());
+            if (objAclOpt.isPresent()) {
+                return com.example.magrathea.s3api.adapter.web.S3AclSupport.grantsPermission(
+                    objAclOpt.get(), principal, authenticated, ignorePublicAcls, requiredPerm, "FULL_CONTROL");
+            }
+            return false;
+        }
+        var bucketAclOpt = aclStore.findAclPolicy(resource.bucket(), "__magrathea_bucket_acl__");
+        return bucketAclOpt.isPresent()
+            && com.example.magrathea.s3api.adapter.web.S3AclSupport.grantsPermission(
+                bucketAclOpt.get(), principal, authenticated, ignorePublicAcls, requiredPerm, "FULL_CONTROL");
+    }
+
+    private static S3IamPolicyEngine.PolicyEvalContext withAction(
+            S3IamPolicyEngine.PolicyEvalContext base, String action) {
+        return withActionAndKey(base, action, base.key());
+    }
+
+    private static S3IamPolicyEngine.PolicyEvalContext withActionAndKey(
+            S3IamPolicyEngine.PolicyEvalContext base, String action, String key) {
+        return new S3IamPolicyEngine.PolicyEvalContext(
+            base.principal(),
+            base.accessKey(),
+            base.principalArn(),
+            base.accountId(),
+            base.authenticated(),
+            action,
+            base.bucket(),
+            key,
+            base.bucketOwnerAccountId(),
+            base.restrictPublicBuckets(),
+            base.conditionValues());
     }
 
     private Mono<Map<String, String>> loadEffectiveResourceTags(
@@ -277,11 +548,15 @@ public final class S3ReactiveAuthorizationManager
                 Bucket bucket = bucketOpt.get();
                 BucketConfig cfg = bucket.bucketConfig();
                 if (cfg == null) {
-                    return BucketSecurityMetadata.EMPTY;
+                    return new BucketSecurityMetadata(null, false, false, true, null, Map.of());
                 }
                 String policy = cfg.getBucketPolicy().orElse(null);
-                boolean restrictPublic = cfg.getPublicAccessBlockConfiguration()
+                var pabOpt = cfg.getPublicAccessBlockConfiguration();
+                boolean restrictPublic = pabOpt
                     .map(PublicAccessBlockConfiguration::restrictPublicBuckets)
+                    .orElse(false);
+                boolean ignorePublicAcls = pabOpt
+                    .map(PublicAccessBlockConfiguration::ignorePublicAcls)
                     .orElse(false);
                 AbacConfiguration abac = cfg.getAbacConfiguration().orElse(null);
                 Map<String, String> bucketTags = new LinkedHashMap<>();
@@ -293,10 +568,7 @@ public final class S3ReactiveAuthorizationManager
                         });
                     }
                 });
-                if (policy == null && !restrictPublic && abac == null && bucketTags.isEmpty()) {
-                    return BucketSecurityMetadata.EMPTY;
-                }
-                return new BucketSecurityMetadata(policy, restrictPublic, abac,
+                return new BucketSecurityMetadata(policy, restrictPublic, ignorePublicAcls, true, abac,
                     bucketTags.isEmpty() ? Map.of() : Map.copyOf(bucketTags));
             });
     }
@@ -304,9 +576,11 @@ public final class S3ReactiveAuthorizationManager
     private record BucketSecurityMetadata(
             String bucketPolicy,
             boolean restrictPublicBuckets,
+            boolean ignorePublicAcls,
+            boolean bucketExists,
             AbacConfiguration abacConfiguration,
             Map<String, String> bucketTags) {
-        static final BucketSecurityMetadata EMPTY = new BucketSecurityMetadata(null, false, null, Map.of());
+        static final BucketSecurityMetadata EMPTY = new BucketSecurityMetadata(null, false, false, false, null, Map.of());
     }
 
     private Mono<AuthorizationDecision> audit(String principal,

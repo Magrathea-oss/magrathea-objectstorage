@@ -112,22 +112,30 @@ public class S3PathRouter {
                 iam("s3:PutObject", OBJECT, multipartHandler::initiateMultipartUpload))
             .POST(OBJECT_PATH, queryParam("uploadId", v -> true),
                 iam("s3:PutObject", OBJECT, multipartHandler::completeMultipartUpload))
-            .GET(OBJECT_PATH, queryParam("acl", v -> true), objectMetadata::getObjectAcl)
+            .GET(OBJECT_PATH, queryParam("acl", v -> true),
+                iam("s3:GetObjectAcl", OBJECT, objectMetadata::getObjectAcl))
             .GET(OBJECT_PATH, queryParam("tagging", v -> true),
                 iam("s3:GetObjectTagging", OBJECT, objectMetadata::getObjectTagging))
-            .GET(OBJECT_PATH, queryParam("attributes", v -> true), objectMetadata::getObjectAttributes)
+            .GET(OBJECT_PATH, queryParam("attributes", v -> true),
+                iam("s3:GetObjectAttributes", OBJECT, objectMetadata::getObjectAttributes))
             .GET(OBJECT_PATH, queryParam("encryption", v -> true), objectMetadata::getObjectEncryption)
             .GET(OBJECT_PATH, queryParam("restore", v -> true), objectMetadata::getObjectRestore)
-            .GET(OBJECT_PATH, queryParam("legal-hold", v -> true), objectMetadata::getObjectLegalHold)
-            .GET(OBJECT_PATH, queryParam("object-lock", v -> true), objectMetadata::getObjectLockConfiguration)
-            .GET(OBJECT_PATH, queryParam("retention", v -> true), objectMetadata::getObjectRetention)
+            .GET(OBJECT_PATH, queryParam("legal-hold", v -> true),
+                iam("s3:GetObjectLegalHold", OBJECT, objectMetadata::getObjectLegalHold))
+            .GET(OBJECT_PATH, queryParam("object-lock", v -> true),
+                iam("s3:GetObjectRetention", OBJECT, objectMetadata::getObjectLockConfiguration))
+            .GET(OBJECT_PATH, queryParam("retention", v -> true),
+                iam("s3:GetObjectRetention", OBJECT, objectMetadata::getObjectRetention))
             .GET(OBJECT_PATH, queryParam("uploadId", v -> true),
                 iam("s3:ListMultipartUploadParts", OBJECT, multipartHandler::listParts))
-            .PUT(OBJECT_PATH, queryParam("acl", v -> true), objectMetadata::putObjectAcl)
+            .PUT(OBJECT_PATH, queryParam("acl", v -> true),
+                iam("s3:PutObjectAcl", OBJECT, objectMetadata::putObjectAcl))
             .PUT(OBJECT_PATH, queryParam("tagging", v -> true),
                 iam("s3:PutObjectTagging", OBJECT, objectMetadata::putObjectTagging))
-            .PUT(OBJECT_PATH, queryParam("legal-hold", v -> true), objectMetadata::putObjectLegalHold)
-            .PUT(OBJECT_PATH, queryParam("retention", v -> true), objectMetadata::putObjectRetention)
+            .PUT(OBJECT_PATH, queryParam("legal-hold", v -> true),
+                iam("s3:PutObjectLegalHold", OBJECT, objectMetadata::putObjectLegalHold))
+            .PUT(OBJECT_PATH, queryParam("retention", v -> true),
+                iam("s3:PutObjectRetention", OBJECT, objectMetadata::putObjectRetention))
             .PUT(OBJECT_PATH, queryParam("lock", v -> true),
                 iam("s3:PutObject", OBJECT, S3PathRouter::unsupportedObjectLevelSubresource))
             .PUT(OBJECT_PATH, queryParam("archive", v -> true),
@@ -157,7 +165,8 @@ public class S3PathRouter {
 
     private void registerBucketRoutes(RouterFunctions.Builder builder, String bp) {
         builder
-            .GET(bp, queryParam("acl", v -> true), bucketMetadata::getBucketAcl)
+            .GET(bp, queryParam("acl", v -> true),
+                iam("s3:GetBucketAcl", BUCKET, bucketMetadata::getBucketAcl))
             .GET(bp, queryParam("tagging", v -> true),
                 iam("s3:GetBucketTagging", BUCKET, bucketMetadata::getBucketTagging))
             .GET(bp, queryParam("location", v -> true),
@@ -184,8 +193,10 @@ public class S3PathRouter {
                 iam("s3:GetBucketNotification", BUCKET, bucketConfig::getBucketNotification))
             .GET(bp, queryParam("replication", v -> true), bucketConfig::getBucketReplication)
             .GET(bp, queryParam("requestPayment", v -> true), bucketConfig::getBucketRequestPayment)
-            .GET(bp, queryParam("ownershipControls", v -> true), bucketConfig::getBucketOwnershipControls)
-            .GET(bp, queryParam("publicAccessBlock", v -> true), bucketConfig::getPublicAccessBlock)
+            .GET(bp, queryParam("ownershipControls", v -> true),
+                iam("s3:GetBucketOwnershipControls", BUCKET, bucketConfig::getBucketOwnershipControls))
+            .GET(bp, queryParam("publicAccessBlock", v -> true),
+                iam("s3:GetBucketPublicAccessBlock", BUCKET, bucketConfig::getPublicAccessBlock))
             .GET(bp, queryParam("accelerate", v -> true), bucketConfig::getBucketAccelerate)
             .GET(bp, queryParam("session", v -> true),
                 iam("s3:CreateSession", BUCKET, sessionHandler::createSession))
@@ -209,8 +220,10 @@ public class S3PathRouter {
             .GET(bp, queryParam("intelligent-tiering", v -> true), bucketConfig::listBucketIntelligentTieringConfigurations)
             .GET(bp, queryParam("uploads", v -> true),
                 iam("s3:ListBucketMultipartUploads", BUCKET, multipartHandler::listMultipartUploads))
-            .GET(bp, queryParam("object-lock", v -> true), bucketConfig::getObjectLockConfiguration)
-            .PUT(bp, queryParam("object-lock", v -> true), bucketConfig::putObjectLockConfiguration)
+            .GET(bp, queryParam("object-lock", v -> true),
+                iam("s3:GetBucketObjectLockConfiguration", BUCKET, bucketConfig::getObjectLockConfiguration))
+            .PUT(bp, queryParam("object-lock", v -> true),
+                iam("s3:PutBucketObjectLockConfiguration", BUCKET, bucketConfig::putObjectLockConfiguration))
             .GET(bp, queryParam("abac", v -> true),
                 iam("s3:GetBucketAbac", BUCKET, bucketConfig::getBucketAbac))
             .PUT(bp, queryParam("abac", v -> true),
@@ -241,7 +254,8 @@ public class S3PathRouter {
                 iam("s3:UpdateBucketMetadataJournalTableConfiguration", BUCKET, bucketConfig::putBucketJournalTableConfiguration))
             .GET(bp, accept(APPLICATION_XML),
                 iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsXml))
-            .PUT(bp, queryParam("acl", v -> true), bucketMetadata::putBucketAcl)
+            .PUT(bp, queryParam("acl", v -> true),
+                iam("s3:PutBucketAcl", BUCKET, bucketMetadata::putBucketAcl))
             .PUT(bp, queryParam("tagging", v -> true),
                 iam("s3:PutBucketTagging", BUCKET, bucketMetadata::putBucketTagging))
             .PUT(bp, queryParam("versioning", v -> true),
@@ -258,8 +272,10 @@ public class S3PathRouter {
                 iam("s3:PutBucketNotification", BUCKET, bucketConfig::putBucketNotification))
             .PUT(bp, queryParam("replication", v -> true), bucketConfig::putBucketReplication)
             .PUT(bp, queryParam("requestPayment", v -> true), bucketConfig::putBucketRequestPayment)
-            .PUT(bp, queryParam("ownershipControls", v -> true), bucketConfig::putBucketOwnershipControls)
-            .PUT(bp, queryParam("publicAccessBlock", v -> true), bucketConfig::putPublicAccessBlock)
+            .PUT(bp, queryParam("ownershipControls", v -> true),
+                iam("s3:PutBucketOwnershipControls", BUCKET, bucketConfig::putBucketOwnershipControls))
+            .PUT(bp, queryParam("publicAccessBlock", v -> true),
+                iam("s3:PutBucketPublicAccessBlock", BUCKET, bucketConfig::putPublicAccessBlock))
             .PUT(bp, queryParam("accelerate", v -> true), bucketConfig::putBucketAccelerate)
             .PUT(bp, queryParam("analytics", v -> true), bucketConfig::putBucketAnalytics)
             .PUT(bp, queryParam("inventory", v -> true),
@@ -282,8 +298,10 @@ public class S3PathRouter {
                 iam("s3:PutBucketNotification", BUCKET, bucketConfig::deleteBucketNotification))
             .DELETE(bp, queryParam("replication", v -> true), bucketConfig::deleteBucketReplication)
             .DELETE(bp, queryParam("requestPayment", v -> true), bucketConfig::deleteBucketRequestPayment)
-            .DELETE(bp, queryParam("ownershipControls", v -> true), bucketConfig::deleteBucketOwnershipControls)
-            .DELETE(bp, queryParam("publicAccessBlock", v -> true), bucketConfig::deletePublicAccessBlock)
+            .DELETE(bp, queryParam("ownershipControls", v -> true),
+                iam("s3:PutBucketOwnershipControls", BUCKET, bucketConfig::deleteBucketOwnershipControls))
+            .DELETE(bp, queryParam("publicAccessBlock", v -> true),
+                iam("s3:PutBucketPublicAccessBlock", BUCKET, bucketConfig::deletePublicAccessBlock))
             .DELETE(bp, queryParam("accelerate", v -> true), bucketConfig::deleteBucketAccelerate)
             .DELETE(bp, queryParam("analytics", v -> true), bucketConfig::deleteBucketAnalytics)
             .DELETE(bp, queryParam("inventory", v -> true),
@@ -291,7 +309,8 @@ public class S3PathRouter {
             .DELETE(bp, queryParam("metrics", v -> true), bucketConfig::deleteBucketMetrics)
             .DELETE(bp, queryParam("intelligent-tiering", v -> true), bucketConfig::deleteBucketIntelligentTiering)
             .DELETE(bp, iam("s3:DeleteBucket", BUCKET, bucketOperations::deleteBucket))
-            .POST(bp, queryParam("delete", v -> true), objectOperations::deleteObjects)
+            .POST(bp, queryParam("delete", v -> true),
+                iam("s3:DeleteObject", BUCKET, objectOperations::deleteObjects))
             .POST(bp, queryParam("session", v -> true), sessionHandler::createSession)
             .route(path(bp), S3PathRouter::bucketRequestNotFound);
     }

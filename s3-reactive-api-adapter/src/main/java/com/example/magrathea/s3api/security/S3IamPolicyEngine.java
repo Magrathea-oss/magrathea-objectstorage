@@ -152,7 +152,11 @@ public final class S3IamPolicyEngine {
                 addHeaderIfPresent(values, "s3:x-amz-server-side-encryption-aws-kms-key-id", headers,
                     "x-amz-server-side-encryption-aws-kms-key-id");
                 addHeaderIfPresent(values, "s3:x-amz-storage-class", headers, "x-amz-storage-class");
-                addHeaderIfPresent(values, "s3:x-amz-copy-source", headers, "x-amz-copy-source");
+                String copySource = headers.getFirst("x-amz-copy-source");
+                if (copySource != null && !copySource.isBlank()) {
+                    String normalizedCopySource = copySource.startsWith("/") ? copySource.substring(1) : copySource;
+                    values.put("s3:x-amz-copy-source", List.of(normalizedCopySource));
+                }
                 addHeaderIfPresent(values, "s3:x-amz-metadata-directive", headers, "x-amz-metadata-directive");
                 addHeaderIfPresent(values, "s3:x-amz-content-sha256", headers, "x-amz-content-sha256");
 
@@ -189,7 +193,7 @@ public final class S3IamPolicyEngine {
                 auth != null ? auth.accessKey() : null,
                 auth != null ? auth.principalArn() : null,
                 auth != null ? auth.accountId() : null,
-                auth != null && auth.isAuthenticated(),
+                auth != null && auth.isSignedPrincipal(),
                 resource.action(),
                 resource.bucket(),
                 resource.key(),
@@ -552,12 +556,22 @@ public final class S3IamPolicyEngine {
 
         boolean anyMatched = false;
         boolean unmappedArnEntrySeen = false;
+        String canonicalId = ctx.authenticated()
+            ? com.example.magrathea.s3api.adapter.web.S3AclSupport.canonicalIdFor(ctx.principal())
+            : null;
         for (String entry : entries) {
             if ("*".equals(entry)) {
                 anyMatched = true;
                 break;
             }
+            if (!ctx.authenticated()) {
+                continue;
+            }
             if (entry.startsWith("arn:") || isTwelveDigitAccountId(entry)) {
+                if (canonicalId != null && entry.equals("arn:aws:iam:::user/" + canonicalId)) {
+                    anyMatched = true;
+                    break;
+                }
                 if (ctx.hasUnmappedArnIdentity()) {
                     unmappedArnEntrySeen = true;
                     continue;
@@ -566,7 +580,8 @@ public final class S3IamPolicyEngine {
                     anyMatched = true;
                     break;
                 }
-            } else if (wildcardMatches(entry, ctx.principal(), false)) {
+            } else if (wildcardMatches(entry, ctx.principal(), false)
+                    || (canonicalId != null && wildcardMatches(entry, canonicalId, false))) {
                 anyMatched = true;
                 break;
             }

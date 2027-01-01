@@ -65,12 +65,13 @@ public class S3MultipartHandler {
     private final S3CapacityProperties capacityProperties;
     private final MultipartUploadAccessFence accessFence;
     private final ReactiveBucketService bucketService;
+    private final S3ObjectAclStore aclStore;
 
     public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
                               ReactiveObjectService objectService,
                               S3MultipartPartStore partStore) {
         this(multipartUploadService, objectService, partStore,
-                new S3CapacityProperties(), new MultipartUploadAccessFence(), null);
+                new S3CapacityProperties(), new MultipartUploadAccessFence(), null, null);
     }
 
     public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
@@ -78,7 +79,7 @@ public class S3MultipartHandler {
                               S3MultipartPartStore partStore,
                               S3CapacityProperties capacityProperties) {
         this(multipartUploadService, objectService, partStore,
-                capacityProperties, new MultipartUploadAccessFence(), null);
+                capacityProperties, new MultipartUploadAccessFence(), null, null);
     }
 
     public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
@@ -87,7 +88,7 @@ public class S3MultipartHandler {
                               S3CapacityProperties capacityProperties,
                               MultipartUploadAccessFence accessFence) {
         this(multipartUploadService, objectService, partStore,
-                capacityProperties, accessFence, null);
+                capacityProperties, accessFence, null, null);
     }
 
     public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
@@ -96,12 +97,24 @@ public class S3MultipartHandler {
                               S3CapacityProperties capacityProperties,
                               MultipartUploadAccessFence accessFence,
                               ReactiveBucketService bucketService) {
+        this(multipartUploadService, objectService, partStore,
+                capacityProperties, accessFence, bucketService, null);
+    }
+
+    public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
+                              ReactiveObjectService objectService,
+                              S3MultipartPartStore partStore,
+                              S3CapacityProperties capacityProperties,
+                              MultipartUploadAccessFence accessFence,
+                              ReactiveBucketService bucketService,
+                              S3ObjectAclStore aclStore) {
         this.multipartUploadService = multipartUploadService;
         this.objectService = objectService;
         this.partStore = partStore;
         this.capacityProperties = capacityProperties;
         this.accessFence = accessFence;
         this.bucketService = bucketService;
+        this.aclStore = aclStore;
     }
 
     /** POST /{bucket}/{key}?uploads — Initiate multipart upload */
@@ -114,7 +127,7 @@ public class S3MultipartHandler {
         }
         Map<String, String> inlineTags;
         try {
-            inlineTags = S3RequestExtractor.extractObjectTagging(request);
+            inlineTags = S3RequestExtractor.extractObjectTagging(request, true);
         } catch (IllegalArgumentException invalidTags) {
             return xmlError(HttpStatus.BAD_REQUEST, "InvalidTag", "Invalid object tags");
         }
@@ -175,19 +188,84 @@ public class S3MultipartHandler {
                     }));
             });
         };
-        if (hasLockHeaders && bucketService != null) {
-            return bucketService.findByName(bucket)
-                .flatMap(foundBucket -> {
-                    var validation = S3WebSupport.validateUploadObjectLockHeaders(
-                        foundBucket, rawMode, rawUntil, rawHold);
-                    if (validation.error() != null) {
-                        return validation.error();
+        return resolveCallerPrincipal(request)
+            .flatMap(callerPrincipal -> {
+                Mono<java.util.Optional<Bucket>> bucketMono = bucketService != null
+                    ? bucketService.findByName(bucket).map(java.util.Optional::of).defaultIfEmpty(java.util.Optional.empty())
+                    : Mono.just(java.util.Optional.empty());
+                return bucketMono.flatMap(bucketOpt -> {
+                    Bucket foundBucket = bucketOpt.orElse(null);
+                    if (hasLockHeaders && bucketService != null && foundBucket == null) {
+                        return xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found");
                     }
-                    return proceed.get();
-                })
-                .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+                    if (hasLockHeaders && foundBucket != null) {
+                        var validation = S3WebSupport.validateUploadObjectLockHeaders(
+                            foundBucket, rawMode, rawUntil, rawHold);
+                        if (validation.error() != null) {
+                            return validation.error();
+                        }
+                    }
+                    return S3WebSupport.validatePutObjectInlineAcl(foundBucket, request)
+                        .switchIfEmpty(Mono.defer(() -> {
+                            boolean strictAcl = request.headers().firstHeader("Authorization") != null
+                                || request.queryParam("X-Amz-Signature").isPresent();
+                            S3AclSupport.CanonicalIdentity bucketOwner = resolveBucketOwnerIdentity(bucket);
+                            S3AclSupport.CanonicalIdentity initiator = callerPrincipal != null
+                                ? S3AclSupport.identityForPrincipal(callerPrincipal) : bucketOwner;
+                            S3AclSupport.CanonicalIdentity effectiveOwner = resolveEffectiveObjectOwner(
+                                foundBucket, rawAcl, initiator, bucketOwner);
+                            S3AclSupport.AclPolicy aclPolicy;
+                            try {
+                                if (S3AclSupport.hasGrantHeaders(request)) {
+                                    aclPolicy = S3AclSupport.fromGrantHeaders(request, effectiveOwner, strictAcl);
+                                } else {
+                                    aclPolicy = S3AclSupport.fromCannedAcl(rawAcl, effectiveOwner, bucketOwner, false);
+                                }
+                            } catch (S3AclSupport.InvalidAclException ex) {
+                                return xmlError(HttpStatus.BAD_REQUEST, ex.errorCode(), ex.getMessage());
+                            }
+                            partStore.recordUploadOwnershipAcl(uploadId,
+                                new S3MultipartPartStore.UploadOwnershipAcl(initiator, effectiveOwner, aclPolicy));
+                            return proceed.get();
+                        }));
+                });
+            });
+    }
+
+    private static Mono<String> resolveCallerPrincipal(ServerRequest request) {
+        String headerPrincipal = request.headers().firstHeader("x-magrathea-principal");
+        if (headerPrincipal != null && !headerPrincipal.isBlank()) {
+            return Mono.just(headerPrincipal.trim());
         }
-        return proceed.get();
+        return request.principal()
+            .map(java.security.Principal::getName)
+            .filter(name -> name != null && !name.isBlank())
+            .defaultIfEmpty("");
+    }
+
+    private S3AclSupport.CanonicalIdentity resolveBucketOwnerIdentity(String bucket) {
+        if (aclStore == null) {
+            return S3AclSupport.MAIN_IDENTITY;
+        }
+        return aclStore.findBucketOwner(bucket)
+            .map(S3AclSupport::identityForPrincipal)
+            .orElse(S3AclSupport.MAIN_IDENTITY);
+    }
+
+    static S3AclSupport.CanonicalIdentity resolveEffectiveObjectOwner(
+            Bucket bucket, String rawAcl,
+            S3AclSupport.CanonicalIdentity uploader,
+            S3AclSupport.CanonicalIdentity bucketOwner) {
+        String ownership = (bucket != null && bucket.bucketConfig() != null)
+            ? bucket.bucketConfig().getOwnershipControls().map(oc -> oc.ownership()).orElse("ObjectWriter")
+            : "ObjectWriter";
+        if ("BucketOwnerEnforced".equals(ownership)) {
+            return bucketOwner;
+        }
+        if ("BucketOwnerPreferred".equals(ownership) && "bucket-owner-full-control".equals(rawAcl)) {
+            return bucketOwner;
+        }
+        return uploader != null ? uploader : bucketOwner;
     }
 
     private static void putHeaderIfPresent(
@@ -517,6 +595,18 @@ public class S3MultipartHandler {
                                                 .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
                                                         resolvedBucket, "REST.POST.UPLOAD", request,
                                                         key, 200, finalTotalSize, bucketService, objectService)
+                                                    .then(Mono.fromRunnable(() -> {
+                                                        if (aclStore != null) {
+                                                            var recorded = partStore.resolveUploadOwnershipAcl(uploadId).orElse(null);
+                                                            S3AclSupport.AclPolicy finalAcl = recorded != null && recorded.aclPolicy() != null
+                                                                ? recorded.aclPolicy()
+                                                                : S3AclSupport.defaultPrivate(resolveBucketOwnerIdentity(bucket));
+                                                            aclStore.saveAclPolicy(bucket, key, finalAcl);
+                                                            if (saved.versionId() != null && !saved.versionId().isBlank() && !"null".equals(saved.versionId())) {
+                                                                aclStore.saveAclPolicy(bucket, key + "#ver#" + saved.versionId(), finalAcl);
+                                                            }
+                                                        }
+                                                    }))
                                                     .then(multipartUploadService.saveUpload(completed))
                                                     .then(Mono.fromRunnable(() -> partStore.recordCompletedUpload(
                                                         uploadId, new S3MultipartPartStore.CompletedUploadRecord(
@@ -567,12 +657,21 @@ public class S3MultipartHandler {
     /** GET /{bucket}?uploads — List multipart uploads */
     public Mono<ServerResponse> listMultipartUploads(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
-        // TODO: bucket check postponed — service/repository handles bucket resolution
+        S3AclSupport.CanonicalIdentity bucketOwner = resolveBucketOwnerIdentity(bucket);
         Flux<ListMultipartUploadsQuery.UploadEntry> entries = multipartUploadService.findByBucket(Bucket.Id.of(bucket))
             .filter(MultipartUpload::isActive)
-            .map(u -> ListMultipartUploadsQuery.UploadEntry.from(
-                u.key().key(), u.uploadId().value(), u.initiated()
-            ));
+            .map(u -> {
+                var own = partStore.resolveUploadOwnershipAcl(u.uploadId()).orElse(null);
+                var initId = own != null && own.initiator() != null ? own.initiator() : bucketOwner;
+                var ownerId = own != null && own.owner() != null ? own.owner() : bucketOwner;
+                return ListMultipartUploadsQuery.UploadEntry.from(
+                    u.key().key(), u.uploadId().value(),
+                    new ListMultipartUploadsQuery.IdentityEntry(initId.id(), initId.displayName()),
+                    new ListMultipartUploadsQuery.IdentityEntry(ownerId.id(), ownerId.displayName()),
+                    partStore.resolveUploadStorageClass(u.uploadId()).orElse("STANDARD"),
+                    u.initiated()
+                );
+            });
         return ListMultipartUploadsQuery.from(bucket, entries)
             .flatMap(result -> ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
@@ -585,6 +684,7 @@ public class S3MultipartHandler {
         var key = S3RequestExtractor.extractObjectKeyValue(request);
         var uploadIdStr = request.queryParam("uploadId").orElse("");
         var uploadId = UploadId.of(uploadIdStr);
+        S3AclSupport.CanonicalIdentity bucketOwner = resolveBucketOwnerIdentity(bucket);
 
         return multipartUploadService.findById(uploadId)
             .flatMap(upload -> {
@@ -592,11 +692,18 @@ public class S3MultipartHandler {
                     return xmlError(HttpStatus.NOT_FOUND,
                             "NoSuchUpload", "UploadId not found");
                 }
+                var own = partStore.resolveUploadOwnershipAcl(upload.uploadId()).orElse(null);
+                var initId = own != null && own.initiator() != null ? own.initiator() : bucketOwner;
+                var ownerId = own != null && own.owner() != null ? own.owner() : bucketOwner;
                 Flux<ListPartsQuery.PartEntry> partEntries = Flux.fromIterable(upload.parts())
                     .map(p -> ListPartsQuery.PartEntry.from(p.partNumber().value(), p.etag(),
                         p.size(), p.lastModified()));
                 return ListPartsQuery.from(
-                    bucket, key, upload.uploadId().value(), partEntries
+                    bucket, key, upload.uploadId().value(),
+                    new ListPartsQuery.IdentityEntry(initId.id(), initId.displayName()),
+                    new ListPartsQuery.IdentityEntry(ownerId.id(), ownerId.displayName()),
+                    partStore.resolveUploadStorageClass(upload.uploadId()).orElse("STANDARD"),
+                    partEntries
                 )
                 .flatMap(result -> ServerResponse.ok()
                     .contentType(MediaType.APPLICATION_XML)

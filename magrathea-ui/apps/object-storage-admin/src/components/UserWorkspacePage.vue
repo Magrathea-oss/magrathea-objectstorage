@@ -249,7 +249,7 @@ const newlyCreatedServiceKey = ref<CreatedAccessKey | undefined>()
 
 // Connect Devices state
 const assistantBucket = ref('')
-const assistantProtocol = ref<'smb' | 'webdav' | 'timemachine' | 's3' | 'sync'>('smb')
+const assistantProtocol = ref<'smb' | 'webdav' | 'timemachine' | 's3' | 'sync'>('webdav')
 
 const s3Client = computed(() => (session.value ? createS3WorkspaceClient(session.value) : undefined))
 
@@ -673,7 +673,7 @@ async function handleCreateBucket(): Promise<void> {
     statusBanner.value = {
       tone: 'positive',
       title: `Storage space "${name}" created`,
-      detail: summaryParts.join(' · ') || 'Ready across S3, WebDAV, and SMB.',
+      detail: summaryParts.join(' · ') || 'Ready across S3, WebDAV, Time Machine, and Magrathea Drive.',
     }
     await loadBucketsAndProfiles()
   } catch (err) {
@@ -797,7 +797,7 @@ async function handleCreateFolder(): Promise<void> {
     statusBanner.value = {
       tone: 'positive',
       title: `Folder "${clean}/" created`,
-      detail: `Available immediately across S3, WebDAV, and SMB in ${currentBucket.value}.`,
+      detail: `Available immediately across S3, WebDAV, Time Machine, and Drive in ${currentBucket.value}.`,
     }
     await loadCurrentBucketFiles()
   } catch (err) {
@@ -1172,7 +1172,7 @@ async function submitCreateHumanUser(): Promise<void> {
     statusBanner.value = {
       tone: 'positive',
       title: `User "${created.username}" created`,
-      detail: 'Can sign into this Web Console, mount WebDAV drives, and connect SMB shares with their password.',
+      detail: 'Can sign into this Web Console, mount WebDAV drives, and connect Time Machine or Magrathea Drive with their password.',
     }
     await loadAdminTelemetry()
   } catch (err) {
@@ -1192,7 +1192,7 @@ async function submitResetUserPassword(username: string): Promise<void> {
     statusBanner.value = {
       tone: 'positive',
       title: `Password updated for "${username}"`,
-      detail: 'Active immediately across Web Console, WebDAV, and SMB.',
+      detail: 'Active immediately across Web Console, WebDAV, Time Machine, and Magrathea Drive.',
     }
     await loadAdminTelemetry()
   } catch (err) {
@@ -1576,12 +1576,12 @@ onMounted(() => {
             </article>
 
             <article class="kpi-card">
-              <span class="eyebrow-tag">Multi-Protocol Ingress (5/5 Active)</span>
-              <strong class="kpi-value">S3 · WebDAV · SMB · TM · Drive</strong>
+              <span class="eyebrow-tag">Multi-Protocol Ingress (4 Active · SMB Planned)</span>
+              <strong class="kpi-value">S3 · WebDAV · TM · Drive</strong>
               <div class="proto-badges">
                 <ShellBadge tone="positive" label="S3 :8080" />
                 <ShellBadge tone="positive" label="WebDAV /webdav" />
-                <ShellBadge tone="info" label="SMB :445" />
+                <ShellBadge tone="neutral" label="SMB :445 (Planned)" />
                 <ShellBadge tone="positive" label="Time Machine" />
                 <ShellBadge tone="positive" label="Drive /sync/v1" />
               </div>
@@ -1625,7 +1625,7 @@ onMounted(() => {
           <!-- Buckets Summary Table -->
           <ShellCard title="Storage Spaces (Buckets)" eyebrow="1:1 unified namespace">
             <div class="toolbar-between">
-              <p class="muted-note">Every space below is addressable immediately over browser, S3, WebDAV, and SMB.</p>
+              <p class="muted-note">Every space below is addressable immediately over browser, S3, WebDAV, Time Machine, and Magrathea Drive (generic SMB :445 is planned on SB-35).</p>
               <div class="btn-row">
                 <button class="shell-button" type="button" @click="navigateSection('buckets')">
                   + Create Storage Space
@@ -2482,7 +2482,7 @@ onMounted(() => {
               :aria-selected="usersSubTab === 'human'"
               @click="usersSubTab = 'human'"
             >
-              👤 Human Users (Web UI · WebDAV · SMB)
+              👤 Human Users (Web UI · WebDAV · Time Machine · Drive)
             </button>
             <button
               type="button"
@@ -2498,7 +2498,7 @@ onMounted(() => {
 
           <!-- HUMAN USERS -->
           <template v-if="usersSubTab === 'human'">
-            <ShellCard title="Create User Account" eyebrow="Unified login for Web Console, WebDAV & SMB">
+            <ShellCard title="Create User Account" eyebrow="Unified login for Web Console, WebDAV, Time Machine &amp; Drive">
               <form class="stack-form" @submit.prevent="submitCreateHumanUser">
                 <div class="form-grid-2">
                   <label>
@@ -2680,20 +2680,23 @@ onMounted(() => {
               <div>
                 <span class="field-label">Active Sign-In Account</span>
                 <p class="muted-small" style="margin-top: 0.55rem;">
-                  Username: <code>{{ session.accessKey }}</code> (same password for Web UI, WebDAV, and SMB)
+                  Username: <code>{{ session.accessKey }}</code> (same password for Web UI, WebDAV, Time Machine, and Drive)
                 </p>
               </div>
             </div>
 
             <div class="login-tabs" role="tablist" aria-label="Connection protocol">
-              <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'smb' }" @click="assistantProtocol = 'smb'">SMB3 Network Share</button>
+              <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'smb' }" @click="assistantProtocol = 'smb'">SMB3 Share (Planned)</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'webdav' }" @click="assistantProtocol = 'webdav'">WebDAV HTTP Drive</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'timemachine' }" @click="assistantProtocol = 'timemachine'">macOS Time Machine</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 's3' }" @click="assistantProtocol = 's3'">S3 CLI &amp; rclone</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'sync' }" @click="assistantProtocol = 'sync'">Magrathea Drive</button>
             </div>
 
-            <pre v-if="assistantProtocol === 'smb'" class="preview-code"># macOS Finder (Cmd + K)
+            <pre v-if="assistantProtocol === 'smb'" class="preview-code"># STATUS: Planned (SB-35 roadmap) — generic smbd (:445) VFS is not active yet.
+# Use WebDAV, S3, Time Machine (:10445), or Magrathea Drive today.
+# Target mount syntax once smbd VFS ships:
+# macOS Finder (Cmd + K)
 smb://{{ hostOnly }}/{{ assistantBucket || 'team-files' }}
 
 # Windows File Explorer (Map Network Drive)

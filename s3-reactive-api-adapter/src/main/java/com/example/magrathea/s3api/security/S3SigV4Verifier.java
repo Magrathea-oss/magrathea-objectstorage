@@ -221,7 +221,7 @@ public final class S3SigV4Verifier {
                 "X-Amz-Expires must be an integer number of seconds");
         }
         if (expiresSeconds < 1 || expiresSeconds > 604_800L) {
-            return VerificationResult.denied("AuthorizationQueryParametersError",
+            return VerificationResult.denied("AccessDenied",
                 "X-Amz-Expires must be between 1 and 604800 seconds");
         }
 

@@ -12,12 +12,14 @@ public final class S3AuthenticationToken extends AbstractAuthenticationToken {
     private final String accessKey;
     private final String principalArn;
     private final String accountId;
+    private final boolean signedPrincipal;
 
     private S3AuthenticationToken(
             String principal,
             String accessKey,
             String principalArn,
             String accountId,
+            boolean signedPrincipal,
             Collection<? extends GrantedAuthority> authorities) {
         super(authorities);
         this.principal = principal;
@@ -28,16 +30,25 @@ public final class S3AuthenticationToken extends AbstractAuthenticationToken {
         this.accountId = accountId != null && !accountId.isBlank()
             ? accountId
             : extractAccountIdFromArn(this.principalArn);
+        this.signedPrincipal = signedPrincipal;
         setAuthenticated(true);
     }
 
     public static S3AuthenticationToken authenticated(String principal) {
-        return new S3AuthenticationToken(principal, null, null, null, List.of());
+        return new S3AuthenticationToken(principal, null, null, null, true, List.of());
     }
 
     public static S3AuthenticationToken authenticated(
             String principal, String accessKey, String principalArn, String accountId) {
-        return new S3AuthenticationToken(principal, accessKey, principalArn, accountId, List.of());
+        return new S3AuthenticationToken(principal, accessKey, principalArn, accountId, true, List.of());
+    }
+
+    public static S3AuthenticationToken anonymous() {
+        return new S3AuthenticationToken("anonymous", null, null, null, false, List.of());
+    }
+
+    public boolean isSignedPrincipal() {
+        return signedPrincipal;
     }
 
     public String accessKey() {

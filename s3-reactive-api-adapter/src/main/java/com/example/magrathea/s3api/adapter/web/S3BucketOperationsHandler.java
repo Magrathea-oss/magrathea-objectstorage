@@ -44,13 +44,22 @@ public class S3BucketOperationsHandler {
     private final ReactiveBucketService bucketService;
     private final ReactiveObjectService objectService;
     private final ListObjectsV2ContinuationToken continuationTokenCodec;
+    private final S3ObjectAclStore aclStore;
 
     public S3BucketOperationsHandler(ReactiveBucketService bucketService,
                                       ReactiveObjectService objectService,
                                       ListObjectsV2ContinuationToken continuationTokenCodec) {
+        this(bucketService, objectService, continuationTokenCodec, null);
+    }
+
+    public S3BucketOperationsHandler(ReactiveBucketService bucketService,
+                                      ReactiveObjectService objectService,
+                                      ListObjectsV2ContinuationToken continuationTokenCodec,
+                                      S3ObjectAclStore aclStore) {
         this.bucketService = bucketService;
         this.objectService = objectService;
         this.continuationTokenCodec = continuationTokenCodec;
+        this.aclStore = aclStore;
     }
 
     private static final Pattern LOCATION_CONSTRAINT_PATTERN =
@@ -81,9 +90,27 @@ public class S3BucketOperationsHandler {
                     "max-buckets must be an integer");
             }
         }
-        return ListAllMyBucketsResultQuery.fromPage(
-                bucketService.findAllBuckets().filter(b -> !b.directoryBucket()),
-                prefix, maxBuckets, continuationToken)
+        final Integer effectiveMaxBuckets = maxBuckets;
+        boolean authenticated = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
+        return resolveRequestPrincipal(request)
+            .flatMap(principalOpt -> {
+                String caller = principalOpt.orElse(null);
+                S3AclSupport.CanonicalIdentity identity = S3AclSupport.identityForPrincipal(caller);
+                var ownerEntry = new ListAllMyBucketsResultQuery.OwnerEntry(identity.id(), identity.displayName());
+                Flux<Bucket> buckets = bucketService.findAllBuckets().filter(b -> !b.directoryBucket());
+                if (authenticated && caller != null && !caller.isBlank()) {
+                    buckets = buckets.filter(b -> {
+                        String owner = bucketOwners.get(b.name());
+                        if (owner == null && aclStore != null) {
+                            owner = aclStore.findBucketOwner(b.name()).orElse(null);
+                        }
+                        return owner == null || owner.equals(caller);
+                    });
+                }
+                return ListAllMyBucketsResultQuery.fromPage(
+                    buckets, prefix, effectiveMaxBuckets, continuationToken, ownerEntry);
+            })
             .flatMap(result -> ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(result));
@@ -118,9 +145,7 @@ public class S3BucketOperationsHandler {
                     "Invalid x-amz-object-ownership header value");
             }
             if ("BucketOwnerEnforced".equals(trimmedOwnership)
-                    && rawAcl != null && !rawAcl.isBlank()
-                    && !"private".equals(rawAcl.trim())
-                    && !"bucket-owner-full-control".equals(rawAcl.trim())) {
+                    && ((rawAcl != null && !rawAcl.isBlank()) || S3AclSupport.hasGrantHeaders(request))) {
                 return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidBucketAclWithObjectOwnership",
                     "Bucket cannot have ACLs set with ObjectOwnership's BucketOwnerEnforced setting");
             }
@@ -138,12 +163,28 @@ public class S3BucketOperationsHandler {
         }
         final boolean enableObjectLock = objectLockEnabled;
         final String ownershipHeader = (rawOwnership != null && !rawOwnership.isBlank()) ? rawOwnership.trim() : null;
+        boolean strictAcl = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
         return resolveRequestPrincipal(request)
             .flatMap(principalOpt -> {
                 String currentPrincipal = principalOpt.orElse(null);
+                S3AclSupport.CanonicalIdentity creatorIdentity = S3AclSupport.identityForPrincipal(currentPrincipal);
+                S3AclSupport.AclPolicy initialBucketAcl;
+                try {
+                    if (S3AclSupport.hasGrantHeaders(request)) {
+                        initialBucketAcl = S3AclSupport.fromGrantHeaders(request, creatorIdentity, strictAcl);
+                    } else {
+                        initialBucketAcl = S3AclSupport.fromCannedAcl(rawAcl, creatorIdentity, creatorIdentity, true);
+                    }
+                } catch (S3AclSupport.InvalidAclException ex) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, ex.errorCode(), ex.getMessage());
+                }
                 return bucketService.findByName(bucketName)
                     .flatMap(existing -> {
                         String existingOwner = bucketOwners.get(bucketName);
+                        if (existingOwner == null && aclStore != null) {
+                            existingOwner = aclStore.findBucketOwner(bucketName).orElse(null);
+                        }
                         if (currentPrincipal == null || existingOwner == null || !currentPrincipal.equals(existingOwner)) {
                             return S3WebSupport.xmlError(HttpStatus.CONFLICT, "BucketAlreadyExists", bucketName);
                         }
@@ -161,6 +202,9 @@ public class S3BucketOperationsHandler {
                                     return S3WebSupport.xmlError(HttpStatus.CONFLICT,
                                         "BucketAlreadyOwnedByYou",
                                         "Your previous request to create the named bucket succeeded and you already own it.");
+                                }
+                                if (aclStore != null) {
+                                    aclStore.saveAclPolicy(bucketName, "__magrathea_bucket_acl__", initialBucketAcl);
                                 }
                                 return ServerResponse.ok()
                                     .header("Location", "/" + bucketName)
@@ -192,6 +236,12 @@ public class S3BucketOperationsHandler {
                                 .doOnSuccess(ignored -> {
                                     if (currentPrincipal != null) {
                                         bucketOwners.put(bucketName, currentPrincipal);
+                                        if (aclStore != null) {
+                                            aclStore.saveBucketOwner(bucketName, currentPrincipal);
+                                        }
+                                    }
+                                    if (aclStore != null) {
+                                        aclStore.saveAclPolicy(bucketName, "__magrathea_bucket_acl__", initialBucketAcl);
                                     }
                                 })
                                 .then(ServerResponse.ok()
@@ -339,7 +389,7 @@ public class S3BucketOperationsHandler {
 
     /** GET /{bucket} — ListObjects (XML, bounded cursor pagination) */
     public Mono<ServerResponse> listObjectsXml(ServerRequest request) {
-        var bucket = request.pathVariable("bucket");
+        var bucket = S3AclSupport.normalizeTenantedBucketName(request.pathVariable("bucket"));
         var prefix = request.queryParam("prefix").orElse("");
         var marker = request.queryParam("marker").orElse("");
         var delimiter = request.queryParam("delimiter").orElse(null);
@@ -394,7 +444,7 @@ public class S3BucketOperationsHandler {
 
     /** GET /{bucket}?list-type=2 — ListObjectsV2 */
     public Mono<ServerResponse> listObjectsV2Xml(ServerRequest request) {
-        var bucket = request.pathVariable("bucket");
+        var bucket = S3AclSupport.normalizeTenantedBucketName(request.pathVariable("bucket"));
         var prefix = request.queryParam("prefix").orElse("");
         var delimiter = request.queryParam("delimiter").orElse(null);
         var encodingType = request.queryParam("encoding-type").orElse(null);
@@ -530,7 +580,12 @@ public class S3BucketOperationsHandler {
                     ? S3WebSupport.xmlError(HttpStatus.CONFLICT,
                         "BucketNotEmpty", "The bucket you tried to delete is not empty")
                     : bucketService.deleteBucket(b)
-                        .doOnSuccess(ignored -> bucketOwners.remove(bucket))
+                        .doOnSuccess(ignored -> {
+                            bucketOwners.remove(bucket);
+                            if (aclStore != null) {
+                                aclStore.deleteAllForBucket(bucket);
+                            }
+                        })
                         .then(ServerResponse.noContent().build())))
             .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
                 "NoSuchBucket", "The specified bucket does not exist"));

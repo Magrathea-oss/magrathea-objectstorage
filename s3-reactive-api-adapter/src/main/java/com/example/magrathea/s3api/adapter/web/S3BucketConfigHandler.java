@@ -151,6 +151,7 @@ public class S3BucketConfigHandler {
 
     private final ReactiveBucketService bucketService;
     private final com.example.magrathea.reactive.application.service.ReactiveObjectService objectService;
+    private final S3ObjectAclStore aclStore;
     private final Map<ConfigType, ConfigStrategy<?>> registry;
 
     // EP-2: every bucket configuration family is now persisted on the Bucket aggregate
@@ -158,14 +159,22 @@ public class S3BucketConfigHandler {
     // remains in the web adapter.
 
     public S3BucketConfigHandler(ReactiveBucketService bucketService) {
-        this(bucketService, null);
+        this(bucketService, null, null);
     }
 
     public S3BucketConfigHandler(
             ReactiveBucketService bucketService,
             com.example.magrathea.reactive.application.service.ReactiveObjectService objectService) {
+        this(bucketService, objectService, null);
+    }
+
+    public S3BucketConfigHandler(
+            ReactiveBucketService bucketService,
+            com.example.magrathea.reactive.application.service.ReactiveObjectService objectService,
+            S3ObjectAclStore aclStore) {
         this.bucketService = bucketService;
         this.objectService = objectService;
+        this.aclStore = aclStore;
         this.registry = buildRegistry();
     }
 
@@ -267,15 +276,17 @@ public class S3BucketConfigHandler {
                 rpc -> BucketRequestPaymentQuery.from(Optional.of(rpc))
             )),
             Map.entry(ConfigType.OWNERSHIP_CONTROLS, ownershipControlsStrategy()),
-            Map.entry(ConfigType.PUBLIC_ACCESS_BLOCK, xmlStrategy(
-                "NoSuchPublicAccessBlockConfiguration", "The public access block configuration does not exist",
-                PublicAccessBlockCommand.class,
+            Map.entry(ConfigType.PUBLIC_ACCESS_BLOCK, new ConfigStrategy<>(
+                "NoSuchPublicAccessBlockConfiguration",
+                "The public access block configuration does not exist",
+                MediaType.APPLICATION_XML,
                 (request, bucket) -> bucketConfig(bucket, BucketConfig::getPublicAccessBlockConfiguration),
-                (bucket, cmd) -> new PublicAccessBlockConfiguration(bucket.name(), bool(cmd.blockPublicAcls()),
-                    bool(cmd.ignorePublicAcls()), bool(cmd.blockPublicPolicy()), bool(cmd.restrictPublicBuckets())),
-                Bucket::withPublicAccessBlockConfiguration,
+                this::readStrictPublicAccessBlock,
+                (bucket, value) -> Mono.just(bucket.withPublicAccessBlockConfiguration(value)),
                 Bucket::withPublicAccessBlockConfigurationDeleted,
-                pab -> PublicAccessBlockQuery.from(Optional.of(pab))
+                pab -> PublicAccessBlockQuery.from(Optional.of(pab)),
+                value -> true,
+                this::noConfigRejection
             )),
             Map.entry(ConfigType.ACCELERATE, xmlStrategy(
                 "NoSuchAccelerateConfiguration", "The accelerate configuration does not exist",
@@ -406,8 +417,8 @@ public class S3BucketConfigHandler {
 
     private ConfigStrategy<BucketOwnershipControls> ownershipControlsStrategy() {
         return new ConfigStrategy<>(
-            "NoSuchOwnershipControls",
-            "The ownership controls do not exist",
+            "OwnershipControlsNotFoundError",
+            "The bucket ownership controls were not found",
             MediaType.APPLICATION_XML,
             (request, bucket) -> bucketConfig(bucket, BucketConfig::getOwnershipControls),
             (request, bucket) -> request.bodyToMono(OwnershipControlsCommand.class)
@@ -418,6 +429,71 @@ public class S3BucketConfigHandler {
             value -> true,
             this::rejectOwnershipReversion
         );
+    }
+
+    private Mono<PublicAccessBlockConfiguration> readStrictPublicAccessBlock(ServerRequest request, Bucket bucket) {
+        return DataBufferUtils.join(request.bodyToFlux(DataBuffer.class), MAX_CONFIGURATION_XML_BYTES)
+            .flatMap(buffer -> {
+                byte[] bytes = new byte[buffer.readableByteCount()];
+                try {
+                    buffer.read(bytes);
+                } finally {
+                    DataBufferUtils.release(buffer);
+                }
+                try {
+                    var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                    factory.setNamespaceAware(true);
+                    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                    factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+                    factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+                    factory.setExpandEntityReferences(false);
+                    var doc = factory.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(bytes));
+                    var root = doc.getDocumentElement();
+                    String rootName = root == null ? null : (root.getLocalName() != null ? root.getLocalName() : root.getNodeName());
+                    if (!"PublicAccessBlockConfiguration".equals(rootName)) {
+                        return Mono.error(new MalformedPublicAccessBlockXmlException("Expected PublicAccessBlockConfiguration"));
+                    }
+                    java.util.Set<String> seen = new java.util.HashSet<>();
+                    boolean blockAcls = false, ignoreAcls = false, blockPolicy = false, restrictBuckets = false;
+                    var children = root.getChildNodes();
+                    for (int i = 0; i < children.getLength(); i++) {
+                        var node = children.item(i);
+                        if (node.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) {
+                            continue;
+                        }
+                        String name = node.getLocalName() != null ? node.getLocalName() : node.getNodeName();
+                        if (!seen.add(name)) {
+                            return Mono.error(new MalformedPublicAccessBlockXmlException("Duplicate element: " + name));
+                        }
+                        String rawVal = node.getTextContent() == null ? "" : node.getTextContent().trim();
+                        if (!"true".equalsIgnoreCase(rawVal) && !"false".equalsIgnoreCase(rawVal)) {
+                            return Mono.error(new MalformedPublicAccessBlockXmlException("Invalid boolean for " + name));
+                        }
+                        boolean parsed = "true".equalsIgnoreCase(rawVal);
+                        switch (name) {
+                            case "BlockPublicAcls" -> blockAcls = parsed;
+                            case "IgnorePublicAcls" -> ignoreAcls = parsed;
+                            case "BlockPublicPolicy" -> blockPolicy = parsed;
+                            case "RestrictPublicBuckets" -> restrictBuckets = parsed;
+                            default -> {
+                                return Mono.error(new MalformedPublicAccessBlockXmlException("Unknown element: " + name));
+                            }
+                        }
+                    }
+                    return Mono.just(new PublicAccessBlockConfiguration(
+                        bucket.name(), blockAcls, ignoreAcls, blockPolicy, restrictBuckets));
+                } catch (MalformedPublicAccessBlockXmlException ex) {
+                    return Mono.error(ex);
+                } catch (Exception ex) {
+                    return Mono.error(new MalformedPublicAccessBlockXmlException("Malformed PublicAccessBlock XML"));
+                }
+            });
+    }
+
+    private static final class MalformedPublicAccessBlockXmlException extends RuntimeException {
+        private MalformedPublicAccessBlockXmlException(String message) {
+            super(message);
+        }
     }
 
     private ConfigStrategy<BucketAnalyticsConfiguration> analyticsStrategy() {
@@ -777,6 +853,9 @@ public class S3BucketConfigHandler {
         if (principalPresent == notPrincipalPresent) {
             return false;
         }
+        if (notPrincipalPresent && "Allow".equals(statement.path("Effect").asString(""))) {
+            return false;
+        }
         var principal = statement.path(principalPresent ? "Principal" : "NotPrincipal");
         if (principal.isString()) {
             return isValidPolicyPrincipalValue(principal.asString());
@@ -948,27 +1027,38 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> getBucketPolicyStatus(ServerRequest request) {
+        boolean isAuthenticated = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
         return findBucket(request, bucket -> {
+            var pabOpt = bucketConfig(bucket, BucketConfig::getPublicAccessBlockConfiguration);
+            boolean ignorePublicAcls = pabOpt.map(PublicAccessBlockConfiguration::ignorePublicAcls).orElse(false);
+            boolean restrictedByPab = pabOpt.map(PublicAccessBlockConfiguration::restrictPublicBuckets).orElse(false);
+            boolean aclPublic = !ignorePublicAcls && aclStore != null
+                && aclStore.findAclPolicy(bucket.name(), "__magrathea_bucket_acl__")
+                    .map(S3AclSupport::hasPublicGrant)
+                    .orElse(false);
             var policyOpt = bucketConfig(bucket, BucketConfig::getBucketPolicy)
                 .filter(p -> !p.isBlank());
             if (policyOpt.isEmpty()) {
-                return S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
-                    "NoSuchBucketPolicy", "The bucket policy does not exist");
+                if (!aclPublic && !isAuthenticated) {
+                    return S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
+                        "NoSuchBucketPolicy", "The bucket policy does not exist");
+                }
+                return ServerResponse.ok()
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(new BucketPolicyStatusQuery(aclPublic));
             }
-            boolean isPublic;
+            boolean policyPublic;
             try {
                 var document = JSON_MAPPER.readTree(policyOpt.get());
-                isPublic = isPublicPolicy(document);
+                policyPublic = isPublicPolicy(document) && !restrictedByPab;
             } catch (JacksonException e) {
                 return S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
                     "InternalError", "Stored bucket policy could not be parsed");
             }
-            boolean restrictedByPab = bucketConfig(bucket, BucketConfig::getPublicAccessBlockConfiguration)
-                .map(PublicAccessBlockConfiguration::restrictPublicBuckets)
-                .orElse(false);
             return ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(new BucketPolicyStatusQuery(isPublic && !restrictedByPab));
+                .bodyValue(new BucketPolicyStatusQuery(policyPublic || aclPublic));
         });
     }
 
@@ -1049,7 +1139,28 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketOwnershipControls(ServerRequest request) {
-        return putConfig(request, ConfigType.OWNERSHIP_CONTROLS);
+        boolean isAuthenticated = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
+        if (!isAuthenticated) {
+            return putConfig(request, ConfigType.OWNERSHIP_CONTROLS);
+        }
+        return findBucket(request, bucket -> readXmlBody(request, OwnershipControlsCommand.class)
+            .flatMap(cmd -> {
+                String ownership = cmd.effectiveOwnership();
+                if (!"BucketOwnerEnforced".equals(ownership)
+                        && !"BucketOwnerPreferred".equals(ownership)
+                        && !"ObjectWriter".equals(ownership)) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                        "Invalid ObjectOwnership value");
+                }
+                var next = new BucketOwnershipControls(bucket.name(), cmd.effectiveId(), ownership);
+                return bucketService.updateBucket(bucket.withOwnershipControls(next))
+                    .then(ServerResponse.ok().build());
+            })
+            .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                "Missing OwnershipControls body"))
+            .onErrorResume(Throwable.class, err -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                "The XML you provided was not well-formed or did not validate against our published schema")));
     }
 
     public Mono<ServerResponse> deleteBucketOwnershipControls(ServerRequest request) {
@@ -1061,7 +1172,10 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putPublicAccessBlock(ServerRequest request) {
-        return putConfig(request, ConfigType.PUBLIC_ACCESS_BLOCK);
+        return putConfig(request, ConfigType.PUBLIC_ACCESS_BLOCK)
+            .onErrorResume(MalformedPublicAccessBlockXmlException.class, error -> S3WebSupport.xmlError(
+                HttpStatus.BAD_REQUEST, "MalformedXML",
+                "The XML you provided was not well-formed or did not validate against our published schema"));
     }
 
     public Mono<ServerResponse> deletePublicAccessBlock(ServerRequest request) {

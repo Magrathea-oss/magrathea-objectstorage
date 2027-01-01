@@ -43,6 +43,9 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
 
     @Override
     public Mono<Authentication> convert(ServerWebExchange exchange) {
+        if (isAnonymousRequest(exchange)) {
+            return Mono.just(S3AuthenticationToken.anonymous());
+        }
         S3SigV4Verifier.VerificationResult result = verifier.verify(exchange.getRequest());
         if (!result.allowed()) {
             return recordPublicAccessBlockDeny(exchange)
@@ -112,6 +115,19 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
         }
 
         return Mono.just(authenticatedToken);
+    }
+
+    private static boolean isAnonymousRequest(ServerWebExchange exchange) {
+        var req = exchange.getRequest();
+        String auth = req.getHeaders().getFirst("Authorization");
+        if (auth != null && !auth.isBlank()) {
+            return false;
+        }
+        var qp = req.getQueryParams();
+        return !qp.containsKey("X-Amz-Algorithm")
+            && !qp.containsKey("X-Amz-Signature")
+            && !qp.containsKey("X-Amz-Credential")
+            && !qp.containsKey("AWSAccessKeyId");
     }
 
     private Mono<Void> recordPublicAccessBlockDeny(ServerWebExchange exchange) {

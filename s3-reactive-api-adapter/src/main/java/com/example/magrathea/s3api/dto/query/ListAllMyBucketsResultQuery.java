@@ -60,6 +60,12 @@ public record ListAllMyBucketsResultQuery(
 
     public static Mono<ListAllMyBucketsResultQuery> fromPage(
             Flux<Bucket> buckets, String prefix, Integer maxBuckets, String continuationToken) {
+        return fromPage(buckets, prefix, maxBuckets, continuationToken, new OwnerEntry("testid", "M. Tester"));
+    }
+
+    public static Mono<ListAllMyBucketsResultQuery> fromPage(
+            Flux<Bucket> buckets, String prefix, Integer maxBuckets, String continuationToken, OwnerEntry owner) {
+        OwnerEntry effectiveOwner = owner != null ? owner : new OwnerEntry("testid", "M. Tester");
         return buckets
             .filter(b -> prefix == null || prefix.isEmpty() || b.name().startsWith(prefix))
             .collectList()
@@ -81,7 +87,7 @@ public record ListAllMyBucketsResultQuery(
                     .map(b -> new BucketEntry(b.name(), Instant.now().toString()))
                     .toList();
                 return new ListAllMyBucketsResultQuery(
-                    new OwnerEntry("testid", "M. Tester"),
+                    effectiveOwner,
                     entries,
                     nextToken,
                     (prefix != null && !prefix.isEmpty()) ? prefix : null

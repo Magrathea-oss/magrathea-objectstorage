@@ -67,6 +67,98 @@ public final class S3ObjectAclStore {
         return Optional.empty();
     }
 
+    public void saveAclPolicy(String bucket, String key, S3AclSupport.AclPolicy policy) {
+        try {
+            Path jsonTarget = policyJsonPath(bucket, key);
+            Files.createDirectories(jsonTarget.getParent());
+            Files.writeString(jsonTarget, S3AclSupport.serializeJson(policy), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to save S3 ACL policy JSON", e);
+        }
+    }
+
+    public Optional<S3AclSupport.AclPolicy> findAclPolicy(String bucket, String key) {
+        Path jsonFile = policyJsonPath(bucket, key);
+        if (Files.exists(jsonFile)) {
+            try {
+                return Optional.of(S3AclSupport.deserializeJson(
+                    Files.readString(jsonFile, StandardCharsets.UTF_8)));
+            } catch (IOException e) {
+                throw new UncheckedIOException("Failed to read S3 ACL policy JSON", e);
+            }
+        }
+        return find(bucket, key).map(legacy -> {
+            if ("public-read".equals(legacy.grantee()) || "public-read-write".equals(legacy.grantee())
+                    || "authenticated-read".equals(legacy.grantee())) {
+                return S3AclSupport.fromCannedAcl(legacy.grantee(), S3AclSupport.MAIN_IDENTITY,
+                    S3AclSupport.MAIN_IDENTITY, "__magrathea_bucket_acl__".equals(key));
+            }
+            var granteeId = S3AclSupport.resolveById(legacy.grantee(), false)
+                .orElse(S3AclSupport.MAIN_IDENTITY);
+            String perm = S3AclSupport.VALID_PERMISSIONS.contains(legacy.permission())
+                ? legacy.permission() : "FULL_CONTROL";
+            return new S3AclSupport.AclPolicy(
+                S3AclSupport.MAIN_IDENTITY,
+                java.util.List.of(S3AclSupport.Grant.canonicalUser(granteeId, perm)),
+                legacy.grantee());
+        });
+    }
+
+    public void saveBucketOwner(String bucket, String ownerPrincipal) {
+        if (bucket == null || bucket.isBlank() || ownerPrincipal == null || ownerPrincipal.isBlank()) {
+            return;
+        }
+        try {
+            Path ownerFile = ownerPath(bucket);
+            Files.createDirectories(ownerFile.getParent());
+            Files.writeString(ownerFile, ownerPrincipal.trim(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to save S3 bucket owner", e);
+        }
+    }
+
+    public Optional<String> findBucketOwner(String bucket) {
+        if (bucket == null || bucket.isBlank()) {
+            return Optional.empty();
+        }
+        Path ownerFile = ownerPath(bucket);
+        if (!Files.exists(ownerFile)) {
+            return Optional.empty();
+        }
+        try {
+            String value = Files.readString(ownerFile, StandardCharsets.UTF_8).trim();
+            return value.isEmpty() ? Optional.empty() : Optional.of(value);
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
+    public void deleteObjectAcl(String bucket, String key, String versionId) {
+        try {
+            Files.deleteIfExists(policyJsonPath(bucket, key));
+            Files.deleteIfExists(yamlPath(bucket, key));
+            if (versionId != null && !versionId.isBlank()) {
+                Files.deleteIfExists(policyJsonPath(bucket, key + "#ver#" + versionId));
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    public void deleteAllForBucket(String bucket) {
+        if (bucket == null || bucket.isBlank()) {
+            return;
+        }
+        deleteRecursively(root.resolve(encode(bucket)));
+    }
+
+    private Path policyJsonPath(String bucket, String key) {
+        return root.resolve(encode(bucket)).resolve(encode(key) + ".acl.json");
+    }
+
+    private Path ownerPath(String bucket) {
+        return root.resolve(encode(bucket)).resolve("__bucket_owner__.txt");
+    }
+
     public void clear() {
         deleteRecursively(root);
         try {

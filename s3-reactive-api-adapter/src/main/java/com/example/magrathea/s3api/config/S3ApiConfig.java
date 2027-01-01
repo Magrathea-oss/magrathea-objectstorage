@@ -129,8 +129,9 @@ public class S3ApiConfig {
     public S3BucketOperationsHandler s3BucketOperationsHandler(
             ReactiveBucketService bucketService,
             ReactiveObjectService objectService,
-            ListObjectsV2ContinuationToken continuationTokenCodec) {
-        return new S3BucketOperationsHandler(bucketService, objectService, continuationTokenCodec);
+            ListObjectsV2ContinuationToken continuationTokenCodec,
+            S3ObjectAclStore objectAclStore) {
+        return new S3BucketOperationsHandler(bucketService, objectService, continuationTokenCodec, objectAclStore);
     }
 
     @Bean
@@ -142,8 +143,9 @@ public class S3ApiConfig {
     @Bean
     public S3ObjectOperationsHandler s3ObjectOperationsHandler(ReactiveObjectService objectService,
                                                                S3CapacityProperties capacityProperties,
-                                                               ReactiveBucketService bucketService) {
-        return new S3ObjectOperationsHandler(objectService, capacityProperties, bucketService);
+                                                               ReactiveBucketService bucketService,
+                                                               S3ObjectAclStore objectAclStore) {
+        return new S3ObjectOperationsHandler(objectService, capacityProperties, bucketService, objectAclStore);
     }
 
     @Bean
@@ -161,8 +163,9 @@ public class S3ApiConfig {
 
     @Bean
     public S3BucketConfigHandler s3BucketConfigHandler(ReactiveBucketService bucketService,
-                                                       ReactiveObjectService objectService) {
-        return new S3BucketConfigHandler(bucketService, objectService);
+                                                       ReactiveObjectService objectService,
+                                                       S3ObjectAclStore objectAclStore) {
+        return new S3BucketConfigHandler(bucketService, objectService, objectAclStore);
     }
 
     @Bean
@@ -201,9 +204,10 @@ public class S3ApiConfig {
                                                  S3MultipartPartStore multipartPartStore,
                                                  S3CapacityProperties capacityProperties,
                                                  MultipartUploadAccessFence multipartUploadAccessFence,
-                                                 ReactiveBucketService bucketService) {
+                                                 ReactiveBucketService bucketService,
+                                                 S3ObjectAclStore objectAclStore) {
         return new S3MultipartHandler(multipartUploadService, objectService, multipartPartStore,
-                capacityProperties, multipartUploadAccessFence, bucketService);
+                capacityProperties, multipartUploadAccessFence, bucketService, objectAclStore);
     }
 
     @Bean

@@ -40,66 +40,73 @@ public class S3BucketMetadataHandler {
 
     /** GET /{bucket}?acl — GetBucketAcl */
     public Mono<ServerResponse> getBucketAcl(ServerRequest request) {
-        var bucket = request.pathVariable("bucket");
+        var bucket = S3AclSupport.normalizeTenantedBucketName(request.pathVariable("bucket"));
         return bucketService.findByName(bucket)
             .flatMap(b -> {
+                S3AclSupport.CanonicalIdentity owner = resolveBucketOwnerIdentity(bucket);
                 if (aclStore == null || S3WebSupport.isBucketOwnerEnforced(b)) {
                     return ServerResponse.ok()
                         .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(AccessControlPolicyQuery.canned("private"));
+                        .bodyValue(S3AclSupport.toXml(S3AclSupport.defaultPrivate(owner), false));
                 }
-                var storedOpt = aclStore.find(bucket, BUCKET_ACL_SENTINEL_KEY);
-                if (storedOpt.isEmpty()) {
-                    return ServerResponse.ok()
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(AccessControlPolicyQuery.canned("private"));
-                }
-                var stored = storedOpt.get();
-                if (S3WebSupport.shouldIgnorePublicAcls(b)
-                        && S3WebSupport.isPublicGranteeValue(stored.grantee())) {
-                    return ServerResponse.ok()
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(AccessControlPolicyQuery.canned("private"));
-                }
+                S3AclSupport.AclPolicy policy = aclStore.findAclPolicy(bucket, BUCKET_ACL_SENTINEL_KEY)
+                    .orElseGet(() -> S3AclSupport.defaultPrivate(owner));
                 return ServerResponse.ok()
                     .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(AccessControlPolicyQuery.grant(stored.permission(), stored.grantee()));
+                    .bodyValue(S3AclSupport.toXml(policy, S3WebSupport.shouldIgnorePublicAcls(b)));
             })
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
+            .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
 
     /** PUT /{bucket}?acl — PutBucketAcl */
     public Mono<ServerResponse> putBucketAcl(ServerRequest request) {
-        var bucket = request.pathVariable("bucket");
+        var bucket = S3AclSupport.normalizeTenantedBucketName(request.pathVariable("bucket"));
         String rawAcl = request.headers().firstHeader("x-amz-acl");
         if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                 "Invalid x-amz-acl header value");
         }
+        boolean strict = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent();
         return bucketService.findByName(bucket)
             .flatMap(b -> request.bodyToMono(String.class)
                 .defaultIfEmpty("")
                 .flatMap(bodyXml -> S3WebSupport.validateAclMutation(b, request, bodyXml)
                     .switchIfEmpty(Mono.defer(() -> {
+                        S3AclSupport.CanonicalIdentity owner = resolveBucketOwnerIdentity(bucket);
+                        S3AclSupport.AclPolicy policy;
+                        try {
+                            if (bodyXml != null && !bodyXml.isBlank()) {
+                                policy = S3AclSupport.fromXml(bodyXml, owner, strict);
+                            } else if (S3AclSupport.hasGrantHeaders(request)) {
+                                policy = S3AclSupport.fromGrantHeaders(request, owner, strict);
+                            } else {
+                                policy = S3AclSupport.fromCannedAcl(rawAcl, owner, owner, true);
+                            }
+                        } catch (S3AclSupport.InvalidAclException ex) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, ex.errorCode(), ex.getMessage());
+                        }
+                        var pab = b.bucketConfig() != null
+                            ? b.bucketConfig().getPublicAccessBlockConfiguration().orElse(null) : null;
+                        if (pab != null && pab.blockPublicAcls() && S3AclSupport.hasPublicGrant(policy)) {
+                            return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                                "Public ACLs are blocked by PublicAccessBlock");
+                        }
                         if (aclStore != null) {
-                            var acl = request.headers().firstHeader("x-amz-acl");
-                            var grantFull = request.headers().firstHeader("x-amz-grant-full-control");
-                            var grantRead = request.headers().firstHeader("x-amz-grant-read");
-                            String permission = grantFull != null && !grantFull.isBlank() ? "FULL_CONTROL"
-                                : (grantRead != null && !grantRead.isBlank() ? "READ"
-                                : ("public-read".equals(acl) || "authenticated-read".equals(acl) ? "READ" : "FULL_CONTROL"));
-                            String grantee = grantFull != null && !grantFull.isBlank() ? grantFull
-                                : (grantRead != null && !grantRead.isBlank() ? grantRead
-                                : (acl != null && !acl.isBlank() ? acl : "owner"));
-                            aclStore.save(bucket, BUCKET_ACL_SENTINEL_KEY, permission, grantee);
+                            aclStore.saveAclPolicy(bucket, BUCKET_ACL_SENTINEL_KEY, policy);
                         }
                         return ServerResponse.ok().build();
                     }))))
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
+            .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+    }
+
+    private S3AclSupport.CanonicalIdentity resolveBucketOwnerIdentity(String bucket) {
+        if (aclStore == null) {
+            return S3AclSupport.MAIN_IDENTITY;
+        }
+        return aclStore.findBucketOwner(bucket)
+            .map(S3AclSupport::identityForPrincipal)
+            .orElse(S3AclSupport.MAIN_IDENTITY);
     }
 
     /** GET /{bucket}?tagging — GetBucketTagging */

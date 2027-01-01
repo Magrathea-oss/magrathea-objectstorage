@@ -230,9 +230,17 @@ public class S3SecurityConfig {
             S3SecurityAuditSink auditSink,
             @Qualifier("s3Routes") RouterFunction<ServerResponse> s3Routes,
             ReactiveBucketService bucketService,
-            ObjectProvider<com.example.magrathea.reactive.application.service.ReactiveObjectService> objectServiceProvider) {
+            ObjectProvider<com.example.magrathea.reactive.application.service.ReactiveObjectService> objectServiceProvider,
+            ObjectProvider<com.example.magrathea.s3api.adapter.web.S3ObjectAclStore> aclStoreProvider,
+            S3SecurityProperties properties) {
+        if (properties != null && properties.getCredentials() != null) {
+            properties.getCredentials().forEach(cred ->
+                com.example.magrathea.s3api.adapter.web.S3AclSupport.registerCredentialPrincipal(cred.getPrincipal()));
+        }
         return new S3ReactiveAuthorizationManager(
-            authorizer, auditSink, s3Routes, bucketService, objectServiceProvider.getIfAvailable());
+            authorizer, auditSink, s3Routes, bucketService,
+            objectServiceProvider.getIfAvailable(),
+            aclStoreProvider.getIfAvailable());
     }
 
     @Bean

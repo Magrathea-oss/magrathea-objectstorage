@@ -84,6 +84,7 @@ public record ListObjectsV2Query(
             continuationToken, nextContinuationToken, startAfter, contents, commonPrefixes);
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record OwnerEntry(
         @JacksonXmlProperty(localName = "ID", namespace = S3_XML_NAMESPACE)
         String id,
@@ -91,6 +92,7 @@ public record ListObjectsV2Query(
         String displayName
     ) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ContentEntry(
         @JacksonXmlProperty(localName = "Key", namespace = S3_XML_NAMESPACE)
         String key,

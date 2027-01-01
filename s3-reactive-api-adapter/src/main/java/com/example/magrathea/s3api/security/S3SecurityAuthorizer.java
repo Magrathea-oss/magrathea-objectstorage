@@ -34,6 +34,27 @@ public final class S3SecurityAuthorizer {
         return policyStore;
     }
 
+    public boolean hasExplicitNonWildcardAllow(S3IamPolicyEngine.PolicyEvalContext ctx) {
+        for (String jsonPolicy : applicablePrincipalPolicies(ctx)) {
+            if (S3IamPolicyEngine.evaluateIamPolicy(jsonPolicy, ctx) == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW) {
+                return true;
+            }
+        }
+        String principal = ctx.principal();
+        String action = ctx.action();
+        String bucket = ctx.bucket();
+        String key = ctx.key();
+        if (properties.getAllowRules().stream()
+                .filter(rule -> !"*".equals(rule.getBucket()))
+                .anyMatch(rule -> rule.matches(principal, action, bucket, key))) {
+            return true;
+        }
+        return policyRules().stream()
+            .filter(DurableS3SecurityPolicyStore.PolicyRule::allow)
+            .filter(rule -> !"*".equals(rule.bucket()))
+            .anyMatch(rule -> rule.matches(principal, action, bucket, key));
+    }
+
     public boolean hasAnyTagConditionPolicies() {
         Map<String, String> policies = properties.getPrincipalPolicies();
         if (policies == null || policies.isEmpty()) {

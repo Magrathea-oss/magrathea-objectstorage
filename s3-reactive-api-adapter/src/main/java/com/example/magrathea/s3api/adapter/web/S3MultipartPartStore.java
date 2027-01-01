@@ -77,8 +77,15 @@ public class S3MultipartPartStore {
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CompletedUploadRecord> completedUploadsById =
             new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, UploadOwnershipAcl> uploadOwnershipAclById =
+            new ConcurrentHashMap<>();
 
     public record CompletedUploadRecord(String bucket, String key, String etag, String versionId) {}
+
+    public record UploadOwnershipAcl(
+            S3AclSupport.CanonicalIdentity initiator,
+            S3AclSupport.CanonicalIdentity owner,
+            S3AclSupport.AclPolicy aclPolicy) {}
 
     protected S3MultipartPartStore() {
         this.root = null;
@@ -251,6 +258,18 @@ public class S3MultipartPartStore {
         return uploadId == null
             ? Optional.empty()
             : Optional.ofNullable(completedUploadsById.get(uploadId.value()));
+    }
+
+    public void recordUploadOwnershipAcl(UploadId uploadId, UploadOwnershipAcl record) {
+        if (uploadId != null && record != null) {
+            uploadOwnershipAclById.put(uploadId.value(), record);
+        }
+    }
+
+    public Optional<UploadOwnershipAcl> resolveUploadOwnershipAcl(UploadId uploadId) {
+        return uploadId == null
+            ? Optional.empty()
+            : Optional.ofNullable(uploadOwnershipAclById.get(uploadId.value()));
     }
 
     /**

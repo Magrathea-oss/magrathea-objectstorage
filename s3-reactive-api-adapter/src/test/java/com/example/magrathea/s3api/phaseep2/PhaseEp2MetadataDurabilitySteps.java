@@ -243,6 +243,8 @@ public class PhaseEp2MetadataDurabilitySteps {
         Files.createDirectories(root.resolve("metadata/manifests"));
         Files.createDirectories(root.resolve("metadata/content-address-index"));
         Files.createDirectories(root.resolve("metadata/s3-object-references"));
+        Files.createDirectories(root.resolve("metadata/s3-object-references/.lsm-primary"));
+        Files.createDirectories(root.resolve("metadata/s3-object-references/.lsm-secondary"));
         Files.createDirectories(root.resolve("metadata/s3-object-acls"));
     }
 
