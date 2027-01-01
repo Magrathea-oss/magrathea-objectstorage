@@ -270,6 +270,21 @@ public class S3SecurityConfig {
     }
 
     @Bean
+    @Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 5)
+    @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
+    public org.springframework.web.server.WebFilter s3BrowserPostSecurityAttributesWebFilter(
+            S3CredentialStore credentialStore,
+            S3SecurityProperties properties,
+            S3SecurityAuthorizer authorizer) {
+        return (exchange, chain) -> {
+            exchange.getAttributes().put("magrathea.s3.post.credentialStore", credentialStore);
+            exchange.getAttributes().put("magrathea.s3.post.securityProperties", properties);
+            exchange.getAttributes().put("magrathea.s3.post.securityAuthorizer", authorizer);
+            return chain.filter(exchange);
+        };
+    }
+
+    @Bean
     public S3ServerSideEncryptionWebFilter s3ServerSideEncryptionWebFilter(
             S3SecurityProperties properties,
             ObjectProvider<S3SecurityAuditSink> auditSinkProvider,

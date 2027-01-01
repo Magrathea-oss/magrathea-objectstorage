@@ -124,10 +124,17 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
             return false;
         }
         var qp = req.getQueryParams();
-        return !qp.containsKey("X-Amz-Algorithm")
-            && !qp.containsKey("X-Amz-Signature")
-            && !qp.containsKey("X-Amz-Credential")
-            && !qp.containsKey("AWSAccessKeyId");
+        for (String key : qp.keySet()) {
+            String lower = key.toLowerCase(java.util.Locale.ROOT);
+            if ("x-amz-algorithm".equals(lower)
+                    || "x-amz-signature".equals(lower)
+                    || "x-amz-credential".equals(lower)
+                    || "awsaccesskeyid".equals(lower)
+                    || "signature".equals(lower)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Mono<Void> recordPublicAccessBlockDeny(ServerWebExchange exchange) {

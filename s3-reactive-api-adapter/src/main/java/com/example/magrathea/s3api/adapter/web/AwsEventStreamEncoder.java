@@ -59,6 +59,27 @@ public final class AwsEventStreamEncoder {
         return encodeFrame(statsHeaders, statsXml.getBytes(StandardCharsets.UTF_8));
     }
 
+    public static byte[] encodeProgressFrame(long bytesScanned, long bytesReturned) {
+        String progressXml = "<Progress xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
+            + "<BytesScanned>" + bytesScanned + "</BytesScanned>"
+            + "<BytesProcessed>" + bytesScanned + "</BytesProcessed>"
+            + "<BytesReturned>" + bytesReturned + "</BytesReturned>"
+            + "</Progress>";
+        Map<String, String> progressHeaders = new LinkedHashMap<>();
+        progressHeaders.put(":message-type", "event");
+        progressHeaders.put(":event-type", "Progress");
+        progressHeaders.put(":content-type", "text/xml");
+        return encodeFrame(progressHeaders, progressXml.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static byte[] encodeErrorFrame(String errorCode, String errorMessage) {
+        Map<String, String> errorHeaders = new LinkedHashMap<>();
+        errorHeaders.put(":message-type", "error");
+        errorHeaders.put(":error-code", errorCode != null ? errorCode : "ProcessingTimeError");
+        errorHeaders.put(":error-message", errorMessage != null ? errorMessage : "S3 Select processing error");
+        return encodeFrame(errorHeaders, new byte[0]);
+    }
+
     public static byte[] encodeEndFrame() {
         Map<String, String> endHeaders = new LinkedHashMap<>();
         endHeaders.put(":message-type", "event");

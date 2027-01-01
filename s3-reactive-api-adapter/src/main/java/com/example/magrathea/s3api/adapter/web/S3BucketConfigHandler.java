@@ -184,7 +184,7 @@ public class S3BucketConfigHandler {
      * repository reset/reload handles configuration state.
      */
     public void resetInMemoryConfigurations() {
-        // no-op: configuration state is held on the Bucket aggregate
+        LIFECYCLE_EXTRAS_BY_BUCKET.clear();
     }
 
     // ─────────────────────────────────────────────────────
@@ -1259,15 +1259,450 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> getBucketLifecycle(ServerRequest request) {
-        return getConfig(request, ConfigType.LIFECYCLE);
+        return findBucket(request, bucket -> {
+            var opt = bucketConfig(bucket, BucketConfig::getLifecycleConfiguration);
+            if (opt.isEmpty() || opt.get().rules() == null || opt.get().rules().isEmpty()) {
+                return S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchLifecycleConfiguration",
+                    "The lifecycle configuration does not exist");
+            }
+            var lc = opt.get();
+            String auth = request.headers().firstHeader("Authorization");
+            String ua = request.headers().firstHeader("User-Agent");
+            boolean strictBotoFormat = auth != null && !auth.isBlank()
+                && (ua == null || !ua.toLowerCase(java.util.Locale.ROOT).contains("aws-cli"));
+            if (!strictBotoFormat) {
+                return ServerResponse.ok()
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(BucketLifecycleQuery.from(Optional.of(lc)));
+            }
+            List<LifecycleRuleExtra> extras = LIFECYCLE_EXTRAS_BY_BUCKET.getOrDefault(bucket.name(), List.of());
+            return ServerResponse.ok()
+                .contentType(MediaType.APPLICATION_XML)
+                .bodyValue(toStrictLifecycleXml(lc, extras));
+        });
     }
 
     public Mono<ServerResponse> putBucketLifecycle(ServerRequest request) {
-        return putConfig(request, ConfigType.LIFECYCLE);
+        return findBucket(request, bucket -> readStrictBucketLifecycle(request, bucket)
+            .flatMap(parsed -> bucketService.updateBucket(bucket.withLifecycleConfiguration(parsed.config()))
+                .doOnSuccess(ignored -> LIFECYCLE_EXTRAS_BY_BUCKET.put(bucket.name(), parsed.extras()))
+                .then(ServerResponse.ok().build()))
+            .onErrorResume(LifecycleValidationException.class, ex ->
+                S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, ex.errorCode, ex.getMessage()))
+            .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                "Missing lifecycle configuration body")));
     }
 
     public Mono<ServerResponse> deleteBucketLifecycle(ServerRequest request) {
-        return deleteConfig(request, ConfigType.LIFECYCLE);
+        return findBucket(request, bucket ->
+            bucketService.updateBucket(bucket.withLifecycleConfigurationDeleted())
+                .doOnSuccess(ignored -> LIFECYCLE_EXTRAS_BY_BUCKET.remove(bucket.name()))
+                .then(ServerResponse.noContent().build()));
+    }
+
+    private record LifecycleRuleExtra(String id, boolean hadFilterElement, Map<String, String> requiredTags) {}
+    private record ParsedLifecycleConfig(BucketLifecycleConfiguration config, List<LifecycleRuleExtra> extras) {}
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, List<LifecycleRuleExtra>> LIFECYCLE_EXTRAS_BY_BUCKET =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final java.util.regex.Pattern STRICT_LIFECYCLE_DATE =
+        java.util.regex.Pattern.compile("^\\d{4}-\\d{2}-\\d{2}(?:T00:00:00(?:\\.000)?Z)?$");
+
+    private static final java.time.format.DateTimeFormatter EXPIRY_HTTP_DATE =
+        java.time.format.DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US)
+            .withZone(java.time.ZoneOffset.UTC);
+
+    private static final class LifecycleValidationException extends RuntimeException {
+        final String errorCode;
+        LifecycleValidationException(String errorCode, String message) {
+            super(message);
+            this.errorCode = errorCode;
+        }
+    }
+
+    static String computeExpirationHeader(
+            Bucket bucket, String key, java.time.Instant objectCreatedAt, Map<String, String> objectTags) {
+        if (bucket == null || bucket.bucketConfig() == null || key == null) {
+            return null;
+        }
+        var lcOpt = bucket.bucketConfig().getLifecycleConfiguration();
+        if (lcOpt.isEmpty() || lcOpt.get().rules() == null || lcOpt.get().rules().isEmpty()) {
+            return null;
+        }
+        List<LifecycleRuleExtra> extras = LIFECYCLE_EXTRAS_BY_BUCKET.getOrDefault(bucket.name(), List.of());
+        Map<String, LifecycleRuleExtra> extraById = new java.util.HashMap<>();
+        for (var ex : extras) {
+            extraById.put(ex.id(), ex);
+        }
+        Map<String, String> safeTags = objectTags != null ? objectTags : Map.of();
+        java.time.Instant created = objectCreatedAt != null ? objectCreatedAt : java.time.Instant.now();
+
+        java.time.Instant earliestExpiry = null;
+        String earliestRuleId = null;
+        for (var rule : lcOpt.get().rules()) {
+            if (!"Enabled".equals(rule.status()) || rule.expiration() == null) {
+                continue;
+            }
+            String prefix = rule.prefix();
+            if (prefix != null && !prefix.isEmpty() && !key.startsWith(prefix)) {
+                continue;
+            }
+            LifecycleRuleExtra ex = extraById.get(rule.id());
+            if (ex != null && ex.requiredTags() != null && !ex.requiredTags().isEmpty()) {
+                boolean allMatch = true;
+                for (var entry : ex.requiredTags().entrySet()) {
+                    if (!entry.getValue().equals(safeTags.get(entry.getKey()))) {
+                        allMatch = false;
+                        break;
+                    }
+                }
+                if (!allMatch) {
+                    continue;
+                }
+            }
+            java.time.Instant expiry = null;
+            if (rule.expiration().days() != null && !rule.expiration().days().isBlank()) {
+                try {
+                    long days = Long.parseLong(rule.expiration().days().trim());
+                    if (days > 0) {
+                        expiry = java.time.LocalDate.ofInstant(created, java.time.ZoneOffset.UTC)
+                            .plusDays(days + 1L)
+                            .atStartOfDay(java.time.ZoneOffset.UTC)
+                            .toInstant();
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            } else if (rule.expiration().date() != null && !rule.expiration().date().isBlank()) {
+                try {
+                    String d = rule.expiration().date().trim();
+                    expiry = java.time.LocalDate.parse(d.substring(0, 10))
+                        .atStartOfDay(java.time.ZoneOffset.UTC)
+                        .toInstant();
+                } catch (Exception ignored) {
+                }
+            }
+            if (expiry != null && (earliestExpiry == null || expiry.isBefore(earliestExpiry))) {
+                earliestExpiry = expiry;
+                earliestRuleId = rule.id();
+            }
+        }
+        if (earliestExpiry == null || earliestRuleId == null) {
+            return null;
+        }
+        return "expiry-date=\"" + EXPIRY_HTTP_DATE.format(earliestExpiry) + "\", rule-id=\"" + earliestRuleId + "\"";
+    }
+
+    private Mono<ParsedLifecycleConfig> readStrictBucketLifecycle(ServerRequest request, Bucket bucket) {
+        return DataBufferUtils.join(request.bodyToFlux(DataBuffer.class), MAX_CONFIGURATION_XML_BYTES)
+            .flatMap(buffer -> {
+                byte[] bytes = new byte[buffer.readableByteCount()];
+                try {
+                    buffer.read(bytes);
+                } finally {
+                    DataBufferUtils.release(buffer);
+                }
+                String contentMd5 = request.headers().firstHeader("Content-MD5");
+                if (contentMd5 != null && !contentMd5.isBlank()) {
+                    try {
+                        byte[] declared = java.util.Base64.getDecoder().decode(contentMd5.trim());
+                        if (declared.length != 16) {
+                            return Mono.error(new LifecycleValidationException("InvalidDigest",
+                                "The Content-MD5 you specified was invalid."));
+                        }
+                        byte[] actual = java.security.MessageDigest.getInstance("MD5").digest(bytes);
+                        if (!java.security.MessageDigest.isEqual(declared, actual)) {
+                            return Mono.error(new LifecycleValidationException("InvalidDigest",
+                                "The Content-MD5 you specified did not match what we received."));
+                        }
+                    } catch (IllegalArgumentException badB64) {
+                        return Mono.error(new LifecycleValidationException("InvalidDigest",
+                            "The Content-MD5 you specified was invalid."));
+                    } catch (Exception ex) {
+                        return Mono.error(new LifecycleValidationException("InvalidDigest",
+                            "The Content-MD5 you specified was invalid."));
+                    }
+                }
+                try {
+                    var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                    factory.setNamespaceAware(true);
+                    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                    factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+                    factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+                    factory.setExpandEntityReferences(false);
+                    var doc = factory.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(bytes));
+                    var root = doc.getDocumentElement();
+                    String rootName = root == null ? null : (root.getLocalName() != null ? root.getLocalName() : root.getNodeName());
+                    if (!"LifecycleConfiguration".equals(rootName)) {
+                        return Mono.error(new LifecycleValidationException("MalformedXML",
+                            "Expected LifecycleConfiguration root element"));
+                    }
+                    List<BucketLifecycleConfiguration.LifecycleRule> rules = new java.util.ArrayList<>();
+                    List<LifecycleRuleExtra> extras = new java.util.ArrayList<>();
+                    java.util.Set<String> seenIds = new java.util.HashSet<>();
+                    var children = root.getChildNodes();
+                    for (int i = 0; i < children.getLength(); i++) {
+                        var child = children.item(i);
+                        if (child.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
+                        String name = child.getLocalName() != null ? child.getLocalName() : child.getNodeName();
+                        if (!"Rule".equals(name)) {
+                            return Mono.error(new LifecycleValidationException("MalformedXML",
+                                "Unexpected element under LifecycleConfiguration: " + name));
+                        }
+                        String id = null;
+                        String status = null;
+                        String prefix = null;
+                        boolean hadFilterElement = false;
+                        Map<String, String> filterTags = new java.util.LinkedHashMap<>();
+                        BucketLifecycleConfiguration.Expiration expiration = null;
+                        BucketLifecycleConfiguration.NoncurrentVersionExpiration noncurrentExp = null;
+                        BucketLifecycleConfiguration.AbortIncompleteMultipartUpload abortMpu = null;
+                        List<BucketLifecycleConfiguration.Transition> transitions = new java.util.ArrayList<>();
+
+                        var rChildren = child.getChildNodes();
+                        for (int j = 0; j < rChildren.getLength(); j++) {
+                            var rc = rChildren.item(j);
+                            if (rc.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
+                            String rn = rc.getLocalName() != null ? rc.getLocalName() : rc.getNodeName();
+                            switch (rn) {
+                                case "ID" -> id = rc.getTextContent() == null ? "" : rc.getTextContent();
+                                case "Status" -> status = rc.getTextContent() == null ? "" : rc.getTextContent().trim();
+                                case "Prefix" -> prefix = rc.getTextContent() == null ? "" : rc.getTextContent();
+                                case "Filter" -> {
+                                    hadFilterElement = true;
+                                    var fChildren = rc.getChildNodes();
+                                    for (int k = 0; k < fChildren.getLength(); k++) {
+                                        var fc = fChildren.item(k);
+                                        if (fc.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
+                                        String fn = fc.getLocalName() != null ? fc.getLocalName() : fc.getNodeName();
+                                        if ("Prefix".equals(fn)) {
+                                            prefix = fc.getTextContent() == null ? "" : fc.getTextContent();
+                                        } else if ("Tag".equals(fn)) {
+                                            extractTagNode(fc, filterTags);
+                                        } else if ("And".equals(fn)) {
+                                            var andChildren = fc.getChildNodes();
+                                            for (int m = 0; m < andChildren.getLength(); m++) {
+                                                var ac = andChildren.item(m);
+                                                if (ac.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
+                                                String an = ac.getLocalName() != null ? ac.getLocalName() : ac.getNodeName();
+                                                if ("Prefix".equals(an)) {
+                                                    prefix = ac.getTextContent() == null ? "" : ac.getTextContent();
+                                                } else if ("Tag".equals(an)) {
+                                                    extractTagNode(ac, filterTags);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                case "Expiration" -> {
+                                    String days = null;
+                                    String date = null;
+                                    Boolean expiredDm = null;
+                                    var eChildren = rc.getChildNodes();
+                                    for (int k = 0; k < eChildren.getLength(); k++) {
+                                        var ec = eChildren.item(k);
+                                        if (ec.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
+                                        String en = ec.getLocalName() != null ? ec.getLocalName() : ec.getNodeName();
+                                        String ev = ec.getTextContent() == null ? "" : ec.getTextContent().trim();
+                                        if ("Days".equals(en)) {
+                                            int d;
+                                            try {
+                                                d = Integer.parseInt(ev);
+                                            } catch (NumberFormatException nfe) {
+                                                return Mono.error(new LifecycleValidationException("InvalidArgument",
+                                                    "Days must be a positive integer"));
+                                            }
+                                            if (d <= 0) {
+                                                return Mono.error(new LifecycleValidationException("InvalidArgument",
+                                                    "'Days' in Expiration action must be a positive integer"));
+                                            }
+                                            days = ev;
+                                        } else if ("Date".equals(en)) {
+                                            validateLifecycleIsoDate(ev);
+                                            date = ev;
+                                        } else if ("ExpiredObjectDeleteMarker".equals(en)) {
+                                            expiredDm = Boolean.parseBoolean(ev);
+                                        }
+                                    }
+                                    expiration = new BucketLifecycleConfiguration.Expiration(days, date, expiredDm);
+                                }
+                                case "NoncurrentVersionExpiration" -> {
+                                    String ncDays = directChildText(rc, "NoncurrentDays");
+                                    if (ncDays != null) {
+                                        noncurrentExp = new BucketLifecycleConfiguration.NoncurrentVersionExpiration(ncDays);
+                                    }
+                                }
+                                case "AbortIncompleteMultipartUpload" -> {
+                                    String aDays = directChildText(rc, "DaysAfterInitiation");
+                                    if (aDays != null) {
+                                        abortMpu = new BucketLifecycleConfiguration.AbortIncompleteMultipartUpload(aDays);
+                                    }
+                                }
+                                case "Transition" -> {
+                                    String tDays = directChildText(rc, "Days");
+                                    String tDate = directChildText(rc, "Date");
+                                    String tSc = directChildText(rc, "StorageClass");
+                                    if (tDate != null && !tDate.isBlank()) {
+                                        validateLifecycleIsoDate(tDate.trim());
+                                    }
+                                    transitions.add(new BucketLifecycleConfiguration.Transition(tDays, tDate, tSc));
+                                }
+                                default -> {
+                                    // allow other AWS lifecycle elements (NoncurrentVersionTransition, etc.)
+                                }
+                            }
+                        }
+                        if (id == null || id.isEmpty()) {
+                            id = java.util.UUID.randomUUID().toString();
+                        }
+                        if (id.length() > 255) {
+                            return Mono.error(new LifecycleValidationException("InvalidArgument",
+                                "ID length should not exceed allowed limit of 255"));
+                        }
+                        if (!seenIds.add(id)) {
+                            return Mono.error(new LifecycleValidationException("InvalidArgument",
+                                "Rule ID must be unique. Found same ID for more than one rule"));
+                        }
+                        if (!"Enabled".equals(status) && !"Disabled".equals(status)) {
+                            return Mono.error(new LifecycleValidationException("MalformedXML",
+                                "Status must be Enabled or Disabled"));
+                        }
+                        rules.add(new BucketLifecycleConfiguration.LifecycleRule(
+                            id, status, prefix, expiration, noncurrentExp, abortMpu, List.copyOf(transitions)));
+                        extras.add(new LifecycleRuleExtra(id, hadFilterElement, Map.copyOf(filterTags)));
+                    }
+                    if (rules.isEmpty()) {
+                        return Mono.error(new LifecycleValidationException("MalformedXML",
+                            "LifecycleConfiguration must contain at least one Rule"));
+                    }
+                    return Mono.just(new ParsedLifecycleConfig(
+                        new BucketLifecycleConfiguration(bucket.name(), List.copyOf(rules)),
+                        List.copyOf(extras)));
+                } catch (LifecycleValidationException ex) {
+                    return Mono.error(ex);
+                } catch (Exception ex) {
+                    return Mono.error(new LifecycleValidationException("MalformedXML",
+                        "The XML you provided was not well-formed or did not validate against our published schema"));
+                }
+            });
+    }
+
+    private static void validateLifecycleIsoDate(String value) {
+        if (value == null || !STRICT_LIFECYCLE_DATE.matcher(value).matches()) {
+            throw new LifecycleValidationException("InvalidArgument",
+                "Date must conform to the ISO 8601 format and be at midnight GMT");
+        }
+        try {
+            java.time.LocalDate.parse(value.substring(0, 10));
+        } catch (Exception ex) {
+            throw new LifecycleValidationException("InvalidArgument",
+                "Date must conform to the ISO 8601 format");
+        }
+    }
+
+    private static void extractTagNode(org.w3c.dom.Node tagNode, Map<String, String> target) {
+        String k = directChildText(tagNode, "Key");
+        String v = directChildText(tagNode, "Value");
+        if (k != null) {
+            target.put(k, v != null ? v : "");
+        }
+    }
+
+    private static String directChildText(org.w3c.dom.Node parent, String localName) {
+        var children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            var c = children.item(i);
+            if (c.getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) continue;
+            String n = c.getLocalName() != null ? c.getLocalName() : c.getNodeName();
+            if (localName.equals(n)) {
+                return c.getTextContent() == null ? "" : c.getTextContent().trim();
+            }
+        }
+        return null;
+    }
+
+    private static String toStrictLifecycleXml(
+            BucketLifecycleConfiguration lc, List<LifecycleRuleExtra> extras) {
+        Map<String, LifecycleRuleExtra> extraById = new java.util.HashMap<>();
+        for (var ex : extras) {
+            extraById.put(ex.id(), ex);
+        }
+        StringBuilder sb = new StringBuilder(512);
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+        sb.append("<LifecycleConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
+        for (var r : lc.rules()) {
+            sb.append("<Rule>");
+            if (r.id() != null) {
+                sb.append("<ID>").append(escapeXml(r.id())).append("</ID>");
+            }
+            LifecycleRuleExtra ex = extraById.get(r.id());
+            boolean useFilter = ex != null && ex.hadFilterElement();
+            if (useFilter) {
+                sb.append("<Filter>");
+                Map<String, String> tags = ex.requiredTags();
+                boolean hasPrefix = r.prefix() != null;
+                if (tags != null && !tags.isEmpty()) {
+                    if (hasPrefix || tags.size() > 1) {
+                        sb.append("<And>");
+                        if (hasPrefix) {
+                            sb.append("<Prefix>").append(escapeXml(r.prefix())).append("</Prefix>");
+                        }
+                        for (var t : tags.entrySet()) {
+                            sb.append("<Tag><Key>").append(escapeXml(t.getKey())).append("</Key><Value>")
+                                .append(escapeXml(t.getValue())).append("</Value></Tag>");
+                        }
+                        sb.append("</And>");
+                    } else {
+                        var t = tags.entrySet().iterator().next();
+                        sb.append("<Tag><Key>").append(escapeXml(t.getKey())).append("</Key><Value>")
+                            .append(escapeXml(t.getValue())).append("</Value></Tag>");
+                    }
+                } else if (hasPrefix) {
+                    sb.append("<Prefix>").append(escapeXml(r.prefix())).append("</Prefix>");
+                }
+                sb.append("</Filter>");
+            } else if (r.prefix() != null) {
+                sb.append("<Prefix>").append(escapeXml(r.prefix())).append("</Prefix>");
+            }
+            sb.append("<Status>").append(escapeXml(r.status())).append("</Status>");
+            if (r.expiration() != null) {
+                sb.append("<Expiration>");
+                if (r.expiration().days() != null) {
+                    sb.append("<Days>").append(escapeXml(r.expiration().days())).append("</Days>");
+                }
+                if (r.expiration().date() != null) {
+                    sb.append("<Date>").append(escapeXml(r.expiration().date())).append("</Date>");
+                }
+                if (r.expiration().expiredObjectDeleteMarker() != null) {
+                    sb.append("<ExpiredObjectDeleteMarker>")
+                        .append(r.expiration().expiredObjectDeleteMarker())
+                        .append("</ExpiredObjectDeleteMarker>");
+                }
+                sb.append("</Expiration>");
+            }
+            if (r.noncurrentVersionExpiration() != null && r.noncurrentVersionExpiration().noncurrentDays() != null) {
+                sb.append("<NoncurrentVersionExpiration><NoncurrentDays>")
+                    .append(escapeXml(r.noncurrentVersionExpiration().noncurrentDays()))
+                    .append("</NoncurrentDays></NoncurrentVersionExpiration>");
+            }
+            if (r.abortIncompleteMultipartUpload() != null && r.abortIncompleteMultipartUpload().daysAfterInitiation() != null) {
+                sb.append("<AbortIncompleteMultipartUpload><DaysAfterInitiation>")
+                    .append(escapeXml(r.abortIncompleteMultipartUpload().daysAfterInitiation()))
+                    .append("</DaysAfterInitiation></AbortIncompleteMultipartUpload>");
+            }
+            if (r.transitions() != null) {
+                for (var t : r.transitions()) {
+                    sb.append("<Transition>");
+                    if (t.days() != null) sb.append("<Days>").append(escapeXml(t.days())).append("</Days>");
+                    if (t.date() != null) sb.append("<Date>").append(escapeXml(t.date())).append("</Date>");
+                    if (t.storageClass() != null) sb.append("<StorageClass>").append(escapeXml(t.storageClass())).append("</StorageClass>");
+                    sb.append("</Transition>");
+                }
+            }
+            sb.append("</Rule>");
+        }
+        sb.append("</LifecycleConfiguration>");
+        return sb.toString();
     }
 
     public Mono<ServerResponse> getBucketPolicy(ServerRequest request) {

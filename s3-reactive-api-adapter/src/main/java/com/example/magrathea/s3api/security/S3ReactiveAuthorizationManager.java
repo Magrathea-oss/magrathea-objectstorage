@@ -104,6 +104,23 @@ public final class S3ReactiveAuthorizationManager
     @Override
     public Mono<AuthorizationResult> authorize(Mono<Authentication> authentication,
                                                 AuthorizationContext context) {
+        var req = context.getExchange().getRequest();
+        if (org.springframework.http.HttpMethod.POST.equals(req.getMethod())) {
+            String p = req.getPath().pathWithinApplication().value();
+            if ("/".equals(p)) {
+                return Mono.just(new AuthorizationDecision(true));
+            }
+            String ct = req.getHeaders().getFirst("Content-Type");
+            if (ct != null && ct.toLowerCase(java.util.Locale.ROOT).startsWith("multipart/form-data")) {
+                String trimmed = p.startsWith("/") ? p.substring(1) : p;
+                if (trimmed.endsWith("/")) {
+                    trimmed = trimmed.substring(0, trimmed.length() - 1);
+                }
+                if (!trimmed.isEmpty() && trimmed.indexOf('/') < 0) {
+                    return Mono.just(new AuthorizationDecision(true));
+                }
+            }
+        }
         return authentication
             .filter(Authentication::isAuthenticated)
             .filter(S3AuthenticationToken.class::isInstance)

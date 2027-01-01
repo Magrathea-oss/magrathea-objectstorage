@@ -99,6 +99,7 @@ public class S3PathRouter {
             .GET("/", accept(APPLICATION_JSON),
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsJson))
             .GET("/", iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsXml))
+            .POST("/", S3PathRouter::rootPostMethodNotAllowed)
             .POST("/WriteGetObjectResponse", objectOperations::writeGetObjectResponse);
 
         // Support both "/{bucket}" (AWS SDKs) and "/{bucket}/" (minio-go, warp, mc, rclone, restic)
@@ -312,7 +313,19 @@ public class S3PathRouter {
             .POST(bp, queryParam("delete", v -> true),
                 iam("s3:DeleteObject", BUCKET, objectOperations::deleteObjects))
             .POST(bp, queryParam("session", v -> true), sessionHandler::createSession)
+            .POST(bp, headers(h -> {
+                String ct = h.firstHeader("Content-Type");
+                return ct != null && ct.toLowerCase(java.util.Locale.ROOT).startsWith("multipart/form-data");
+            }), objectOperations::postObject)
             .route(path(bp), S3PathRouter::bucketRequestNotFound);
+    }
+
+    private static reactor.core.publisher.Mono<ServerResponse> rootPostMethodNotAllowed(
+            org.springframework.web.reactive.function.server.ServerRequest request) {
+        return ServerResponse.status(HttpStatus.METHOD_NOT_ALLOWED)
+            .header("Allow", "GET")
+            .contentType(MediaType.APPLICATION_XML)
+            .bodyValue(ErrorQuery.from("MethodNotAllowed", "The specified method is not allowed against this resource."));
     }
 
     private static reactor.core.publisher.Mono<ServerResponse> unsupportedObjectLevelSubresource(

@@ -685,7 +685,16 @@ public class S3MultipartHandler {
                         if (rec.versionId() != null && !rec.versionId().isBlank()) {
                             resp.header("x-amz-version-id", rec.versionId());
                         }
-                        return resp.bodyValue(CompleteMultipartUploadQuery.from(bucket, key, rec.etag()));
+                        if (rec.checksumValue() != null) {
+                            resp.header(
+                                "x-amz-checksum-" + rec.checksumValue().algorithm().apiName(),
+                                rec.checksumValue().base64Value());
+                            if (rec.checksumType() != null && !rec.checksumType().isBlank()) {
+                                resp.header("x-amz-checksum-type", rec.checksumType());
+                            }
+                        }
+                        return resp.bodyValue(buildCompleteMultipartQuery(
+                            bucket, key, rec.etag(), rec.checksumValue(), rec.checksumType()));
                     }
                     String destIfMatch = request.headers().firstHeader("If-Match");
                     String destIfNoneMatch = request.headers().firstHeader("If-None-Match");
@@ -738,8 +747,19 @@ public class S3MultipartHandler {
                             var destSseCOpt = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
                                 .destinationCustomerKey(request);
                             var uploadChecksumAlgoOpt = partStore.resolveUploadChecksumAlgorithm(uploadId);
-                            var compositeChecksum = computeCompositeMultipartChecksum(
-                                uploadId, sortedParts, uploadChecksumAlgoOpt.orElse(null));
+                            var csResult = computeAndValidateMultipartChecksum(
+                                request, uploadId, sortedParts, requestedParts, uploadChecksumAlgoOpt.orElse(null));
+                            if (csResult.error() != null) {
+                                return csResult.error();
+                            }
+                            var compositeChecksum = csResult.checksumValue();
+                            String checksumType = csResult.checksumType();
+                            if (checksumType != null && !checksumType.isBlank()) {
+                                objectMetadata.put("x-magrathea-internal-checksum-type", checksumType);
+                            }
+                            if (csResult.partChecksumsEncoded() != null && !csResult.partChecksumsEncoded().isBlank()) {
+                                objectMetadata.put("x-magrathea-internal-mp-part-cksums", csResult.partChecksumsEncoded());
+                            }
                             var objectChecksum = compositeChecksum != null
                                 ? ObjectChecksum.of(Set.of(compositeChecksum), uploadChecksumAlgoOpt.orElse(null))
                                 : ObjectChecksum.of(Set.of());
@@ -758,7 +778,7 @@ public class S3MultipartHandler {
                             Supplier<Flux<DataBuffer>> lazyFallbackStream = () -> Flux.fromIterable(sortedParts)
                                 .concatMap(part -> partStore.readPart(upload, part.partNumber()), 1);
                             var completed = upload.withCompleted();
-                            var result = buildCompleteMultipartQuery(bucket, key, finalEtag, compositeChecksum);
+                            var result = buildCompleteMultipartQuery(bucket, key, finalEtag, compositeChecksum, checksumType);
 
                             final long finalTotalSize = totalSize;
                             var recordedLock = partStore.resolveUploadObjectLock(uploadId);
@@ -861,7 +881,8 @@ public class S3MultipartHandler {
                                                     .then(multipartUploadService.saveUpload(completed))
                                                     .then(Mono.fromRunnable(() -> partStore.recordCompletedUpload(
                                                         uploadId, new S3MultipartPartStore.CompletedUploadRecord(
-                                                            bucket, key, finalEtag, saved.versionId()))))
+                                                            bucket, key, finalEtag, saved.versionId(),
+                                                            compositeChecksum, checksumType))))
                                                     .then(partStore.deleteUpload(upload))
                                                     .then(Mono.defer(() -> {
                                                         var response = ServerResponse.ok()
@@ -879,6 +900,9 @@ public class S3MultipartHandler {
                                                             response.header(
                                                                 "x-amz-checksum-" + compositeChecksum.algorithm().apiName(),
                                                                 compositeChecksum.base64Value());
+                                                            if (checksumType != null && !checksumType.isBlank()) {
+                                                                response.header("x-amz-checksum-type", checksumType);
+                                                            }
                                                         }
                                                         return response.bodyValue(result);
                                                     })));
@@ -917,6 +941,8 @@ public class S3MultipartHandler {
         S3AclSupport.CanonicalIdentity bucketOwner = resolveBucketOwnerIdentity(bucket);
         Flux<ListMultipartUploadsQuery.UploadEntry> entries = multipartUploadService.findByBucket(Bucket.Id.of(bucket))
             .filter(MultipartUpload::isActive)
+            .sort(java.util.Comparator.comparing((MultipartUpload u) -> u.key().key())
+                .thenComparing(MultipartUpload::initiated))
             .map(u -> {
                 var own = partStore.resolveUploadOwnershipAcl(u.uploadId()).orElse(null);
                 var initId = own != null && own.initiator() != null ? own.initiator() : bucketOwner;
@@ -990,9 +1016,17 @@ public class S3MultipartHandler {
         if ((ifMatch == null || ifMatch.isBlank()) && (ifNoneMatch == null || ifNoneMatch.isBlank())) {
             return Mono.empty();
         }
-        return objectService.getObject(targetKey)
+        return objectService.findLatestVersionEntry(targetKey)
             .map(java.util.Optional::of)
             .defaultIfEmpty(java.util.Optional.empty())
+            .flatMap(latestVerOpt -> {
+                if (latestVerOpt.isPresent() && latestVerOpt.get().deleteMarker()) {
+                    return Mono.just(java.util.Optional.<com.example.magrathea.objectstore.domain.aggregate.S3Object>empty());
+                }
+                return objectService.getObject(targetKey)
+                    .map(java.util.Optional::of)
+                    .defaultIfEmpty(java.util.Optional.empty());
+            })
             .flatMap(existingOpt -> {
                 if (ifNoneMatch != null && !ifNoneMatch.isBlank() && existingOpt.isPresent()) {
                     String existingEtag = existingOpt.get().etag();
@@ -1049,6 +1083,7 @@ public class S3MultipartHandler {
                 var children = nodes.item(i).getChildNodes();
                 String partNumber = null;
                 String etag = null;
+                var partChecksums = new java.util.LinkedHashMap<com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm, String>();
                 for (int j = 0; j < children.getLength(); j++) {
                     var child = children.item(j);
                     String childName = child.getLocalName() != null ? child.getLocalName() : child.getNodeName();
@@ -1056,12 +1091,22 @@ public class S3MultipartHandler {
                         partNumber = child.getTextContent();
                     } else if ("ETag".equals(childName)) {
                         etag = child.getTextContent();
+                    } else if ("ChecksumCRC32".equals(childName)) {
+                        partChecksums.put(com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32, child.getTextContent().trim());
+                    } else if ("ChecksumCRC32C".equals(childName)) {
+                        partChecksums.put(com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32C, child.getTextContent().trim());
+                    } else if ("ChecksumCRC64NVME".equals(childName)) {
+                        partChecksums.put(com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC64NVME, child.getTextContent().trim());
+                    } else if ("ChecksumSHA1".equals(childName)) {
+                        partChecksums.put(com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.SHA1, child.getTextContent().trim());
+                    } else if ("ChecksumSHA256".equals(childName)) {
+                        partChecksums.put(com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.SHA256, child.getTextContent().trim());
                     }
                 }
                 if (partNumber == null || partNumber.isBlank()) {
                     throw new IllegalArgumentException("PartNumber is required");
                 }
-                parts.add(new CompletePartSpec(Integer.parseInt(partNumber.trim()), etag));
+                parts.add(new CompletePartSpec(Integer.parseInt(partNumber.trim()), etag, Map.copyOf(partChecksums)));
             }
             return parts;
         } catch (IllegalArgumentException ex) {
@@ -1208,12 +1253,21 @@ public class S3MultipartHandler {
         }
     }
 
-    private com.example.magrathea.objectstore.domain.valueobject.ChecksumValue computeCompositeMultipartChecksum(
+    private record MultipartChecksumOutcome(
+        com.example.magrathea.objectstore.domain.valueobject.ChecksumValue checksumValue,
+        String checksumType,
+        String partChecksumsEncoded,
+        Mono<ServerResponse> error
+    ) {}
+
+    private MultipartChecksumOutcome computeAndValidateMultipartChecksum(
+            ServerRequest request,
             UploadId uploadId,
             List<com.example.magrathea.objectstore.domain.valueobject.UploadPart> sortedParts,
+            List<CompletePartSpec> requestedParts,
             String rawAlgorithm) {
         if (rawAlgorithm == null || rawAlgorithm.isBlank() || sortedParts == null || sortedParts.isEmpty()) {
-            return null;
+            return new MultipartChecksumOutcome(null, null, null, null);
         }
         com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm algo =
             switch (rawAlgorithm.trim().toUpperCase(java.util.Locale.ROOT)) {
@@ -1225,25 +1279,129 @@ public class S3MultipartHandler {
                 default -> null;
             };
         if (algo == null) {
-            return null;
+            return new MultipartChecksumOutcome(null, null, null, null);
         }
+        Map<Integer, CompletePartSpec> reqByPart = new java.util.HashMap<>();
+        if (requestedParts != null) {
+            for (var rp : requestedParts) {
+                reqByPart.put(rp.partNumber(), rp);
+            }
+        }
+        String declaredCompleteHeader = request.headers().firstHeader("x-amz-checksum-" + algo.apiName());
+        List<String> partB64s = new ArrayList<>();
         java.io.ByteArrayOutputStream concat = new java.io.ByteArrayOutputStream();
+        boolean allPartsRecorded = true;
         for (var p : sortedParts) {
             var partMap = partStore.resolvePartChecksums(uploadId, p.partNumber());
-            String b64 = partMap.get(algo);
-            if (b64 == null || b64.isBlank()) {
-                return null;
+            String recorded = partMap.get(algo);
+            var reqSpec = reqByPart.get(p.partNumber().value());
+            String submitted = reqSpec != null ? reqSpec.checksums().get(algo) : null;
+            if (recorded == null || recorded.isBlank()) {
+                allPartsRecorded = false;
+                break;
             }
-            concat.writeBytes(java.util.Base64.getDecoder().decode(b64.trim()));
+            if (submitted != null && !submitted.isBlank()) {
+                if (!recorded.equals(submitted)) {
+                    return new MultipartChecksumOutcome(null, null, null,
+                        xmlError(HttpStatus.BAD_REQUEST, "BadDigest",
+                            "Part " + p.partNumber().value() + " checksum does not match uploaded part"));
+                }
+            } else if (declaredCompleteHeader != null && !declaredCompleteHeader.isBlank()) {
+                return new MultipartChecksumOutcome(null, null, null,
+                    xmlError(HttpStatus.BAD_REQUEST, "BadDigest",
+                        "Part " + p.partNumber().value() + " checksum missing"));
+            }
+            partB64s.add(recorded);
+            concat.writeBytes(java.util.Base64.getDecoder().decode(recorded.trim()));
         }
-        String compositeB64 = S3DeclaredChecksumStreamValidator.computeBase64(algo, concat.toByteArray())
-            + "-" + sortedParts.size();
-        return new com.example.magrathea.objectstore.domain.valueobject.ChecksumValue(algo, compositeB64);
+        if (!allPartsRecorded) {
+            return new MultipartChecksumOutcome(null, null, null, null);
+        }
+        String reqChecksumType = request.headers().firstHeader("x-amz-checksum-type");
+        boolean isCrcAlgo = algo == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32
+            || algo == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32C
+            || algo == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC64NVME;
+        String checksumType;
+        if (reqChecksumType != null && !reqChecksumType.isBlank()) {
+            checksumType = reqChecksumType.trim().toUpperCase(java.util.Locale.ROOT);
+        } else if (isCrcAlgo && (declaredCompleteHeader == null || !declaredCompleteHeader.contains("-"))) {
+            checksumType = "FULL_OBJECT";
+        } else {
+            checksumType = "COMPOSITE";
+        }
+
+        String finalChecksumB64;
+        if ("FULL_OBJECT".equals(checksumType) && isCrcAlgo) {
+            finalChecksumB64 = computeFullObjectCrcBase64(algo, sortedParts, partB64s);
+        } else {
+            checksumType = "COMPOSITE";
+            finalChecksumB64 = S3DeclaredChecksumStreamValidator.computeBase64(algo, concat.toByteArray())
+                + "-" + sortedParts.size();
+        }
+
+        if (declaredCompleteHeader != null && !declaredCompleteHeader.isBlank()
+                && !finalChecksumB64.equals(declaredCompleteHeader.trim())) {
+            return new MultipartChecksumOutcome(null, null, null,
+                xmlError(HttpStatus.BAD_REQUEST, "BadDigest",
+                    "The " + algo.name() + " checksum you specified did not match the computed multipart checksum."));
+        }
+        String encodedParts = algo.name() + ":" + String.join(",", partB64s);
+        return new MultipartChecksumOutcome(
+            new com.example.magrathea.objectstore.domain.valueobject.ChecksumValue(algo, finalChecksumB64),
+            checksumType,
+            encodedParts,
+            null);
+    }
+
+    private static String computeFullObjectCrcBase64(
+            com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm algo,
+            List<com.example.magrathea.objectstore.domain.valueobject.UploadPart> sortedParts,
+            List<String> partB64s) {
+        if (algo == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC64NVME) {
+            long combined = bytesToLongBE(java.util.Base64.getDecoder().decode(partB64s.get(0)));
+            for (int i = 1; i < sortedParts.size(); i++) {
+                long partCrc = bytesToLongBE(java.util.Base64.getDecoder().decode(partB64s.get(i)));
+                combined = S3CrcCombine.crc64NvmeCombine(combined, partCrc, sortedParts.get(i).size());
+            }
+            return java.util.Base64.getEncoder().encodeToString(longToBytesBE(combined));
+        }
+        int combined = bytesToIntBE(java.util.Base64.getDecoder().decode(partB64s.get(0)));
+        for (int i = 1; i < sortedParts.size(); i++) {
+            int partCrc = bytesToIntBE(java.util.Base64.getDecoder().decode(partB64s.get(i)));
+            combined = (algo == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32)
+                ? S3CrcCombine.crc32Combine(combined, partCrc, sortedParts.get(i).size())
+                : S3CrcCombine.crc32cCombine(combined, partCrc, sortedParts.get(i).size());
+        }
+        return java.util.Base64.getEncoder().encodeToString(intToBytesBE(combined));
+    }
+
+    private static int bytesToIntBE(byte[] b) {
+        return ((b[0] & 0xFF) << 24) | ((b[1] & 0xFF) << 16) | ((b[2] & 0xFF) << 8) | (b[3] & 0xFF);
+    }
+
+    private static byte[] intToBytesBE(int v) {
+        return new byte[]{(byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v};
+    }
+
+    private static long bytesToLongBE(byte[] b) {
+        long r = 0L;
+        for (int i = 0; i < 8; i++) {
+            r = (r << 8) | (b[i] & 0xFFL);
+        }
+        return r;
+    }
+
+    private static byte[] longToBytesBE(long v) {
+        return new byte[]{
+            (byte) (v >>> 56), (byte) (v >>> 48), (byte) (v >>> 40), (byte) (v >>> 32),
+            (byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v
+        };
     }
 
     private static CompleteMultipartUploadQuery buildCompleteMultipartQuery(
             String bucket, String key, String etag,
-            com.example.magrathea.objectstore.domain.valueobject.ChecksumValue composite) {
+            com.example.magrathea.objectstore.domain.valueobject.ChecksumValue composite,
+            String checksumType) {
         if (composite == null) {
             return CompleteMultipartUploadQuery.from(bucket, key, etag);
         }
@@ -1253,10 +1411,14 @@ public class S3MultipartHandler {
             composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC32C ? composite.base64Value() : null,
             composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.CRC64NVME ? composite.base64Value() : null,
             composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.SHA1 ? composite.base64Value() : null,
-            composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.SHA256 ? composite.base64Value() : null
+            composite.algorithm() == com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm.SHA256 ? composite.base64Value() : null,
+            checksumType
         );
     }
 
-    private record CompletePartSpec(int partNumber, String etag) {
-    }
+    private record CompletePartSpec(
+        int partNumber,
+        String etag,
+        Map<com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm, String> checksums
+    ) {}
 }

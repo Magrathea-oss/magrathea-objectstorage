@@ -25,9 +25,11 @@ public record CompleteMultipartUploadQuery(
     @JacksonXmlProperty(localName = "ChecksumSHA1")
     String checksumSha1,
     @JacksonXmlProperty(localName = "ChecksumSHA256")
-    String checksumSha256
+    String checksumSha256,
+    @JacksonXmlProperty(localName = "ChecksumType")
+    String checksumType
 ) {
     public static CompleteMultipartUploadQuery from(String bucket, String key, String etag) {
-        return new CompleteMultipartUploadQuery(bucket, key, etag, null, null, null, null, null);
+        return new CompleteMultipartUploadQuery(bucket, key, etag, null, null, null, null, null, null);
     }
 }

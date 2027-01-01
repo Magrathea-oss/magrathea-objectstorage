@@ -37,7 +37,8 @@ public record GetObjectAttributesQuery(
         @JacksonXmlProperty(localName = "ChecksumCRC32C", namespace = S3_XML_NAMESPACE) String crc32c,
         @JacksonXmlProperty(localName = "ChecksumCRC64NVME", namespace = S3_XML_NAMESPACE) String crc64nvme,
         @JacksonXmlProperty(localName = "ChecksumSHA1", namespace = S3_XML_NAMESPACE) String sha1,
-        @JacksonXmlProperty(localName = "ChecksumSHA256", namespace = S3_XML_NAMESPACE) String sha256
+        @JacksonXmlProperty(localName = "ChecksumSHA256", namespace = S3_XML_NAMESPACE) String sha256,
+        @JacksonXmlProperty(localName = "ChecksumType", namespace = S3_XML_NAMESPACE) String checksumType
     ) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -104,13 +105,24 @@ public record GetObjectAttributesQuery(
                 else if (cv.algorithm() == ChecksumAlgorithm.SHA256) s256 = cv.base64Value();
             }
             if (c32 != null || c32c != null || c64 != null || s1 != null || s256 != null) {
-                checksumXml = new ChecksumXml(c32, c32c, c64, s1, s256);
+                String csType = obj.userMetadata() != null
+                    ? obj.userMetadata().get("x-magrathea-internal-checksum-type")
+                    : null;
+                checksumXml = new ChecksumXml(c32, c32c, c64, s1, s256, csType);
             }
         }
 
         ObjectPartsXml objectPartsXml = null;
         if (wantParts && obj.userMetadata() != null) {
             String rawParts = obj.userMetadata().get("x-magrathea-internal-mp-parts");
+            String rawPartCksums = obj.userMetadata().get("x-magrathea-internal-mp-part-cksums");
+            String partCksumAlgo = null;
+            String[] partCksumValues = null;
+            if (rawPartCksums != null && rawPartCksums.contains(":")) {
+                int colon = rawPartCksums.indexOf(':');
+                partCksumAlgo = rawPartCksums.substring(0, colon).trim().toUpperCase(java.util.Locale.ROOT);
+                partCksumValues = rawPartCksums.substring(colon + 1).split(",", -1);
+            }
             if (rawParts != null && !rawParts.isBlank()) {
                 String[] tokens = rawParts.split(",");
                 int totalParts = tokens.length;
@@ -128,7 +140,15 @@ public record GetObjectAttributesQuery(
                         break;
                     }
                     long partSize = Long.parseLong(tokens[i].trim());
-                    pageParts.add(new PartXml(pn, partSize, null, null, null, null, null));
+                    String pcVal = (partCksumValues != null && i < partCksumValues.length && !partCksumValues[i].isBlank())
+                        ? partCksumValues[i].trim() : null;
+                    pageParts.add(new PartXml(
+                        pn, partSize,
+                        "CRC32".equals(partCksumAlgo) ? pcVal : null,
+                        "CRC32C".equals(partCksumAlgo) ? pcVal : null,
+                        "CRC64NVME".equals(partCksumAlgo) ? pcVal : null,
+                        "SHA1".equals(partCksumAlgo) ? pcVal : null,
+                        "SHA256".equals(partCksumAlgo) ? pcVal : null));
                     lastIncluded = pn;
                 }
                 objectPartsXml = new ObjectPartsXml(

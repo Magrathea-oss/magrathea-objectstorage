@@ -84,7 +84,17 @@ public class S3MultipartPartStore {
     private final ConcurrentHashMap<String, java.util.Map<com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm, String>> partChecksumsByKey =
             new ConcurrentHashMap<>();
 
-    public record CompletedUploadRecord(String bucket, String key, String etag, String versionId) {}
+    public record CompletedUploadRecord(
+            String bucket,
+            String key,
+            String etag,
+            String versionId,
+            com.example.magrathea.objectstore.domain.valueobject.ChecksumValue checksumValue,
+            String checksumType) {
+        public CompletedUploadRecord(String bucket, String key, String etag, String versionId) {
+            this(bucket, key, etag, versionId, null, null);
+        }
+    }
 
     public record UploadEncryptionSpec(String mode, String sseAlgo, String kmsKeyId, String ssecKeyMd5B64) {
         public static final UploadEncryptionSpec NONE = new UploadEncryptionSpec("NONE", null, null, null);

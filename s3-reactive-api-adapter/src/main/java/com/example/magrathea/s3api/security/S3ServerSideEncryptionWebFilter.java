@@ -72,6 +72,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+        exchange.getAttributes().put(S3CustomerEncryptionSupport.KMS_SERVICE_ATTRIBUTE, keyManagementService);
         RequestResource resource = RequestResource.from(exchange);
         if (resource.bucket().isBlank() || resource.key().isBlank()) {
             return chain.filter(exchange);

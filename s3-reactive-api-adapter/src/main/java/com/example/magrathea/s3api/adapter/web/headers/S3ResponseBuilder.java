@@ -166,6 +166,12 @@ public final class S3ResponseBuilder {
                     builder.header("x-amz-checksum-" + cv.algorithm().apiName(), cv.base64Value());
                 }
             }
+            if (obj.userMetadata() != null) {
+                String csType = obj.userMetadata().get("x-magrathea-internal-checksum-type");
+                if (csType != null && !csType.isBlank()) {
+                    builder.header("x-amz-checksum-type", csType);
+                }
+            }
         }
         var sdkAlgo = checksum.sdkAlgorithm();
         if (sdkAlgo != null && !sdkAlgo.isBlank()) {

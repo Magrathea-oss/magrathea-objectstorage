@@ -85,8 +85,12 @@ public final class S3SigV4Verifier {
     public VerificationResult verify(ServerHttpRequest request) {
         String authorization = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         if (authorization == null || authorization.isBlank()) {
-            if (request.getQueryParams().containsKey("X-Amz-Algorithm")) {
+            Map<String, List<String>> query = decodeRawQueryParams(request);
+            if (firstParam(query, "X-Amz-Algorithm") != null) {
                 return verifyPresignedQuery(request);
+            }
+            if (firstParam(query, "AWSAccessKeyId") != null || firstParam(query, "Signature") != null) {
+                return verifySigV2PresignedQuery(request, query);
             }
             return VerificationResult.denied("AccessDenied", "Anonymous requests are not allowed in secured S3 mode");
         }
@@ -366,6 +370,75 @@ public final class S3SigV4Verifier {
         "restore", "retention", "tagging", "torrent", "uploadId", "uploads",
         "versionId", "versioning", "versions", "website");
 
+    private VerificationResult verifySigV2PresignedQuery(ServerHttpRequest request, Map<String, List<String>> query) {
+        String accessKey = firstParam(query, "AWSAccessKeyId");
+        String providedSignature = firstParam(query, "Signature");
+        String expiresRaw = firstParam(query, "Expires");
+        if (isBlank(accessKey) || isBlank(providedSignature) || isBlank(expiresRaw)) {
+            return VerificationResult.denied("AccessDenied",
+                "Query-string authentication requires the Signature, Expires and AWSAccessKeyId parameters");
+        }
+        long expiresEpoch;
+        try {
+            expiresEpoch = Long.parseLong(expiresRaw.trim());
+        } catch (NumberFormatException ex) {
+            return VerificationResult.denied("AccessDenied", "Invalid Expires query parameter");
+        }
+        if (Instant.now(clock).getEpochSecond() > expiresEpoch) {
+            return VerificationResult.denied("AccessDenied", "Request has expired");
+        }
+        Optional<S3CredentialStore.Credential> credentialEntry = credentialStore.findByAccessKey(accessKey.trim());
+        if (credentialEntry.isEmpty()) {
+            return VerificationResult.denied("InvalidAccessKeyId",
+                "The AWS access key Id you provided does not exist in our records");
+        }
+        String stsToken = firstParam(query, "x-amz-security-token");
+        if (isBlank(stsToken)) {
+            stsToken = request.getHeaders().getFirst("x-amz-security-token");
+        }
+        VerificationResult stsFailure = verifyTemporaryStsToken(credentialEntry.get(), stsToken);
+        if (stsFailure != null) {
+            return stsFailure;
+        }
+        HttpHeaders headers = request.getHeaders();
+        String method = request.getMethod().name();
+        String contentMd5 = headers.getFirst("Content-MD5");
+        if (contentMd5 == null) contentMd5 = "";
+        String contentType = headers.getFirst(HttpHeaders.CONTENT_TYPE);
+        if (contentType == null) contentType = "";
+        java.util.TreeMap<String, List<String>> amzHeaders = new java.util.TreeMap<>();
+        headers.forEach((name, values) -> {
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("x-amz-")) {
+                amzHeaders.computeIfAbsent(lower, k -> new ArrayList<>()).addAll(values);
+            }
+        });
+        query.forEach((name, values) -> {
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("x-amz-") && !amzHeaders.containsKey(lower)) {
+                amzHeaders.computeIfAbsent(lower, k -> new ArrayList<>()).addAll(values);
+            }
+        });
+        StringBuilder amzSb = new StringBuilder();
+        amzHeaders.forEach((name, values) -> {
+            amzSb.append(name).append(':');
+            for (int i = 0; i < values.size(); i++) {
+                if (i > 0) amzSb.append(',');
+                appendNormalizedHeaderValue(amzSb, values.get(i));
+            }
+            amzSb.append('\n');
+        });
+        String canonicalResource = buildSigV2Resource(request.getURI());
+        String stringToSign = method + "\n" + contentMd5 + "\n" + contentType + "\n"
+            + expiresRaw.trim() + "\n" + amzSb + canonicalResource;
+        String expectedSignature = hmacSha1Base64(credentialEntry.get().secretKey(), stringToSign);
+        if (!constantTimeEquals(expectedSignature, providedSignature.trim())) {
+            return VerificationResult.denied("SignatureDoesNotMatch",
+                "The request signature we calculated does not match the signature you provided");
+        }
+        return VerificationResult.allowed(credentialEntry.get());
+    }
+
     private VerificationResult verifySigV2(ServerHttpRequest request, String authPayload) {
         int colon = authPayload.indexOf(':');
         if (colon <= 0 || colon >= authPayload.length() - 1 || authPayload.indexOf(':', colon + 1) >= 0) {
@@ -566,18 +639,23 @@ public final class S3SigV4Verifier {
     }
 
     private static String canonicalQueryStringExcludingSignature(Map<String, List<String>> params) {
-        List<String> pairs = new ArrayList<>();
+        List<String[]> pairs = new ArrayList<>();
         params.forEach((key, values) -> {
             if ("X-Amz-Signature".equals(key)) {
                 return;
             }
+            String encKey = encode(key);
             if (values == null || values.isEmpty()) {
-                pairs.add(encode(key) + "=");
+                pairs.add(new String[]{encKey, ""});
             } else {
-                values.forEach(value -> pairs.add(encode(key) + "=" + encode(value == null ? "" : value)));
+                values.forEach(value -> pairs.add(new String[]{encKey, encode(value == null ? "" : value)}));
             }
         });
-        return pairs.stream().sorted().collect(Collectors.joining("&"));
+        pairs.sort((a, b) -> {
+            int cmp = a[0].compareTo(b[0]);
+            return cmp != 0 ? cmp : a[1].compareTo(b[1]);
+        });
+        return pairs.stream().map(p -> p[0] + "=" + p[1]).collect(Collectors.joining("&"));
     }
 
     private static List<String> parseSignedHeaderNames(String signedHeaders) {
@@ -639,19 +717,28 @@ public final class S3SigV4Verifier {
         if (params == null || params.isEmpty()) {
             return "";
         }
-        List<String> pairs = new ArrayList<>(params.size());
+        List<String[]> pairs = new ArrayList<>(params.size());
         params.forEach((key, values) -> {
+            String encKey = encode(key);
             if (values == null || values.isEmpty()) {
-                pairs.add(encode(key) + "=");
+                pairs.add(new String[]{encKey, ""});
             } else {
-                values.forEach(value -> pairs.add(encode(key) + "=" + encode(value == null ? "" : value)));
+                values.forEach(value -> pairs.add(new String[]{encKey, encode(value == null ? "" : value)}));
             }
         });
         if (pairs.size() == 1) {
-            return pairs.getFirst();
+            return pairs.getFirst()[0] + "=" + pairs.getFirst()[1];
         }
-        pairs.sort(Comparator.naturalOrder());
-        return String.join("&", pairs);
+        pairs.sort((a, b) -> {
+            int cmp = a[0].compareTo(b[0]);
+            return cmp != 0 ? cmp : a[1].compareTo(b[1]);
+        });
+        StringBuilder sb = new StringBuilder(pairs.size() * 16);
+        for (int i = 0; i < pairs.size(); i++) {
+            if (i > 0) sb.append('&');
+            sb.append(pairs.get(i)[0]).append('=').append(pairs.get(i)[1]);
+        }
+        return sb.toString();
     }
 
     private static String canonicalHeaders(ServerHttpRequest request, List<String> signedHeaderNames) {

@@ -82,7 +82,7 @@ public final class S3CorsHandler implements WebFilter {
     /** Router predicate that recognizes CORS preflights for bucket or object paths. */
     public static boolean isPreflight(ServerRequest request) {
         var exchangeRequest = request.exchange().getRequest();
-        return isPreflightRequest(exchangeRequest.getMethod(), exchangeRequest.getHeaders())
+        return HttpMethod.OPTIONS.equals(exchangeRequest.getMethod())
             && bucketNameFromPath(request.path()) != null;
     }
 
@@ -99,7 +99,7 @@ public final class S3CorsHandler implements WebFilter {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         var request = exchange.getRequest();
-        if (isPreflightRequest(request.getMethod(), request.getHeaders())) {
+        if (HttpMethod.OPTIONS.equals(request.getMethod())) {
             String origin = request.getHeaders().getFirst(ORIGIN);
             String requestedMethod = request.getHeaders().getFirst(REQUEST_METHOD);
             List<String> requestedHeaders = splitHeaderValues(request.getHeaders().getFirst(REQUEST_HEADERS));
@@ -246,10 +246,10 @@ public final class S3CorsHandler implements WebFilter {
             headers.set("Access-Control-Allow-Credentials", "true");
         }
         headers.set(HttpHeaders.VARY, preflight ? PREFLIGHT_VARY : ORIGIN);
+        if (!rule.allowedMethods().isEmpty()) {
+            headers.set("Access-Control-Allow-Methods", String.join(", ", rule.allowedMethods()));
+        }
         if (preflight) {
-            if (!rule.allowedMethods().isEmpty()) {
-                headers.set("Access-Control-Allow-Methods", String.join(", ", rule.allowedMethods()));
-            }
             if (!requestedHeaders.isEmpty()) {
                 headers.set("Access-Control-Allow-Headers", String.join(", ", requestedHeaders));
             }
