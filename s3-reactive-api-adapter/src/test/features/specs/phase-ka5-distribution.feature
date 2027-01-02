@@ -15,12 +15,12 @@ Ability: Native-image distribution packaging
       And the validation log must not contain Spring Boot's generated security password banner
       And native executable compilation succeeds with a Spring Boot 4 compatible GraalVM 25 native-image toolchain
 
-    @REQ-PKG-002 @docker @alpine @jvm-free-runtime @implemented-and-validated
-    Scenario: Native Docker packaging defines a JVM-free Alpine runtime image
+    @REQ-PKG-002 @docker @jvm-free-runtime @implemented-and-validated
+    Scenario: Native Docker packaging defines a JVM-free minimal Linux runtime image
       Given the native Docker build starts from a GraalVM 25 native-image builder with musl support
       And the Docker builder regenerates the documentation and admin UI static assets from source-controlled inputs
       When the builder compiles the bootstrap application with the "native,native-musl" Maven profiles
-      Then the final runtime image is based on Alpine
+      Then the final runtime image is based on a minimal JVM-free Linux base
       And the final runtime image contains the "magrathea-objectstorage" executable
       And the final runtime image does not install a JRE or JDK
       And runtime smoke validation confirms the container starts and the Admin API health endpoint is healthy

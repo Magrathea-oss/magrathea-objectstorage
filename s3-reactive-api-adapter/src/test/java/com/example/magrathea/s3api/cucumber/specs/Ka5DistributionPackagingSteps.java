@@ -194,10 +194,11 @@ public class Ka5DistributionPackagingSteps {
         assertTrue(dockerfile.contains("native:compile"), "Native packaging should invoke native:compile");
     }
 
-    @Then("the final runtime image is based on Alpine")
-    public void finalRuntimeImageIsBasedOnAlpine() throws IOException {
+    @Then("the final runtime image is based on a minimal JVM-free Linux base")
+    public void finalRuntimeImageIsBasedOnMinimalLinuxBase() throws IOException {
         var dockerfile = readRelative("Dockerfile.native");
-        assertTrue(dockerfile.contains("alpine:"), "Native runtime image must be Alpine-based");
+        assertTrue(dockerfile.contains("debian:bookworm-slim") || dockerfile.contains("alpine:"),
+            "Native runtime image must use debian:bookworm-slim or alpine minimal base");
     }
 
     @Then("the final runtime image contains the {string} executable")

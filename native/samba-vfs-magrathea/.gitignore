@@ -1,0 +1,6 @@
+*.o
+*.a
+*.so
+/smbc_random_io_probe
+/test_vfs_native_asan
+/timemachine_vfs_backup_client

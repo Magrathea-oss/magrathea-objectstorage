@@ -35256,7 +35256,7 @@ so Magrathea Object Storage can run without requiring a Java runtime in the fina
 
 ===== REQ-PKG-002
 
-====== Scenario: Native Docker packaging defines a JVM-free Alpine runtime image
+====== Scenario: Native Docker packaging defines a JVM-free minimal Linux runtime image
 
 [cols="1h,3",options="header"]
 |===
@@ -35265,11 +35265,11 @@ so Magrathea Object Storage can run without requiring a Java runtime in the fina
 |Rule |Native packaging must preserve the documented source-of-truth boundaries
 |Requirement ID(s) |`REQ-PKG-002`
 |Classification |`@non-functional-requirement`
-|Capability area tags |`@spec`, `@packaging`, `@ka5-distribution`, `@docker`, `@alpine`, `@jvm-free-runtime`
+|Capability area tags |`@spec`, `@packaging`, `@ka5-distribution`, `@docker`, `@jvm-free-runtime`
 |Validation mode tags |unknown/not-tagged
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@non-functional-requirement`, `@packaging`, `@ka5-distribution`, `@REQ-PKG-002`, `@docker`, `@alpine`, `@jvm-free-runtime`, `@implemented-and-validated`
+|All tags |`@spec`, `@non-functional-requirement`, `@packaging`, `@ka5-distribution`, `@REQ-PKG-002`, `@docker`, `@jvm-free-runtime`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -35278,7 +35278,7 @@ so Magrathea Object Storage can run without requiring a Java runtime in the fina
   Given the native Docker build starts from a GraalVM 25 native-image builder with musl support
   And the Docker builder regenerates the documentation and admin UI static assets from source-controlled inputs
   When the builder compiles the bootstrap application with the "native,native-musl" Maven profiles
-  Then the final runtime image is based on Alpine
+  Then the final runtime image is based on a minimal JVM-free Linux base
   And the final runtime image contains the "magrathea-objectstorage" executable
   And the final runtime image does not install a JRE or JDK
   And runtime smoke validation confirms the container starts and the Admin API health endpoint is healthy

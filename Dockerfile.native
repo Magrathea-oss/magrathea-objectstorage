@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Native-image container build for Magrathea Object Storage.
 #
-# Produces a GraalVM native executable and runs it from Alpine without a JVM.
+# Produces GraalVM native server and static musl CLI executables and runs them from a minimal Debian slim container without a JVM.
 # The regular Dockerfile remains the canonical JVM image; this file is the
 # optimized native alternative while native-image support is evaluated.
 
@@ -50,6 +50,14 @@ RUN microdnf install -y \
     && rm -f /tmp/node.tar.xz /tmp/maven.tar.gz
 
 WORKDIR /build
+
+ARG MAGRATHEA_SECURITY_REF=v0.1.0
+RUN curl -fsSL "https://github.com/Magrathea-oss/magrathea-security/archive/refs/tags/${MAGRATHEA_SECURITY_REF}.tar.gz" -o /tmp/magrathea-security.tar.gz \
+    && mkdir -p /tmp/magrathea-security \
+    && tar -xzf /tmp/magrathea-security.tar.gz -C /tmp/magrathea-security --strip-components=1 \
+    && mvn -B --no-transfer-progress -f /tmp/magrathea-security/.mvn/magrathea-platform.xml -N install \
+    && mvn -B --no-transfer-progress -f /tmp/magrathea-security/pom.xml -DskipTests install \
+    && rm -rf /tmp/magrathea-security /tmp/magrathea-security.tar.gz
 
 # Copy POMs first for dependency caching.
 COPY pom.xml .

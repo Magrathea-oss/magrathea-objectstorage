@@ -61,6 +61,19 @@ jobs:
           java-version: "21"
           cache: maven
 
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
+
       - name: Set up Node.js 26
         uses: actions/setup-node@v4
         with:
@@ -106,6 +119,19 @@ jobs:
           java-version: "21"
           cache: maven
 
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
+
       - name: Set up Node.js 26
         uses: actions/setup-node@v4
         with:
@@ -149,6 +175,19 @@ jobs:
           java-version: "21"
           cache: maven
 
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
+
       - name: Validate EP-8 architecture contract
         run: >-
           ./mvnw -B --no-transfer-progress -pl s3-reactive-api-adapter -am
@@ -187,6 +226,19 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
 
       - name: Build and validate full fail-closed supply-chain evidence
         shell: bash
@@ -288,6 +340,19 @@ jobs:
           java-version: "21"
           cache: maven
 
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
+
       - name: Run focused Cucumber and semantic gates
         run: |
           set -o pipefail
@@ -314,6 +379,19 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
 
       - name: Run focused EC, deterministic local fault, and Phase 3 regression evidence
         shell: bash
@@ -360,6 +438,19 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
 
       - name: Install and verify the EP-10 toolchain
         shell: bash
@@ -549,6 +640,19 @@ jobs:
           java-version: "21"
           cache: maven
 
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
+
       - name: Validate EP-6 object, multipart, timeout, concurrency, and rate limits
         run: ./mvnw -B --no-transfer-progress -Pep6-performance-capacity-tests -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
 
@@ -582,6 +686,19 @@ jobs:
           java-version: "21"
           cache: maven
 
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
+
       - name: Run EP-6 soak profile
         run: ./mvnw -B --no-transfer-progress -Pep6-soak -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
 
@@ -607,6 +724,19 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
 
       - name: Validate JVM replacement and immutable local publication
         run: |
@@ -635,6 +765,19 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+
+      - name: Check out magrathea-security
+        uses: actions/checkout@v4
+        with:
+          repository: Magrathea-oss/magrathea-security
+          ref: v0.1.0
+          path: .deps/magrathea-security
+
+      - name: Install magrathea-security into local Maven cache
+        run: |
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/.mvn/magrathea-platform.xml -N install
+          ./.deps/magrathea-security/mvnw -B --no-transfer-progress -f .deps/magrathea-security/pom.xml -DskipTests install
+          rm -rf .deps
 
       - name: Run opt-in live alert delivery requirement
         run: |

@@ -49,6 +49,13 @@ RUN /bin/sh /tmp/apt-snapshot-install.sh "$UBUNTU_SNAPSHOT" curl xz-utils ca-cer
 
 WORKDIR /build
 
+ARG MAGRATHEA_SECURITY_REF=v0.1.0
+RUN curl -fsSL "https://github.com/Magrathea-oss/magrathea-security/archive/refs/tags/${MAGRATHEA_SECURITY_REF}.tar.gz" -o /tmp/magrathea-security.tar.gz \
+    && mkdir -p /tmp/magrathea-security \
+    && tar -xzf /tmp/magrathea-security.tar.gz -C /tmp/magrathea-security --strip-components=1 \
+    && (cd /tmp/magrathea-security && ./mvnw -B --no-transfer-progress -f .mvn/magrathea-platform.xml -N install && ./mvnw -B --no-transfer-progress -DskipTests install) \
+    && rm -rf /tmp/magrathea-security /tmp/magrathea-security.tar.gz
+
 # Copy POMs first for dependency caching
 COPY pom.xml .
 COPY .mvn/magrathea-platform.xml .mvn/magrathea-platform.xml
