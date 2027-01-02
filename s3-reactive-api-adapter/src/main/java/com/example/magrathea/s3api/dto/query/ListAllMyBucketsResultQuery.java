@@ -27,10 +27,38 @@ public record ListAllMyBucketsResultQuery(
     @JacksonXmlProperty(localName = "ContinuationToken")
     String continuationToken,
     @JacksonXmlProperty(localName = "Prefix")
-    String prefix
+    String prefix,
+    @JacksonXmlProperty(localName = "Summary")
+    SummaryEntry summary
 ) {
     public ListAllMyBucketsResultQuery(OwnerEntry owner, List<BucketEntry> buckets) {
-        this(owner, buckets, null, null);
+        this(owner, buckets, null, null, null);
+    }
+
+    public ListAllMyBucketsResultQuery(
+            OwnerEntry owner, List<BucketEntry> buckets, String continuationToken, String prefix) {
+        this(owner, buckets, continuationToken, prefix, null);
+    }
+
+    public ListAllMyBucketsResultQuery withSummary(SummaryEntry summaryEntry) {
+        return new ListAllMyBucketsResultQuery(owner, buckets, continuationToken, prefix, summaryEntry);
+    }
+
+    public record SummaryEntry(
+        @JacksonXmlProperty(localName = "QuotaMaxBytes")
+        long quotaMaxBytes,
+        @JacksonXmlProperty(localName = "QuotaMaxBuckets")
+        long quotaMaxBuckets,
+        @JacksonXmlProperty(localName = "QuotaMaxObjCount")
+        long quotaMaxObjCount,
+        @JacksonXmlProperty(localName = "QuotaMaxBytesPerBucket")
+        long quotaMaxBytesPerBucket,
+        @JacksonXmlProperty(localName = "QuotaMaxObjCountPerBucket")
+        long quotaMaxObjCountPerBucket
+    ) {
+        public static SummaryEntry rgwDefaults() {
+            return new SummaryEntry(-1L, 1000L, -1L, -1L, -1L);
+        }
     }
 
     public record OwnerEntry(

@@ -43,6 +43,22 @@ public record DeleteObjectsCommand(
         @JacksonXmlProperty(
             localName = "VersionId",
             namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
-        String versionId
-    ) {}
+        String versionId,
+        @JacksonXmlProperty(
+            localName = "ETag",
+            namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+        String etag,
+        @JacksonXmlProperty(
+            localName = "LastModifiedTime",
+            namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+        String lastModifiedTime,
+        @JacksonXmlProperty(
+            localName = "Size",
+            namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+        Long size
+    ) {
+        public ObjectEntry(String key, String versionId) {
+            this(key, versionId, null, null, null);
+        }
+    }
 }

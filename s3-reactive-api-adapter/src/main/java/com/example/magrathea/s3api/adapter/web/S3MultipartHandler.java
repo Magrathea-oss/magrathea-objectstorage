@@ -259,7 +259,11 @@ public class S3MultipartHandler {
                             partStore.recordUploadOwnershipAcl(uploadId,
                                 new S3MultipartPartStore.UploadOwnershipAcl(initiator, effectiveOwner, aclPolicy));
                             partStore.recordUploadEncryption(uploadId, encSpec);
-                            return proceed.get().flatMap(resp -> {
+                            Mono<Void> logInit = (foundBucket != null && bucketService != null && objectService != null)
+                                ? S3WebSupport.recordServerAccessLog(
+                                    foundBucket, "REST.POST.UPLOAD", request, key, 200, 0L, bucketService, objectService)
+                                : Mono.empty();
+                            return proceed.get().flatMap(resp -> logInit.then(Mono.defer(() -> {
                                 // proceed already returned response; wrap with SSE headers when encrypted
                                 if ("NONE".equals(encSpec.mode())) {
                                     return Mono.just(resp);
@@ -271,7 +275,7 @@ public class S3MultipartHandler {
                                 applyMultipartEncryptionHeaders(builder, encSpec);
                                 return builder.bodyValue(InitiateMultipartUploadQuery.from(
                                     bucket, key, uploadId.value()));
-                            });
+                            })));
                         }));
                 });
             });
@@ -629,6 +633,11 @@ public class S3MultipartHandler {
                                     PartNumber.of(partNumber), effectiveEtag, effectiveSize
                                 );
                                 return recordUploadedPartSerialized(uploadId, part)
+                                    .then(Mono.defer(() -> destBucketOpt.isPresent() && bucketService != null && objectService != null
+                                        ? S3WebSupport.recordServerAccessLog(
+                                            destBucketOpt.get(), "REST.PUT.PART", request, upload.key().key(),
+                                            200, null, 0L, effectiveSize, null, bucketService, objectService)
+                                        : Mono.empty()))
                                     .then(Mono.defer(() -> {
                                         var respBuilder = ServerResponse.ok()
                                             .header("ETag", effectiveEtag)

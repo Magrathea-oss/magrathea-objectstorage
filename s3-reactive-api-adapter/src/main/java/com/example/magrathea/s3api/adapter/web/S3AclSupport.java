@@ -241,11 +241,11 @@ public final class S3AclSupport {
             boolean strict) {
         CanonicalIdentity effOwner = owner != null ? owner : MAIN_IDENTITY;
         Map<String, String> headerToPerm = new LinkedHashMap<>();
-        headerToPerm.put("x-amz-grant-full-control", "FULL_CONTROL");
         headerToPerm.put("x-amz-grant-read", "READ");
         headerToPerm.put("x-amz-grant-write", "WRITE");
         headerToPerm.put("x-amz-grant-read-acp", "READ_ACP");
         headerToPerm.put("x-amz-grant-write-acp", "WRITE_ACP");
+        headerToPerm.put("x-amz-grant-full-control", "FULL_CONTROL");
 
         List<Grant> grants = new ArrayList<>();
         StringBuilder hintBuilder = new StringBuilder();

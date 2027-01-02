@@ -10,7 +10,7 @@ import reactor.core.publisher.Mono;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
-final class S3XmlErrorResponse {
+public final class S3XmlErrorResponse {
 
     static final String REQUEST_ID_ATTRIBUTE = "magrathea.s3.requestId";
 
@@ -35,7 +35,7 @@ final class S3XmlErrorResponse {
         };
     }
 
-    static Mono<Void> write(ServerWebExchange exchange, HttpStatus status, String code, String message) {
+    public static Mono<Void> write(ServerWebExchange exchange, HttpStatus status, String code, String message) {
         var response = exchange.getResponse();
         response.setStatusCode(status);
         response.getHeaders().setContentType(MediaType.APPLICATION_XML);

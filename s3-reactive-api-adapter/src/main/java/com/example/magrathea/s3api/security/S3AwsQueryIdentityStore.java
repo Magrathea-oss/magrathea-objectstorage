@@ -247,6 +247,7 @@ public final class S3AwsQueryIdentityStore {
                 String acct = extractAccountFromArn(arn);
                 if (p != null && acct != null && !acct.isBlank()) {
                     accountIdByPrincipal.put(p, acct);
+                    accountIdByPrincipal.put(acct, acct);
                 }
             }
         }
@@ -285,6 +286,9 @@ public final class S3AwsQueryIdentityStore {
         IamUser u = usersById.get(principal);
         if (u != null && !u.accountId.isBlank()) {
             return u.accountId;
+        }
+        if (principal.startsWith("RGW") || principal.matches("\\d{12}")) {
+            return principal;
         }
         return null;
     }
@@ -734,6 +738,25 @@ public final class S3AwsQueryIdentityStore {
 
     public StsSessionMeta findStsSession(String accessKeyId) {
         return accessKeyId == null ? null : stsSessionsByAccessKey.get(accessKeyId);
+    }
+
+    public StsSessionMeta findStsSessionByPrincipalOrArn(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String v = value.trim();
+        for (StsSessionMeta s : stsSessionsByAccessKey.values()) {
+            if (v.equals(s.accessKeyId())
+                    || v.equals(s.sessionArn())
+                    || v.equals(s.roleArn())
+                    || v.equals(s.callerPrincipal())) {
+                return s;
+            }
+            if (s.sessionArn() != null && s.sessionArn().endsWith("/" + v)) {
+                return s;
+            }
+        }
+        return null;
     }
 
     // ─── SNS Topics ───

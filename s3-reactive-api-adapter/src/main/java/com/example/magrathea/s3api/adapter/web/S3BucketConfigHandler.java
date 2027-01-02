@@ -1365,11 +1365,24 @@ public class S3BucketConfigHandler {
                 .then(ServerResponse.noContent().build()));
     }
 
-    private record LifecycleRuleExtra(String id, boolean hadFilterElement, Map<String, String> requiredTags) {}
+    record LifecycleRuleExtra(
+            String id,
+            boolean hadFilterElement,
+            Map<String, String> requiredTags,
+            Long objectSizeGreaterThan,
+            Long objectSizeLessThan,
+            Integer newerNoncurrentVersions) {}
     private record ParsedLifecycleConfig(BucketLifecycleConfiguration config, List<LifecycleRuleExtra> extras) {}
 
     private static final java.util.concurrent.ConcurrentHashMap<String, List<LifecycleRuleExtra>> LIFECYCLE_EXTRAS_BY_BUCKET =
         new java.util.concurrent.ConcurrentHashMap<>();
+
+    static List<LifecycleRuleExtra> lifecycleExtrasForBucket(String bucketName) {
+        if (bucketName == null || bucketName.isBlank()) {
+            return List.of();
+        }
+        return LIFECYCLE_EXTRAS_BY_BUCKET.getOrDefault(bucketName, List.of());
+    }
 
     private static final java.util.regex.Pattern STRICT_LIFECYCLE_DATE =
         java.util.regex.Pattern.compile("^\\d{4}-\\d{2}-\\d{2}(?:T00:00:00(?:\\.000)?Z)?$");
@@ -1519,6 +1532,9 @@ public class S3BucketConfigHandler {
                         String prefix = null;
                         boolean hadFilterElement = false;
                         Map<String, String> filterTags = new java.util.LinkedHashMap<>();
+                        Long objectSizeGreaterThan = null;
+                        Long objectSizeLessThan = null;
+                        Integer newerNoncurrentVersions = null;
                         BucketLifecycleConfiguration.Expiration expiration = null;
                         BucketLifecycleConfiguration.NoncurrentVersionExpiration noncurrentExp = null;
                         BucketLifecycleConfiguration.AbortIncompleteMultipartUpload abortMpu = null;
@@ -1544,6 +1560,10 @@ public class S3BucketConfigHandler {
                                             prefix = fc.getTextContent() == null ? "" : fc.getTextContent();
                                         } else if ("Tag".equals(fn)) {
                                             extractTagNode(fc, filterTags);
+                                        } else if ("ObjectSizeGreaterThan".equals(fn)) {
+                                            objectSizeGreaterThan = parseLifecycleNonNegativeLong(fc.getTextContent(), "ObjectSizeGreaterThan");
+                                        } else if ("ObjectSizeLessThan".equals(fn)) {
+                                            objectSizeLessThan = parseLifecycleNonNegativeLong(fc.getTextContent(), "ObjectSizeLessThan");
                                         } else if ("And".equals(fn)) {
                                             var andChildren = fc.getChildNodes();
                                             for (int m = 0; m < andChildren.getLength(); m++) {
@@ -1554,6 +1574,10 @@ public class S3BucketConfigHandler {
                                                     prefix = ac.getTextContent() == null ? "" : ac.getTextContent();
                                                 } else if ("Tag".equals(an)) {
                                                     extractTagNode(ac, filterTags);
+                                                } else if ("ObjectSizeGreaterThan".equals(an)) {
+                                                    objectSizeGreaterThan = parseLifecycleNonNegativeLong(ac.getTextContent(), "ObjectSizeGreaterThan");
+                                                } else if ("ObjectSizeLessThan".equals(an)) {
+                                                    objectSizeLessThan = parseLifecycleNonNegativeLong(ac.getTextContent(), "ObjectSizeLessThan");
                                                 }
                                             }
                                         }
@@ -1593,8 +1617,23 @@ public class S3BucketConfigHandler {
                                 }
                                 case "NoncurrentVersionExpiration" -> {
                                     String ncDays = directChildText(rc, "NoncurrentDays");
-                                    if (ncDays != null) {
-                                        noncurrentExp = new BucketLifecycleConfiguration.NoncurrentVersionExpiration(ncDays);
+                                    String ncNewer = directChildText(rc, "NewerNoncurrentVersions");
+                                    if (ncNewer != null && !ncNewer.isBlank()) {
+                                        try {
+                                            int nv = Integer.parseInt(ncNewer.trim());
+                                            if (nv <= 0) {
+                                                return Mono.error(new LifecycleValidationException("InvalidArgument",
+                                                    "NewerNoncurrentVersions must be a positive integer"));
+                                            }
+                                            newerNoncurrentVersions = nv;
+                                        } catch (NumberFormatException nfe) {
+                                            return Mono.error(new LifecycleValidationException("InvalidArgument",
+                                                "NewerNoncurrentVersions must be a positive integer"));
+                                        }
+                                    }
+                                    if (ncDays != null || newerNoncurrentVersions != null) {
+                                        noncurrentExp = new BucketLifecycleConfiguration.NoncurrentVersionExpiration(
+                                            ncDays != null ? ncDays : "0");
                                     }
                                 }
                                 case "AbortIncompleteMultipartUpload" -> {
@@ -1634,7 +1673,9 @@ public class S3BucketConfigHandler {
                         }
                         rules.add(new BucketLifecycleConfiguration.LifecycleRule(
                             id, status, prefix, expiration, noncurrentExp, abortMpu, List.copyOf(transitions)));
-                        extras.add(new LifecycleRuleExtra(id, hadFilterElement, Map.copyOf(filterTags)));
+                        extras.add(new LifecycleRuleExtra(
+                            id, hadFilterElement, Map.copyOf(filterTags),
+                            objectSizeGreaterThan, objectSizeLessThan, newerNoncurrentVersions));
                     }
                     if (rules.isEmpty()) {
                         return Mono.error(new LifecycleValidationException("MalformedXML",
@@ -1650,6 +1691,23 @@ public class S3BucketConfigHandler {
                         "The XML you provided was not well-formed or did not validate against our published schema"));
                 }
             });
+    }
+
+    private static Long parseLifecycleNonNegativeLong(String raw, String fieldName) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            long v = Long.parseLong(raw.trim());
+            if (v < 0) {
+                throw new LifecycleValidationException("InvalidArgument",
+                    fieldName + " must be a non-negative integer");
+            }
+            return v;
+        } catch (NumberFormatException nfe) {
+            throw new LifecycleValidationException("InvalidArgument",
+                fieldName + " must be a valid integer");
+        }
     }
 
     private static void validateLifecycleIsoDate(String value) {
@@ -1706,22 +1764,36 @@ public class S3BucketConfigHandler {
                 sb.append("<Filter>");
                 Map<String, String> tags = ex.requiredTags();
                 boolean hasPrefix = r.prefix() != null;
-                if (tags != null && !tags.isEmpty()) {
-                    if (hasPrefix || tags.size() > 1) {
-                        sb.append("<And>");
-                        if (hasPrefix) {
-                            sb.append("<Prefix>").append(escapeXml(r.prefix())).append("</Prefix>");
-                        }
+                boolean hasGt = ex.objectSizeGreaterThan() != null;
+                boolean hasLt = ex.objectSizeLessThan() != null;
+                int filterParts = (hasPrefix ? 1 : 0) + (tags != null ? tags.size() : 0)
+                    + (hasGt ? 1 : 0) + (hasLt ? 1 : 0);
+                if (filterParts > 1) {
+                    sb.append("<And>");
+                    if (hasPrefix) {
+                        sb.append("<Prefix>").append(escapeXml(r.prefix())).append("</Prefix>");
+                    }
+                    if (tags != null) {
                         for (var t : tags.entrySet()) {
                             sb.append("<Tag><Key>").append(escapeXml(t.getKey())).append("</Key><Value>")
                                 .append(escapeXml(t.getValue())).append("</Value></Tag>");
                         }
-                        sb.append("</And>");
-                    } else {
-                        var t = tags.entrySet().iterator().next();
-                        sb.append("<Tag><Key>").append(escapeXml(t.getKey())).append("</Key><Value>")
-                            .append(escapeXml(t.getValue())).append("</Value></Tag>");
                     }
+                    if (hasGt) {
+                        sb.append("<ObjectSizeGreaterThan>").append(ex.objectSizeGreaterThan()).append("</ObjectSizeGreaterThan>");
+                    }
+                    if (hasLt) {
+                        sb.append("<ObjectSizeLessThan>").append(ex.objectSizeLessThan()).append("</ObjectSizeLessThan>");
+                    }
+                    sb.append("</And>");
+                } else if (tags != null && !tags.isEmpty()) {
+                    var t = tags.entrySet().iterator().next();
+                    sb.append("<Tag><Key>").append(escapeXml(t.getKey())).append("</Key><Value>")
+                        .append(escapeXml(t.getValue())).append("</Value></Tag>");
+                } else if (hasGt) {
+                    sb.append("<ObjectSizeGreaterThan>").append(ex.objectSizeGreaterThan()).append("</ObjectSizeGreaterThan>");
+                } else if (hasLt) {
+                    sb.append("<ObjectSizeLessThan>").append(ex.objectSizeLessThan()).append("</ObjectSizeLessThan>");
                 } else if (hasPrefix) {
                     sb.append("<Prefix>").append(escapeXml(r.prefix())).append("</Prefix>");
                 }
@@ -1748,7 +1820,13 @@ public class S3BucketConfigHandler {
             if (r.noncurrentVersionExpiration() != null && r.noncurrentVersionExpiration().noncurrentDays() != null) {
                 sb.append("<NoncurrentVersionExpiration><NoncurrentDays>")
                     .append(escapeXml(r.noncurrentVersionExpiration().noncurrentDays()))
-                    .append("</NoncurrentDays></NoncurrentVersionExpiration>");
+                    .append("</NoncurrentDays>");
+                if (ex != null && ex.newerNoncurrentVersions() != null) {
+                    sb.append("<NewerNoncurrentVersions>")
+                        .append(ex.newerNoncurrentVersions())
+                        .append("</NewerNoncurrentVersions>");
+                }
+                sb.append("</NoncurrentVersionExpiration>");
             }
             if (r.abortIncompleteMultipartUpload() != null && r.abortIncompleteMultipartUpload().daysAfterInitiation() != null) {
                 sb.append("<AbortIncompleteMultipartUpload><DaysAfterInitiation>")
@@ -1778,10 +1856,18 @@ public class S3BucketConfigHandler {
         String ua = request.headers().firstHeader("User-Agent");
         boolean returnNoContent = ua != null
             && (ua.contains("Boto3") || ua.contains("Botocore") || ua.contains("aws-sdk") || ua.contains("aws-cli"));
+        boolean confirmRemoveSelf = "true".equalsIgnoreCase(
+            request.headers().firstHeader("x-amz-confirm-remove-self-bucket-access"));
+        String bucketName = request.pathVariable("bucket");
         return putConfig(request, ConfigType.POLICY)
-            .flatMap(resp -> (returnNoContent && resp.statusCode().value() == 200)
-                ? ServerResponse.noContent().build()
-                : Mono.just(resp))
+            .flatMap(resp -> {
+                if (resp.statusCode().is2xxSuccessful() && aclStore != null) {
+                    aclStore.saveConfirmRemoveSelfBucketAccess(bucketName, confirmRemoveSelf);
+                }
+                return (returnNoContent && resp.statusCode().value() == 200)
+                    ? ServerResponse.noContent().build()
+                    : Mono.just(resp);
+            })
             .onErrorResume(DataBufferLimitException.class, error -> S3WebSupport.xmlError(
                 HttpStatus.BAD_REQUEST, "MalformedPolicy", "Policy exceeds the maximum allowed size of 20480 bytes"))
             .onErrorResume(CharacterCodingException.class, error -> S3WebSupport.xmlError(
@@ -1789,7 +1875,13 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> deleteBucketPolicy(ServerRequest request) {
-        return deleteConfig(request, ConfigType.POLICY);
+        String bucketName = request.pathVariable("bucket");
+        return deleteConfig(request, ConfigType.POLICY)
+            .doOnSuccess(resp -> {
+                if (resp != null && resp.statusCode().is2xxSuccessful() && aclStore != null) {
+                    aclStore.saveConfirmRemoveSelfBucketAccess(bucketName, false);
+                }
+            });
     }
 
     public Mono<ServerResponse> getBucketPolicyStatus(ServerRequest request) {
@@ -1877,9 +1969,15 @@ public class S3BucketConfigHandler {
                 + keyFormatXml
                 + "</LoggingEnabled>"
                 + "</BucketLoggingStatus>";
-            return ServerResponse.ok()
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(xml);
+            var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
+            if (aclStore != null) {
+                aclStore.findLoggingLastModified(bucket.name()).ifPresent(inst ->
+                    builder.header("Last-Modified",
+                        java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+                            .withZone(java.time.ZoneOffset.UTC)
+                            .format(inst)));
+            }
+            return builder.bodyValue(xml);
         });
     }
 
@@ -1890,11 +1988,19 @@ public class S3BucketConfigHandler {
         if (!isAuthenticated) {
             return putConfig(request, ConfigType.LOGGING);
         }
+        String ua = request.headers().firstHeader("User-Agent");
+        boolean isBoto = ua != null && (ua.contains("Boto3") || ua.contains("Botocore"));
         return findBucket(request, bucket -> resolveCallerPrincipal(request)
             .flatMap(callerOpt -> {
                 String caller = callerOpt.orElse(null);
                 String srcOwner = aclStore != null ? aclStore.findBucketOwner(bucket.name()).orElse(null) : null;
-                if (srcOwner != null && caller != null && !srcOwner.equals(caller)) {
+                var idStore = com.example.magrathea.s3api.security.S3AwsQueryIdentityStore.current();
+                String callerAcct = (idStore != null && caller != null)
+                    ? idStore.resolveAccountIdForPrincipal(caller) : null;
+                boolean ownerMatches = srcOwner == null || caller == null
+                    || srcOwner.equals(caller)
+                    || (callerAcct != null && srcOwner.equals(callerAcct));
+                if (!ownerMatches) {
                     return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
                         "Only the bucket owner can configure bucket logging");
                 }
@@ -1909,11 +2015,12 @@ public class S3BucketConfigHandler {
                         return new String(b, StandardCharsets.UTF_8);
                     })
                     .defaultIfEmpty("")
-                    .flatMap(xml -> applyStrictPutBucketLogging(bucket, srcOwner != null ? srcOwner : caller, xml));
+                    .flatMap(xml -> applyStrictPutBucketLogging(bucket, srcOwner != null ? srcOwner : caller, xml, isBoto));
             }));
     }
 
-    private Mono<ServerResponse> applyStrictPutBucketLogging(Bucket srcBucket, String srcOwner, String xml) {
+    private Mono<ServerResponse> applyStrictPutBucketLogging(
+            Bucket srcBucket, String srcOwner, String xml, boolean isBoto) {
         try {
             var dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance();
             dbf.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true);
@@ -1924,6 +2031,12 @@ public class S3BucketConfigHandler {
             var enabledNodes = doc.getElementsByTagNameNS("*", "LoggingEnabled");
             if (enabledNodes.getLength() == 0) {
                 return bucketService.updateBucket(srcBucket.withLoggingConfigurationDeleted())
+                    .doOnSuccess(ignored -> {
+                        if (aclStore != null) {
+                            aclStore.clearLoggingMetadata(srcBucket.name());
+                        }
+                        S3ServerAccessLogRolloverService.clearForBucket(srcBucket.name());
+                    })
                     .then(ServerResponse.ok().build());
             }
             var enabledEl = (org.w3c.dom.Element) enabledNodes.item(0);
@@ -1957,7 +2070,10 @@ public class S3BucketConfigHandler {
             }
             String rawTargetBucket = targetBucket.trim();
             String normalizedTarget = S3AclSupport.normalizeTenantedBucketName(rawTargetBucket);
-            if (normalizedTarget.equals(srcBucket.name())) {
+            String srcTenantForSameCheck = extractTenantPrefix(srcOwner);
+            int targetColon = rawTargetBucket.indexOf(':');
+            String explicitTargetTenant = targetColon >= 0 ? rawTargetBucket.substring(0, targetColon) : srcTenantForSameCheck;
+            if (normalizedTarget.equals(srcBucket.name()) && srcTenantForSameCheck.equals(explicitTargetTenant)) {
                 return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                     "Source and target bucket cannot be the same");
             }
@@ -1988,15 +2104,40 @@ public class S3BucketConfigHandler {
                         return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                             "Target bucket cannot have RequesterPays enabled");
                     }
-                    if (!targetAllowsServerAccessLogging(target, rawTargetBucket, finalPrefix, srcBucket.name(), srcOwner)) {
+                    String targetOwner = aclStore != null ? aclStore.findBucketOwner(target.name()).orElse(null) : null;
+                    String srcTenant = extractTenantPrefix(srcOwner);
+                    String targetTenant = extractTenantPrefix(targetOwner);
+                    if (!srcTenant.equals(targetTenant) && !rawTargetBucket.contains(":")) {
+                        return S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey",
+                            "The specified target logging bucket does not exist in caller tenant");
+                    }
+                    if (!isTargetLoggingPermitted(target, rawTargetBucket, finalPrefix, srcBucket.name(), srcOwner, aclStore)) {
                         return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
                             "Target bucket does not grant logging delivery permissions");
+                    }
+                    var existingLc = srcBucket.bucketConfig() != null
+                        ? srcBucket.bucketConfig().getLoggingConfiguration().orElse(null) : null;
+                    String existingFmt = aclStore != null ? aclStore.findLoggingKeyFormat(srcBucket.name()).orElse("") : "";
+                    boolean unchanged = existingLc != null
+                        && rawTargetBucket.equals(existingLc.targetBucket())
+                        && finalPrefix.equals(existingLc.targetPrefix() == null ? "" : existingLc.targetPrefix())
+                        && finalKeyFormatXml.equals(existingFmt);
+                    java.time.Instant prevMtime = aclStore != null
+                        ? aclStore.findLoggingLastModified(srcBucket.name()).orElse(null) : null;
+                    java.time.Instant nextMtime;
+                    if (unchanged && prevMtime != null) {
+                        nextMtime = prevMtime;
+                    } else {
+                        java.time.Instant nowSec = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+                        nextMtime = (prevMtime != null && !nowSec.isAfter(prevMtime))
+                            ? prevMtime.plusSeconds(1) : nowSec;
                     }
                     return bucketService.updateBucket(srcBucket.withLoggingConfiguration(
                             new BucketLoggingConfiguration(srcBucket.name(), rawTargetBucket, finalPrefix)))
                         .doOnSuccess(ignored -> {
                             if (aclStore != null) {
                                 aclStore.saveLoggingKeyFormat(srcBucket.name(), finalKeyFormatXml);
+                                aclStore.saveLoggingMetadata(srcBucket.name(), nextMtime, isBoto);
                             }
                         })
                         .then(ServerResponse.ok().build());
@@ -2009,12 +2150,22 @@ public class S3BucketConfigHandler {
         }
     }
 
-    private boolean targetAllowsServerAccessLogging(
+    private static String extractTenantPrefix(String ownerPrincipal) {
+        if (ownerPrincipal == null || ownerPrincipal.isBlank()) {
+            return "";
+        }
+        String canonical = S3AclSupport.canonicalIdFor(ownerPrincipal);
+        int dollar = canonical.indexOf('$');
+        return dollar > 0 ? canonical.substring(0, dollar) : "";
+    }
+
+    static boolean isTargetLoggingPermitted(
             Bucket targetBucket,
             String rawTargetBucket,
             String targetPrefix,
             String srcBucketName,
-            String srcOwner) {
+            String srcOwner,
+            S3ObjectAclStore aclStore) {
         if (aclStore != null) {
             var aclOpt = aclStore.findAclPolicy(targetBucket.name(), "__magrathea_bucket_acl__");
             if (aclOpt.isPresent()) {
@@ -2050,10 +2201,11 @@ public class S3BucketConfigHandler {
                 ? java.util.stream.StreamSupport.stream(stmts.spliterator(), false).toList()
                 : List.of(stmts);
             String srcOwnerId = srcOwner != null ? S3AclSupport.canonicalIdFor(srcOwner) : "";
+            String srcTenant = extractTenantPrefix(srcOwner);
             String logTenant = "";
             String logBucketOnly = rawTargetBucket;
             int colon = rawTargetBucket.indexOf(':');
-            if (colon > 0) {
+            if (colon >= 0) {
                 logTenant = rawTargetBucket.substring(0, colon);
                 logBucketOnly = rawTargetBucket.substring(colon + 1);
             }
@@ -2061,7 +2213,7 @@ public class S3BucketConfigHandler {
             String targetResourceArn2 = "arn:aws:s3:::" + targetBucket.name() + "/" + targetPrefix;
             String targetResourceSample1 = targetResourceArn1 + "2027-01-01-00-00-00-0000000000000000";
             String targetResourceSample2 = targetResourceArn2 + "2027-01-01-00-00-00-0000000000000000";
-            String srcArn = "arn:aws:s3:::" + srcBucketName;
+            String srcArn = "arn:aws:s3::" + srcTenant + ":" + srcBucketName;
             boolean allowed = false;
             for (var stmt : stmtList) {
                 String effect = stmt.path("Effect").asString("");
@@ -2135,9 +2287,16 @@ public class S3BucketConfigHandler {
                         || wildcardMatch(e, "arn:aws:s3:::" + srcBucketName));
                     if (!ok) return false;
                 } else if ("aws:sourceaccount".equals(k)) {
+                    var idStore = com.example.magrathea.s3api.security.S3AwsQueryIdentityStore.current();
+                    var stsSession = (idStore != null && srcOwner != null)
+                        ? idStore.findStsSessionByPrincipalOrArn(srcOwner) : null;
+                    String stsCaller = stsSession != null ? stsSession.callerPrincipal() : null;
+                    String stsCallerId = stsCaller != null ? S3AclSupport.canonicalIdFor(stsCaller) : null;
                     boolean ok = expected.stream().anyMatch(e ->
                         (srcOwner != null && wildcardMatch(e, srcOwner))
-                        || (srcOwnerId != null && !srcOwnerId.isEmpty() && wildcardMatch(e, srcOwnerId)));
+                        || (srcOwnerId != null && !srcOwnerId.isEmpty() && wildcardMatch(e, srcOwnerId))
+                        || (stsCaller != null && wildcardMatch(e, stsCaller))
+                        || (stsCallerId != null && !stsCallerId.isEmpty() && wildcardMatch(e, stsCallerId)));
                     if (!ok) return false;
                 }
             }

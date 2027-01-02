@@ -195,6 +195,8 @@ public final class S3IamPolicyEngine {
                         values.put("s3:versionid", List.of(versionId));
                     }
                 }
+                boolean allowUnordered = "true".equalsIgnoreCase(queryParams.getFirst("allow-unordered"));
+                values.put("rgw:allow-unordered", List.of(Boolean.toString(allowUnordered)));
             }
 
             return new PolicyEvalContext(

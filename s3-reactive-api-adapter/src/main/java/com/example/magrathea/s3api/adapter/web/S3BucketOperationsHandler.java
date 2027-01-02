@@ -93,23 +93,39 @@ public class S3BucketOperationsHandler {
         final Integer effectiveMaxBuckets = maxBuckets;
         boolean authenticated = request.headers().firstHeader("Authorization") != null
             || request.queryParam("X-Amz-Signature").isPresent();
-        return resolveRequestPrincipal(request)
-            .flatMap(principalOpt -> {
-                String caller = principalOpt.orElse(null);
-                S3AclSupport.CanonicalIdentity identity = S3AclSupport.identityForPrincipal(caller);
+        boolean includeUsage = request.queryParam("usage").isPresent();
+        Mono<Boolean> securedAnonymousMono = request.principal()
+            .ofType(com.example.magrathea.s3api.security.S3AuthenticationToken.class)
+            .map(token -> !token.isSignedPrincipal())
+            .defaultIfEmpty(false);
+        return Mono.zip(resolveRequestPrincipal(request), securedAnonymousMono)
+            .flatMap(tuple -> {
+                String caller = tuple.getT1().orElse(null);
+                boolean securedAnonymous = tuple.getT2();
+                S3AclSupport.CanonicalIdentity identity = securedAnonymous
+                    ? new S3AclSupport.CanonicalIdentity("anonymous", "anonymous", null)
+                    : S3AclSupport.identityForPrincipal(caller);
                 var ownerEntry = new ListAllMyBucketsResultQuery.OwnerEntry(identity.id(), identity.displayName());
-                Flux<Bucket> buckets = bucketService.findAllBuckets().filter(b -> !b.directoryBucket());
-                if (authenticated && caller != null && !caller.isBlank()) {
-                    buckets = buckets.filter(b -> {
-                        String owner = bucketOwners.get(b.name());
-                        if (owner == null && aclStore != null) {
-                            owner = aclStore.findBucketOwner(b.name()).orElse(null);
-                        }
-                        return owner == null || owner.equals(caller);
-                    });
+                Flux<Bucket> buckets;
+                if (securedAnonymous) {
+                    buckets = Flux.empty();
+                } else {
+                    buckets = bucketService.findAllBuckets().filter(b -> !b.directoryBucket());
+                    if (authenticated && caller != null && !caller.isBlank()) {
+                        buckets = buckets.filter(b -> {
+                            String owner = bucketOwners.get(b.name());
+                            if (owner == null && aclStore != null) {
+                                owner = aclStore.findBucketOwner(b.name()).orElse(null);
+                            }
+                            return owner == null || owner.equals(caller);
+                        });
+                    }
                 }
                 return ListAllMyBucketsResultQuery.fromPage(
-                    buckets, prefix, effectiveMaxBuckets, continuationToken, ownerEntry);
+                        buckets, prefix, effectiveMaxBuckets, continuationToken, ownerEntry)
+                    .map(res -> includeUsage
+                        ? res.withSummary(ListAllMyBucketsResultQuery.SummaryEntry.rgwDefaults())
+                        : res);
             })
             .flatMap(result -> ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
@@ -400,8 +416,26 @@ public class S3BucketOperationsHandler {
     /** HEAD /{bucket} — HeadBucket */
     public Mono<ServerResponse> headBucket(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
+        boolean readStats = "true".equalsIgnoreCase(request.queryParam("read-stats").orElse(null));
         return bucketService.findByName(bucket)
-            .flatMap(found -> ServerResponse.ok().build())
+            .flatMap(found -> {
+                if (!readStats) {
+                    return ServerResponse.ok().build();
+                }
+                return visibleObjects(bucket)
+                    .reduce(new long[] {0L, 0L}, (acc, obj) -> {
+                        acc[0] += 1L;
+                        acc[1] += Math.max(0L, obj.size());
+                        return acc;
+                    })
+                    .flatMap(stats -> ServerResponse.ok()
+                        .header("X-RGW-Object-Count", Long.toString(stats[0]))
+                        .header("X-RGW-Bytes-Used", Long.toString(stats[1]))
+                        .header("X-RGW-Quota-Max-Buckets", "1000")
+                        .header("X-RGW-Quota-Max-Size", "-1")
+                        .header("X-RGW-Quota-Max-Objects", "-1")
+                        .build());
+            })
             .switchIfEmpty(ServerResponse.notFound().build());
     }
 
@@ -483,6 +517,10 @@ public class S3BucketOperationsHandler {
         var prefix = decodeQueryParam(request, "prefix").orElse("");
         var marker = decodeQueryParam(request, "marker").orElse("");
         var delimiter = decodeQueryParam(request, "delimiter").orElse(null);
+        boolean allowUnordered = "true".equalsIgnoreCase(request.queryParam("allow-unordered").orElse(null));
+        if (allowUnordered && delimiter != null && !delimiter.isEmpty()) {
+            return listObjectsV2Error("InvalidArgument", "allow-unordered cannot be used with delimiter");
+        }
         var encodingType = request.queryParam("encoding-type").orElse(null);
         if (encodingType != null && !"url".equals(encodingType)) {
             return listObjectsV2Error("InvalidArgument", "Invalid Encoding Method specified in Request");
@@ -538,6 +576,10 @@ public class S3BucketOperationsHandler {
         var bucket = S3AclSupport.normalizeTenantedBucketName(request.pathVariable("bucket"));
         var prefix = decodeQueryParam(request, "prefix").orElse("");
         var delimiter = decodeQueryParam(request, "delimiter").orElse(null);
+        boolean allowUnordered = "true".equalsIgnoreCase(request.queryParam("allow-unordered").orElse(null));
+        if (allowUnordered && delimiter != null && !delimiter.isEmpty()) {
+            return listObjectsV2Error("InvalidArgument", "allow-unordered cannot be used with delimiter");
+        }
         var encodingType = request.queryParam("encoding-type").orElse(null);
         if (encodingType != null && !"url".equals(encodingType)) {
             return listObjectsV2Error("InvalidArgument", "Invalid Encoding Method specified in Request");

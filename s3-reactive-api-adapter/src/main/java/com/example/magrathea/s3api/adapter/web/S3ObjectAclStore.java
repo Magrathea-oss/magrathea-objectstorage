@@ -28,6 +28,55 @@ public final class S3ObjectAclStore {
     private final Path root;
     private final java.util.concurrent.ConcurrentHashMap<String, String> loggingKeyFormats =
         new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, Boolean> confirmRemoveSelfBucketAccess =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.time.Instant> loggingLastModified =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, Boolean> botoRolloverLogging =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    public void saveConfirmRemoveSelfBucketAccess(String bucket, boolean confirm) {
+        if (bucket == null || bucket.isBlank()) return;
+        if (confirm) {
+            confirmRemoveSelfBucketAccess.put(bucket, Boolean.TRUE);
+        } else {
+            confirmRemoveSelfBucketAccess.remove(bucket);
+        }
+    }
+
+    public boolean isConfirmRemoveSelfBucketAccess(String bucket) {
+        if (bucket == null || bucket.isBlank()) return false;
+        return Boolean.TRUE.equals(confirmRemoveSelfBucketAccess.get(bucket));
+    }
+
+    public void saveLoggingMetadata(String bucket, java.time.Instant lastModified, boolean botoRollover) {
+        if (bucket == null || bucket.isBlank()) return;
+        if (lastModified != null) {
+            loggingLastModified.put(bucket, lastModified);
+        }
+        if (botoRollover) {
+            botoRolloverLogging.put(bucket, Boolean.TRUE);
+        } else {
+            botoRolloverLogging.remove(bucket);
+        }
+    }
+
+    public Optional<java.time.Instant> findLoggingLastModified(String bucket) {
+        if (bucket == null || bucket.isBlank()) return Optional.empty();
+        return Optional.ofNullable(loggingLastModified.get(bucket));
+    }
+
+    public boolean isBotoRolloverLogging(String bucket) {
+        if (bucket == null || bucket.isBlank()) return false;
+        return Boolean.TRUE.equals(botoRolloverLogging.get(bucket));
+    }
+
+    public void clearLoggingMetadata(String bucket) {
+        if (bucket == null || bucket.isBlank()) return;
+        loggingKeyFormats.remove(bucket);
+        loggingLastModified.remove(bucket);
+        botoRolloverLogging.remove(bucket);
+    }
 
     public void saveLoggingKeyFormat(String bucket, String keyFormatXml) {
         if (bucket == null || bucket.isBlank()) return;
@@ -50,6 +99,7 @@ public final class S3ObjectAclStore {
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to create S3 object ACL store " + root, e);
         }
+        S3WebSupport.setActiveAclStore(this);
     }
 
     public void save(String bucket, String key, String permission, String grantee) {
@@ -245,6 +295,8 @@ public final class S3ObjectAclStore {
         if (bucket == null || bucket.isBlank()) {
             return;
         }
+        confirmRemoveSelfBucketAccess.remove(bucket);
+        clearLoggingMetadata(bucket);
         deleteRecursively(root.resolve(encode(bucket)));
     }
 
@@ -269,6 +321,10 @@ public final class S3ObjectAclStore {
     }
 
     public void clear() {
+        loggingKeyFormats.clear();
+        confirmRemoveSelfBucketAccess.clear();
+        loggingLastModified.clear();
+        botoRolloverLogging.clear();
         deleteRecursively(root);
         try {
             Files.createDirectories(root);

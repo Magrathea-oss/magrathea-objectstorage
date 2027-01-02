@@ -260,6 +260,13 @@ public class S3SecurityConfig {
                             formStr);
                         return chain.filter(exchange);
                     }
+                    if (action != null && !action.isBlank() && !"AssumeRoleWithWebIdentity".equals(action)) {
+                        return com.example.magrathea.s3api.security.S3XmlErrorResponse.write(
+                            exchange,
+                            org.springframework.http.HttpStatus.METHOD_NOT_ALLOWED,
+                            "MethodNotAllowed",
+                            "The specified method is not allowed against this resource.");
+                    }
                     var decorated = new org.springframework.http.server.reactive.ServerHttpRequestDecorator(req) {
                         @Override
                         public reactor.core.publisher.Flux<org.springframework.core.io.buffer.DataBuffer> getBody() {
@@ -364,6 +371,22 @@ public class S3SecurityConfig {
     }
 
     @Bean
+    @Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 1)
+    public org.springframework.web.server.WebFilter s3RequestIdWebFilter() {
+        return (exchange, chain) -> {
+            String requestId = com.example.magrathea.s3api.adapter.web.S3ServerAccessLogRolloverService
+                .ensureRequestId(exchange);
+            exchange.getResponse().beforeCommit(() -> {
+                if (!exchange.getResponse().getHeaders().containsHeader("x-amz-request-id")) {
+                    exchange.getResponse().getHeaders().set("x-amz-request-id", requestId);
+                }
+                return Mono.empty();
+            });
+            return chain.filter(exchange);
+        };
+    }
+
+    @Bean
     @Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 5)
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
     public org.springframework.web.server.WebFilter s3BrowserPostSecurityAttributesWebFilter(
@@ -389,6 +412,26 @@ public class S3SecurityConfig {
             auditSinkProvider.getIfAvailable(InMemoryS3SecurityAuditSink::new),
             keyManagementService,
             bucketServiceProvider.getIfAvailable());
+    }
+
+    @Bean
+    public com.example.magrathea.s3api.adapter.web.S3LifecycleExpirationEngine s3LifecycleExpirationEngine(
+            ObjectProvider<ReactiveBucketService> bucketServiceProvider,
+            ObjectProvider<com.example.magrathea.reactive.application.service.ReactiveObjectService> objectServiceProvider,
+            ObjectProvider<com.example.magrathea.reactive.application.service.ReactiveMultipartUploadService> multipartUploadServiceProvider,
+            ObjectProvider<com.example.magrathea.s3api.adapter.web.S3MultipartPartStore> partStoreProvider,
+            ObjectProvider<com.example.magrathea.s3api.adapter.web.S3ObjectAclStore> aclStoreProvider,
+            @Value("${s3.lifecycle.debug-interval-seconds:0}") long debugIntervalSeconds) {
+        ReactiveBucketService bs = bucketServiceProvider.getIfAvailable();
+        var os = objectServiceProvider.getIfAvailable();
+        long effectiveInterval = (bs != null && os != null) ? debugIntervalSeconds : 0L;
+        return new com.example.magrathea.s3api.adapter.web.S3LifecycleExpirationEngine(
+            bs,
+            os,
+            multipartUploadServiceProvider.getIfAvailable(),
+            partStoreProvider.getIfAvailable(),
+            aclStoreProvider.getIfAvailable(),
+            effectiveInterval);
     }
 
     @Bean

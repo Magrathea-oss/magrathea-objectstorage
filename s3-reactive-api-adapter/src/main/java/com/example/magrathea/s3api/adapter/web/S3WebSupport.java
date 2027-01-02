@@ -819,6 +819,12 @@ final class S3WebSupport {
         return objectService.saveObject(updated).then();
     }
 
+    private static volatile S3ObjectAclStore activeAclStore;
+
+    public static void setActiveAclStore(S3ObjectAclStore aclStore) {
+        activeAclStore = aclStore;
+    }
+
     /**
      * Writes an S3 Server Access Log object into the configured target bucket when
      * {@code PutBucketLogging} is active on {@code sourceBucket}. Never throws on missing
@@ -833,61 +839,47 @@ final class S3WebSupport {
             long bytesTransferred,
             ReactiveBucketService bucketService,
             ReactiveObjectService objectService) {
+        return recordServerAccessLog(
+            sourceBucket, s3Operation, request, objectKeyOrNull,
+            httpStatus, null, bytesTransferred, bytesTransferred, null,
+            bucketService, objectService);
+    }
+
+    static Mono<Void> recordServerAccessLog(
+            Bucket sourceBucket,
+            String s3Operation,
+            ServerRequest request,
+            String objectKeyOrNull,
+            int httpStatus,
+            String errorCodeOrNull,
+            long bytesSent,
+            long objectSize,
+            String versionIdOrNull,
+            ReactiveBucketService bucketService,
+            ReactiveObjectService objectService) {
         if (sourceBucket == null || sourceBucket.bucketConfig() == null
                 || bucketService == null || objectService == null) {
             return Mono.empty();
         }
         Mono<Void> multipartSideEffects = "REST.POST.UPLOAD".equals(s3Operation)
+                && request != null && request.queryParam("uploadId").isPresent()
             ? S3LocalRuntimeSideEffects.recordObjectMutation(
                 sourceBucket, "s3:ObjectCreated:CompleteMultipartUpload", "COMPLETE_MULTIPART",
-                objectKeyOrNull, null, bytesTransferred, null, "STANDARD", bucketService, objectService)
+                objectKeyOrNull, versionIdOrNull, Math.max(0L, objectSize), null, "STANDARD", bucketService, objectService)
             : Mono.empty();
-        var logging = sourceBucket.bucketConfig().getLoggingConfiguration().orElse(null);
-        if (logging == null || logging.targetBucket() == null || logging.targetBucket().isBlank()) {
-            return multipartSideEffects;
-        }
-        String ua = request != null ? request.headers().firstHeader("User-Agent") : null;
-        if (ua != null && (ua.contains("Boto3") || ua.contains("Botocore"))
-                && "REST.GET.BUCKET".equals(s3Operation)) {
-            return multipartSideEffects;
-        }
-        String targetBucketName = logging.targetBucket();
-        String targetPrefix = logging.targetPrefix() != null ? logging.targetPrefix() : "";
-        Instant now = Instant.now();
-        String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);
-        String logObjectKey = targetPrefix + ACCESS_LOG_KEY_TIME.format(now) + "-" + shortId;
-        if (targetBucketName.equals(sourceBucket.name()) && objectKeyOrNull != null
-                && !targetPrefix.isEmpty() && objectKeyOrNull.startsWith(targetPrefix)) {
-            return Mono.empty();
-        }
-
-        String remoteIp = request.remoteAddress()
-            .map(addr -> addr.getAddress() != null ? addr.getAddress().getHostAddress() : "127.0.0.1")
-            .orElse("127.0.0.1");
-        String userAgent = Optional.ofNullable(request.headers().firstHeader("User-Agent")).orElse("-");
-        String method = request.method().name();
-        String rawUri = request.uri().getRawPath()
-            + (request.uri().getRawQuery() != null ? "?" + request.uri().getRawQuery() : "");
-        String keyField = (objectKeyOrNull != null && !objectKeyOrNull.isBlank()) ? objectKeyOrNull : "-";
-        String logLine = sourceBucket.id().value() + " " + sourceBucket.name()
-            + " [" + ACCESS_LOG_LINE_TIME.format(now) + "] " + remoteIp
-            + " - " + shortId + " " + s3Operation + " " + keyField
-            + " \"" + method + " " + rawUri + " HTTP/1.1\" " + httpStatus
-            + " - " + Math.max(0L, bytesTransferred) + " - - - \"-\" \"" + userAgent + "\" -\n";
-        byte[] logBytes = logLine.getBytes(StandardCharsets.UTF_8);
-
-        return multipartSideEffects.then(bucketService.findByName(targetBucketName)
-            .flatMap(targetBucket -> {
-                ObjectKey destKey = ObjectKey.of(targetBucketName, logObjectKey);
-                Flux<DataBuffer> content = Flux.defer(() ->
-                    Flux.just(LOG_BUFFER_FACTORY.wrap(logBytes.clone())));
-                return objectService.saveVersionedObjectWithContent(
-                        destKey, "STANDARD", ObjectChecksum.of(Set.of()),
-                        null, null, logBytes.length, Map.of(), content,
-                        ConditionalWritePrecondition_NONE)
-                    .then();
-            })
-            .onErrorResume(ignored -> Mono.empty()));
+        return multipartSideEffects.then(S3ServerAccessLogRolloverService.record(
+            sourceBucket,
+            s3Operation,
+            request != null ? request.exchange() : null,
+            objectKeyOrNull,
+            httpStatus,
+            errorCodeOrNull,
+            bytesSent,
+            objectSize,
+            versionIdOrNull,
+            bucketService,
+            objectService,
+            activeAclStore));
     }
 
     private static final com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition

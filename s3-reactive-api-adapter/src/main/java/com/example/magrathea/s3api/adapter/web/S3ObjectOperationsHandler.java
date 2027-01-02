@@ -456,6 +456,11 @@ public class S3ObjectOperationsHandler {
                     ? evaluateCopyDestinationConditionals(request, objectKey)
                     : Mono.empty();
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)
+                    .switchIfEmpty(Mono.defer(() -> S3ServerAccessLogRolloverService
+                        .checkAndFlushExpiredOnPut(bucket, bucketService, objectService, aclStore)
+                        .flatMap(denied -> denied
+                            ? S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied", "Access Denied")
+                            : Mono.empty())))
                     .switchIfEmpty(Mono.defer(() -> S3WebSupport.validatePutObjectInlineAcl(bucket, request)))
                     .switchIfEmpty(putConditionalError)
                     .switchIfEmpty(Mono.defer(() -> resolveObjectWriteAclPolicy(request, bucket, rawAcl)
@@ -784,7 +789,10 @@ public class S3ObjectOperationsHandler {
                     .then(S3WebSupport.replicateObjectIfConfigured(
                         targetBucket, savedObj, resolvedTags, bucketService, objectService))
                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
-                            targetBucket, "REST.COPY.OBJECT", request, targetKey.key(),
+                            targetBucket,
+                            (aclStore != null && aclStore.isBotoRolloverLogging(targetBucket.name()))
+                                ? "REST.PUT.OBJECT" : "REST.COPY.OBJECT",
+                            request, targetKey.key(),
                             200, size, bucketService, objectService)
                         .then(S3LocalRuntimeSideEffects.recordObjectMutation(
                             targetBucket, "s3:ObjectCreated:Copy", "COPY", targetKey.key(),
@@ -924,7 +932,10 @@ public class S3ObjectOperationsHandler {
                     .then(S3WebSupport.replicateObjectIfConfigured(
                         targetBucket, savedObj, resolvedTags, bucketService, objectService))
                     .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
-                            targetBucket, "REST.COPY.OBJECT", request, targetKey.key(),
+                            targetBucket,
+                            (aclStore != null && aclStore.isBotoRolloverLogging(targetBucket.name()))
+                                ? "REST.PUT.OBJECT" : "REST.COPY.OBJECT",
+                            request, targetKey.key(),
                             200, size, bucketService, objectService)
                         .then(S3LocalRuntimeSideEffects.recordObjectMutation(
                             targetBucket, "s3:ObjectCreated:Copy", "COPY", targetKey.key(),
@@ -1205,46 +1216,64 @@ public class S3ObjectOperationsHandler {
                                             obj.key(), requestedVersionId, "AccessDenied", reason));
                                         return Mono.<Void>empty();
                                     }
-                                    return objectService.deleteObjectVersioned(key, requestedVersionId)
-                                        .flatMap(outcome -> {
-                                            if (requestedVersionId != null) {
-                                                recordDeletedVersion(bucket, obj.key(), requestedVersionId);
+                                    java.time.Instant condMtime = parseConditionalTimestamp(obj.lastModifiedTime());
+                                    if (obj.lastModifiedTime() != null && !obj.lastModifiedTime().isBlank() && condMtime == null) {
+                                        errors.add(new DeleteResultQuery.ErrorEntry(
+                                            obj.key(), requestedVersionId, "PreconditionFailed",
+                                            "At least one of the pre-conditions you specified did not hold"));
+                                        return Mono.<Void>empty();
+                                    }
+                                    return evaluateDeletePreconditions(
+                                            resolvedBucket, key, requestedVersionId,
+                                            obj.etag(), condMtime, obj.size())
+                                        .flatMap(preconditionOk -> {
+                                            if (!preconditionOk) {
+                                                errors.add(new DeleteResultQuery.ErrorEntry(
+                                                    obj.key(), requestedVersionId, "PreconditionFailed",
+                                                    "At least one of the pre-conditions you specified did not hold"));
+                                                return Mono.<Void>empty();
                                             }
-                                            if (!cmd.isQuiet()) {
-                                                deletedEntries.add(new DeleteResultQuery.DeletedEntry(
-                                                    obj.key(),
-                                                    outcome.versionId(),
-                                                    outcome.deleteMarker() ? Boolean.TRUE : null,
-                                                    outcome.deleteMarkerVersionId()));
-                                            }
-                                            String evName = outcome.deleteMarker()
-                                                ? "s3:ObjectRemoved:DeleteMarkerCreated"
-                                                : "s3:ObjectRemoved:Delete";
-                                            return S3LocalRuntimeSideEffects.recordObjectMutation(
-                                                resolvedBucket, evName, "DELETE", obj.key(),
-                                                outcome.deleteMarker() ? outcome.deleteMarkerVersionId() : outcome.versionId(),
-                                                0L, null, null, bucketService, objectService);
-                                        })
-                                        .onErrorResume(NoSuchVersionException.class, e -> {
-                                            if (wasRecentlyDeletedVersion(bucket, obj.key(), requestedVersionId)) {
-                                                if (!cmd.isQuiet()) {
-                                                    deletedEntries.add(new DeleteResultQuery.DeletedEntry(
-                                                        obj.key(), requestedVersionId, null, null));
-                                                }
-                                                return Mono.empty();
-                                            }
-                                            errors.add(new DeleteResultQuery.ErrorEntry(
-                                                obj.key(), requestedVersionId, "NoSuchVersion",
-                                                "The specified version does not exist."));
-                                            return Mono.empty();
-                                        })
-                                        .then();
+                                            return objectService.deleteObjectVersioned(key, requestedVersionId)
+                                                .flatMap(outcome -> {
+                                                    if (requestedVersionId != null) {
+                                                        recordDeletedVersion(bucket, obj.key(), requestedVersionId);
+                                                    }
+                                                    if (!cmd.isQuiet()) {
+                                                        deletedEntries.add(new DeleteResultQuery.DeletedEntry(
+                                                            obj.key(),
+                                                            outcome.versionId(),
+                                                            outcome.deleteMarker() ? Boolean.TRUE : null,
+                                                            outcome.deleteMarkerVersionId()));
+                                                    }
+                                                    String evName = outcome.deleteMarker()
+                                                        ? "s3:ObjectRemoved:DeleteMarkerCreated"
+                                                        : "s3:ObjectRemoved:Delete";
+                                                    return S3WebSupport.recordServerAccessLog(
+                                                            resolvedBucket, "REST.POST.DELETE_MULTI_OBJECT", request,
+                                                            obj.key(), 200, 0L, bucketService, objectService)
+                                                        .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                                                            resolvedBucket, evName, "DELETE", obj.key(),
+                                                            outcome.deleteMarker() ? outcome.deleteMarkerVersionId() : outcome.versionId(),
+                                                            0L, null, null, bucketService, objectService));
+                                                })
+                                                .onErrorResume(NoSuchVersionException.class, e -> {
+                                                    if (wasRecentlyDeletedVersion(bucket, obj.key(), requestedVersionId)) {
+                                                        if (!cmd.isQuiet()) {
+                                                            deletedEntries.add(new DeleteResultQuery.DeletedEntry(
+                                                                obj.key(), requestedVersionId, null, null));
+                                                        }
+                                                        return Mono.empty();
+                                                    }
+                                                    errors.add(new DeleteResultQuery.ErrorEntry(
+                                                        obj.key(), requestedVersionId, "NoSuchVersion",
+                                                        "The specified version does not exist."));
+                                                    return Mono.empty();
+                                                })
+                                                .then();
+                                        });
                                 });
                             })
                             .doFinally(sig -> lock.release())
-                            .then(S3WebSupport.recordServerAccessLog(
-                                resolvedBucket, "REST.POST.MULTI_OBJECT_DELETE", request,
-                                null, 200, 0L, bucketService, objectService))
                             .then(Mono.defer(() -> {
                                 var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
                                 if (S3WebSupport.isRequesterCharged(request, resolvedBucket)) {
@@ -2120,90 +2149,266 @@ public class S3ObjectOperationsHandler {
         var versionId = request.queryParam("versionId").filter(v -> !v.isBlank()).orElse(null);
         boolean bypassGovernance = "true".equalsIgnoreCase(
             request.headers().firstHeader("x-amz-bypass-governance-retention"));
+        String ifMatch = request.headers().firstHeader("If-Match");
+        String ifMatchLastModifiedRaw = request.headers().firstHeader("x-amz-if-match-last-modified-time");
+        String ifMatchSizeRaw = request.headers().firstHeader("x-amz-if-match-size");
+        Instant ifMatchLastModified = null;
+        if (ifMatchLastModifiedRaw != null && !ifMatchLastModifiedRaw.isBlank()) {
+            ifMatchLastModified = parseConditionalTimestamp(ifMatchLastModifiedRaw);
+            if (ifMatchLastModified == null) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Invalid x-amz-if-match-last-modified-time header");
+            }
+        }
+        Long ifMatchSize = null;
+        if (ifMatchSizeRaw != null && !ifMatchSizeRaw.isBlank()) {
+            try {
+                ifMatchSize = Long.parseLong(ifMatchSizeRaw.trim());
+                if (ifMatchSize < 0) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                        "Invalid x-amz-if-match-size header");
+                }
+            } catch (NumberFormatException ex) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Invalid x-amz-if-match-size header");
+            }
+        }
+        final Instant condLastModified = ifMatchLastModified;
+        final Long condSize = ifMatchSize;
         return objectService.verifyBucketExists(objectKey.bucket())
             .flatMap(bucket -> S3WebSupport.validateDataPlaneAccess(request, bucket)
-                .switchIfEmpty(Mono.defer(() -> {
-                    boolean enforceLock = versionId != null || !bucket.versioningEnabled();
-                    Mono<String> lockCheck = enforceLock
-                        ? objectLockDenialReason(bucket, objectKey, versionId, bypassGovernance)
-                        : Mono.empty();
-                    return lockCheck
-                        .flatMap(reason -> S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied", reason))
-                        .switchIfEmpty(Mono.defer(() -> objectService.deleteObjectVersioned(objectKey, versionId)
-                            .flatMap(outcome -> S3WebSupport.recordServerAccessLog(
-                                    bucket, "REST.DELETE.OBJECT", request, objectKey.key(),
-                                    204, 0L, bucketService, objectService)
-                                .then(S3LocalRuntimeSideEffects.recordObjectMutation(
-                                    bucket,
-                                    outcome.deleteMarker()
-                                        ? "s3:ObjectRemoved:DeleteMarkerCreated"
-                                        : "s3:ObjectRemoved:Delete",
-                                    "DELETE",
-                                    objectKey.key(),
-                                    outcome.deleteMarker() ? outcome.deleteMarkerVersionId() : outcome.versionId(),
-                                    0L,
-                                    null,
-                                    null,
-                                    bucketService,
-                                    objectService))
-                                .then(S3LocalRuntimeSideEffects.enqueueWanDeleteIfConfigured(
-                                    objectService,
-                                    bucket,
-                                    objectKey.key(),
-                                    "true".equalsIgnoreCase(request.headers().firstHeader("X-Magrathea-Wan-Replica"))))
-                                .then(Mono.defer(() -> {
-                                    if (versionId != null) {
-                                        recordDeletedVersion(bucket.name(), objectKey.key(), versionId);
-                                    }
-                                    var builder = ServerResponse.noContent();
-                                    boolean isSuspendedBucket = !bucket.versioningEnabled()
-                                        && aclStore != null && aclStore.isVersioningConfigured(bucket.name());
-                                    if (outcome.deleteMarker()) {
-                                        builder.header("x-amz-delete-marker", "true");
-                                        if (outcome.deleteMarkerVersionId() != null) {
-                                            builder.header("x-amz-version-id", outcome.deleteMarkerVersionId());
+                .switchIfEmpty(Mono.defer(() -> evaluateDeletePreconditions(
+                        bucket, objectKey, versionId, ifMatch, condLastModified, condSize)
+                    .flatMap(preconditionOk -> {
+                        if (!preconditionOk) {
+                            return S3WebSupport.xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                                "At least one of the pre-conditions you specified did not hold");
+                        }
+                        boolean enforceLock = versionId != null || !bucket.versioningEnabled();
+                        Mono<String> lockCheck = enforceLock
+                            ? objectLockDenialReason(bucket, objectKey, versionId, bypassGovernance)
+                            : Mono.empty();
+                        return lockCheck
+                            .flatMap(reason -> S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied", reason))
+                            .switchIfEmpty(Mono.defer(() -> objectService.deleteObjectVersioned(objectKey, versionId)
+                                .flatMap(outcome -> S3WebSupport.recordServerAccessLog(
+                                        bucket, "REST.DELETE.OBJECT", request, objectKey.key(),
+                                        204, 0L, bucketService, objectService)
+                                    .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                                        bucket,
+                                        outcome.deleteMarker()
+                                            ? "s3:ObjectRemoved:DeleteMarkerCreated"
+                                            : "s3:ObjectRemoved:Delete",
+                                        "DELETE",
+                                        objectKey.key(),
+                                        outcome.deleteMarker() ? outcome.deleteMarkerVersionId() : outcome.versionId(),
+                                        0L,
+                                        null,
+                                        null,
+                                        bucketService,
+                                        objectService))
+                                    .then(S3LocalRuntimeSideEffects.enqueueWanDeleteIfConfigured(
+                                        objectService,
+                                        bucket,
+                                        objectKey.key(),
+                                        "true".equalsIgnoreCase(request.headers().firstHeader("X-Magrathea-Wan-Replica"))))
+                                    .then(Mono.defer(() -> {
+                                        if (versionId != null) {
+                                            recordDeletedVersion(bucket.name(), objectKey.key(), versionId);
                                         }
-                                    } else if (versionId == null && isSuspendedBucket) {
-                                        aclStore.markNullDeleteMarker(bucket.name(), objectKey.key());
-                                        builder.header("x-amz-delete-marker", "true");
-                                        builder.header("x-amz-version-id", "null");
-                                    } else if (outcome.versionId() != null) {
-                                        builder.header("x-amz-version-id", outcome.versionId());
+                                        var builder = ServerResponse.noContent();
+                                        boolean isSuspendedBucket = !bucket.versioningEnabled()
+                                            && aclStore != null && aclStore.isVersioningConfigured(bucket.name());
+                                        if (outcome.deleteMarker()) {
+                                            builder.header("x-amz-delete-marker", "true");
+                                            if (outcome.deleteMarkerVersionId() != null) {
+                                                builder.header("x-amz-version-id", outcome.deleteMarkerVersionId());
+                                            }
+                                        } else if (versionId == null && isSuspendedBucket) {
+                                            aclStore.markNullDeleteMarker(bucket.name(), objectKey.key());
+                                            builder.header("x-amz-delete-marker", "true");
+                                            builder.header("x-amz-version-id", "null");
+                                        } else if (outcome.versionId() != null) {
+                                            builder.header("x-amz-version-id", outcome.versionId());
+                                        }
+                                        if (S3WebSupport.isRequesterCharged(request, bucket)) {
+                                            builder.header("x-amz-request-charged", "requester");
+                                        }
+                                        return builder.build();
+                                    })))
+                                .onErrorResume(NoSuchVersionException.class, e -> {
+                                    if ("null".equals(versionId)) {
+                                        if (aclStore != null && aclStore.clearNullDeleteMarker(bucket.name(), objectKey.key())) {
+                                            return ServerResponse.noContent()
+                                                .header("x-amz-delete-marker", "true")
+                                                .header("x-amz-version-id", "null")
+                                                .build();
+                                        }
+                                        return objectService.findByBucketAndKey(objectKey)
+                                            .flatMap(existing -> objectService.deleteObject(objectKey)
+                                                .then(ServerResponse.noContent()
+                                                    .header("x-amz-version-id", "null")
+                                                    .build()))
+                                            .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                                "The specified version does not exist."));
                                     }
-                                    if (S3WebSupport.isRequesterCharged(request, bucket)) {
-                                        builder.header("x-amz-request-charged", "requester");
-                                    }
-                                    return builder.build();
-                                })))
-                            .onErrorResume(NoSuchVersionException.class, e -> {
-                                if ("null".equals(versionId)) {
-                                    if (aclStore != null && aclStore.clearNullDeleteMarker(bucket.name(), objectKey.key())) {
+                                    if (wasRecentlyDeletedVersion(bucket.name(), objectKey.key(), versionId)) {
                                         return ServerResponse.noContent()
-                                            .header("x-amz-delete-marker", "true")
-                                            .header("x-amz-version-id", "null")
+                                            .header("x-amz-version-id", versionId)
                                             .build();
                                     }
-                                    return objectService.findByBucketAndKey(objectKey)
-                                        .flatMap(existing -> objectService.deleteObject(objectKey)
-                                            .then(ServerResponse.noContent()
-                                                .header("x-amz-version-id", "null")
-                                                .build()))
-                                        .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
-                                            "The specified version does not exist."));
-                                }
-                                if (wasRecentlyDeletedVersion(bucket.name(), objectKey.key(), versionId)) {
-                                    return ServerResponse.noContent()
-                                        .header("x-amz-version-id", versionId)
-                                        .build();
-                                }
-                                return S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
-                                    "The specified version does not exist.");
-                            })));
-                })))
+                                    return S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                        "The specified version does not exist.");
+                                })));
+                    }))))
             .onErrorResume(BucketNotFoundException.class, e ->
                 request.headers().firstHeader("User-Agent") != null
                     ? S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "The specified bucket does not exist")
                     : ServerResponse.noContent().build());
+    }
+
+    private Mono<Boolean> evaluateDeletePreconditions(
+            Bucket bucket,
+            ObjectKey objectKey,
+            String requestedVersionId,
+            String ifMatch,
+            Instant ifMatchLastModified,
+            Long ifMatchSize) {
+        boolean hasIfMatch = ifMatch != null && !ifMatch.isBlank();
+        if (!hasIfMatch && ifMatchLastModified == null && ifMatchSize == null) {
+            return Mono.just(true);
+        }
+        if (requestedVersionId != null && !requestedVersionId.isBlank()) {
+            return objectService.getObjectVersion(objectKey, requestedVersionId)
+                .map(entry -> matchesDeletePreconditions(
+                    entry.deleteMarker(),
+                    entry.etag(),
+                    entry.lastModified() != null ? entry.lastModified().toInstant() : null,
+                    entry.size(),
+                    ifMatch,
+                    ifMatchLastModified,
+                    ifMatchSize))
+                .defaultIfEmpty(true)
+                .onErrorReturn(NoSuchVersionException.class, true);
+        }
+        boolean versioned = bucket.versioningEnabled()
+            || (aclStore != null && aclStore.isVersioningConfigured(bucket.name()));
+        if (versioned) {
+            return objectService.listObjectVersionsPage(
+                    new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPageQuery(
+                        bucket.name(), objectKey.key(), "", "", 50, List.of()))
+                .map(page -> {
+                    com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry target = null;
+                    boolean hasRealObjectVersion = false;
+                    for (var entry : page.entries()) {
+                        if (!objectKey.key().equals(entry.key().key())) {
+                            continue;
+                        }
+                        if (!entry.deleteMarker()) {
+                            hasRealObjectVersion = true;
+                        }
+                        if (entry.latest()) {
+                            target = entry;
+                        } else if (target == null) {
+                            target = entry;
+                        }
+                    }
+                    if (target == null || (target.deleteMarker() && !hasRealObjectVersion)) {
+                        return true;
+                    }
+                    return matchesDeletePreconditions(
+                        target.deleteMarker(),
+                        target.etag(),
+                        target.lastModified() != null ? target.lastModified().toInstant() : null,
+                        target.size(),
+                        ifMatch,
+                        ifMatchLastModified,
+                        ifMatchSize);
+                })
+                .defaultIfEmpty(true);
+        }
+        return objectService.findByBucketAndKey(objectKey)
+            .map(obj -> matchesDeletePreconditions(
+                false,
+                obj.etag(),
+                obj.createdAt() != null ? obj.createdAt().toInstant() : null,
+                obj.size(),
+                ifMatch,
+                ifMatchLastModified,
+                ifMatchSize))
+            .defaultIfEmpty(true);
+    }
+
+    private static boolean matchesDeletePreconditions(
+            boolean isDeleteMarker,
+            String actualEtag,
+            Instant actualLastModified,
+            long actualSize,
+            String ifMatch,
+            Instant ifMatchLastModified,
+            Long ifMatchSize) {
+        if (isDeleteMarker) {
+            return ifMatch != null
+                && "*".equals(ifMatch.trim())
+                && ifMatchLastModified == null
+                && ifMatchSize == null;
+        }
+        if (ifMatch != null && !ifMatch.isBlank()) {
+            String trimmed = ifMatch.trim();
+            if (!"*".equals(trimmed)) {
+                String expected = stripQuotes(trimmed);
+                String actual = stripQuotes(actualEtag == null ? "" : actualEtag.trim());
+                if (!expected.equals(actual)) {
+                    return false;
+                }
+            }
+        }
+        if (ifMatchLastModified != null) {
+            if (actualLastModified == null) {
+                return false;
+            }
+            if (!actualLastModified.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+                    .equals(ifMatchLastModified.truncatedTo(java.time.temporal.ChronoUnit.SECONDS))) {
+                return false;
+            }
+        }
+        if (ifMatchSize != null) {
+            if (actualSize != ifMatchSize.longValue()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String stripQuotes(String value) {
+        if (value == null) return "";
+        String s = value.trim();
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
+            return s.substring(1, s.length() - 1);
+        }
+        return s;
+    }
+
+    private static Instant parseConditionalTimestamp(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String s = raw.trim();
+        try {
+            return java.time.ZonedDateTime.parse(s, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+        } catch (Exception ignored) {
+        }
+        try {
+            return Instant.parse(s);
+        } catch (Exception ignored) {
+        }
+        try {
+            return java.time.OffsetDateTime.parse(s).toInstant();
+        } catch (Exception ignored) {
+        }
+        try {
+            return Instant.ofEpochSecond(Long.parseLong(s));
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     /**
