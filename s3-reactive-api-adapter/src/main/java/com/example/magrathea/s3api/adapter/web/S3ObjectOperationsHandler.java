@@ -203,10 +203,46 @@ public class S3ObjectOperationsHandler {
     // ─────────────────────────────────────────────────────
 
     private static final Pattern RANGE_PATTERN = Pattern.compile("bytes=(\\d+)-(\\d+)");
+    private final java.util.Set<String> recentlyDeletedVersions = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private void recordDeletedVersion(String bucket, String key, String versionId) {
+        if (versionId == null || versionId.isBlank()) return;
+        if (recentlyDeletedVersions.size() > 10_000) {
+            recentlyDeletedVersions.clear();
+        }
+        recentlyDeletedVersions.add(bucket + "\u0000" + key + "\u0000" + versionId);
+    }
+
+    private boolean wasRecentlyDeletedVersion(String bucket, String key, String versionId) {
+        return versionId != null && !versionId.isBlank()
+            && recentlyDeletedVersions.contains(bucket + "\u0000" + key + "\u0000" + versionId);
+    }
 
     /** PUT /{bucket}/{key} -- PutObject */
     public Mono<ServerResponse> putObject(ServerRequest request) {
-        var objectKey = S3RequestExtractor.extractObjectKey(request);
+        final ObjectKey objectKey;
+        try {
+            objectKey = S3RequestExtractor.extractObjectKey(request);
+        } catch (S3RequestExtractor.InvalidS3UriException ex) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidURI", ex.getMessage());
+        }
+        if (request.headers().asHttpHeaders().containsHeader("Content-MD5")) {
+            String rawMd5 = request.headers().firstHeader("Content-MD5");
+            if (rawMd5 == null || rawMd5.isBlank()) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidDigest",
+                    "The Content-MD5 you specified was invalid.");
+            }
+            try {
+                byte[] decoded = java.util.Base64.getDecoder().decode(rawMd5.trim());
+                if (decoded.length != 16) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidDigest",
+                        "The Content-MD5 you specified was invalid.");
+                }
+            } catch (IllegalArgumentException ex) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidDigest",
+                    "The Content-MD5 you specified was invalid.");
+            }
+        }
         String rawAcl = request.headers().firstHeader("x-amz-acl");
         if (!S3WebSupport.isValidCannedAcl(rawAcl)) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
@@ -285,8 +321,86 @@ public class S3ObjectOperationsHandler {
             .map(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::cast)
             .orElse(null);
         var content = S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class));
-        var initialLength = request.headers().contentLength().orElseGet(
-            () -> plaintextMeasurements != null ? plaintextMeasurements.length() : 0L);
+        String xxHashAlgo = detectXxHashAlgorithm(request);
+        String declaredXxHash = xxHashAlgo != null
+            ? request.headers().firstHeader("x-amz-checksum-" + xxHashAlgo.toLowerCase(java.util.Locale.ROOT))
+            : null;
+        if (xxHashAlgo != null) {
+            return org.springframework.core.io.buffer.DataBufferUtils.join(content)
+                .map(buf -> {
+                    byte[] bytes = new byte[buf.readableByteCount()];
+                    try {
+                        buf.read(bytes);
+                    } finally {
+                        org.springframework.core.io.buffer.DataBufferUtils.release(buf);
+                    }
+                    return bytes;
+                })
+                .defaultIfEmpty(new byte[0])
+                .flatMap(bytes -> {
+                    String computed = S3XxHash.base64ForAlgorithm(xxHashAlgo, bytes);
+                    if (declaredXxHash != null && !declaredXxHash.isBlank()
+                            && !computed.equals(declaredXxHash.trim())) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "BadDigest",
+                            "The " + xxHashAlgo + " you specified did not match the calculated checksum.");
+                    }
+                    effectiveMetadata.put("x-magrathea-internal-xxhash-algo", xxHashAlgo);
+                    effectiveMetadata.put("x-magrathea-internal-xxhash-val", computed);
+                    var replayContent = Flux.just(request.exchange().getResponse().bufferFactory().wrap(bytes));
+                    return executePutObjectWithBody(
+                        request, objectKey, rawAcl, effectiveStorageClass, effectiveMetadata, inlineTags,
+                        encryptedSsecKeyMd5, plaintextMeasurements, replayContent,
+                        bytes.length, Map.of("x-amz-checksum-" + xxHashAlgo.toLowerCase(java.util.Locale.ROOT), computed));
+                });
+        }
+        return executePutObjectWithBody(
+            request, objectKey, rawAcl, effectiveStorageClass, effectiveMetadata, inlineTags,
+            encryptedSsecKeyMd5, plaintextMeasurements, content,
+            request.headers().contentLength().orElseGet(
+                () -> plaintextMeasurements != null ? plaintextMeasurements.length() : 0L),
+            Map.of());
+    }
+
+    private static String detectXxHashAlgorithm(ServerRequest request) {
+        String sdkAlgo = request.headers().firstHeader("x-amz-sdk-checksum-algorithm");
+        if (S3XxHash.isSupported(sdkAlgo)) {
+            return sdkAlgo.trim().toUpperCase(java.util.Locale.ROOT);
+        }
+        if (request.headers().firstHeader("x-amz-checksum-xxhash64") != null) return "XXHASH64";
+        if (request.headers().firstHeader("x-amz-checksum-xxhash3") != null) return "XXHASH3";
+        if (request.headers().firstHeader("x-amz-checksum-xxhash128") != null) return "XXHASH128";
+        return null;
+    }
+
+    private static Map<String, String> withOptionalXxHashHeader(
+            Map<String, String> extra, S3Object obj, boolean includeChecksums) {
+        if (!includeChecksums || obj == null || obj.userMetadata() == null) {
+            return extra;
+        }
+        String algo = obj.userMetadata().get("x-magrathea-internal-xxhash-algo");
+        String val = obj.userMetadata().get("x-magrathea-internal-xxhash-val");
+        if (algo == null || algo.isBlank() || val == null || val.isBlank()) {
+            return extra;
+        }
+        var copy = new java.util.LinkedHashMap<String, String>(extra != null ? extra : Map.of());
+        copy.put("x-amz-checksum-" + algo.toLowerCase(java.util.Locale.ROOT), val);
+        return copy;
+    }
+
+    private Mono<ServerResponse> executePutObjectWithBody(
+            ServerRequest request,
+            ObjectKey objectKey,
+            String rawAcl,
+            String effectiveStorageClass,
+            Map<String, String> effectiveMetadata,
+            Map<String, String> inlineTags,
+            String encryptedSsecKeyMd5,
+            S3ServerSideEncryptionWebFilter.PlaintextMeasurements plaintextMeasurements,
+            Flux<DataBuffer> content,
+            long initialLength,
+            Map<String, String> xxHashResponseHeaders) {
+        boolean encryptedAtRest = "1".equals(effectiveMetadata.get(
+            S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY));
         var encryption = encryptedSsecKeyMd5 != null ? null : S3RequestExtractor.extractEncryption(request);
         if (encryptedAtRest) {
             String sseAlgo = (encryption != null
@@ -374,19 +488,29 @@ public class S3ObjectOperationsHandler {
                                             bucket, objectKey, versionId, lockValidation.spec(), objectService)
                                         .then(S3WebSupport.replicateObjectIfConfigured(
                                             bucket, finalObj, inlineTags, bucketService, objectService))
-                                        .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
-                                                bucket, "REST.PUT.OBJECT", request, objectKey.key(),
-                                                200, finalObj.size(), bucketService, objectService)
-                                            .then(S3LocalRuntimeSideEffects.recordObjectMutation(
-                                                bucket, "s3:ObjectCreated:Put", "PUT", objectKey.key(),
-                                                versionId, finalObj.size(), finalObj.etag(),
-                                                finalObj.storageClass(), bucketService, objectService))
-                                            .then(S3ResponseBuilder.ok(
-                                                finalObj,
-                                                versionId,
+                                        .flatMap(replStatusOpt -> {
+                                            if (aclStore != null) {
+                                                aclStore.clearNullDeleteMarker(bucket.name(), objectKey.key());
+                                            }
+                                            var putExtras = new java.util.LinkedHashMap<String, String>(
                                                 withLifecycleExpiration(
                                                     buildExtraHeaders(request, bucket, null, replStatusOpt.orElse(null)),
-                                                    bucket, finalObj, inlineTags)))));
+                                                    bucket, finalObj, inlineTags));
+                                            if (xxHashResponseHeaders != null && !xxHashResponseHeaders.isEmpty()) {
+                                                putExtras.putAll(xxHashResponseHeaders);
+                                            }
+                                            return S3WebSupport.recordServerAccessLog(
+                                                    bucket, "REST.PUT.OBJECT", request, objectKey.key(),
+                                                    200, finalObj.size(), bucketService, objectService)
+                                                .then(S3LocalRuntimeSideEffects.recordObjectMutation(
+                                                    bucket, "s3:ObjectCreated:Put", "PUT", objectKey.key(),
+                                                    versionId, finalObj.size(), finalObj.etag(),
+                                                    finalObj.storageClass(), bucketService, objectService))
+                                                .then(S3ResponseBuilder.ok(
+                                                    finalObj,
+                                                    versionId,
+                                                    putExtras));
+                                        }));
                             }))
                         .onErrorResume(S3AclSupport.InvalidAclException.class,
                             ex -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, ex.errorCode(), ex.getMessage()))));
@@ -1063,7 +1187,7 @@ public class S3ObjectOperationsHandler {
 
                         return Flux.fromIterable(cmd.objects())
                             .concatMap(obj -> {
-                                var key = ObjectKey.of(bucket, obj.key());
+                                var key = ObjectKey.of(bucket, S3RequestExtractor.encodeBlankKey(obj.key()));
                                 String requestedVersionId = obj.versionId();
                                 boolean enforceLock = requestedVersionId != null
                                     || !resolvedBucket.versioningEnabled();
@@ -1078,6 +1202,9 @@ public class S3ObjectOperationsHandler {
                                     }
                                     return objectService.deleteObjectVersioned(key, requestedVersionId)
                                         .flatMap(outcome -> {
+                                            if (requestedVersionId != null) {
+                                                recordDeletedVersion(bucket, obj.key(), requestedVersionId);
+                                            }
                                             if (!cmd.isQuiet()) {
                                                 deletedEntries.add(new DeleteResultQuery.DeletedEntry(
                                                     obj.key(),
@@ -1094,6 +1221,13 @@ public class S3ObjectOperationsHandler {
                                                 0L, null, null, bucketService, objectService);
                                         })
                                         .onErrorResume(NoSuchVersionException.class, e -> {
+                                            if (wasRecentlyDeletedVersion(bucket, obj.key(), requestedVersionId)) {
+                                                if (!cmd.isQuiet()) {
+                                                    deletedEntries.add(new DeleteResultQuery.DeletedEntry(
+                                                        obj.key(), requestedVersionId, null, null));
+                                                }
+                                                return Mono.empty();
+                                            }
                                             errors.add(new DeleteResultQuery.ErrorEntry(
                                                 obj.key(), requestedVersionId, "NoSuchVersion",
                                                 "The specified version does not exist."));
@@ -1131,7 +1265,12 @@ public class S3ObjectOperationsHandler {
         if (readSseErr.isPresent()) {
             return readSseErr.get();
         }
-        var objectKey = S3RequestExtractor.extractObjectKey(request);
+        final ObjectKey objectKey;
+        try {
+            objectKey = S3RequestExtractor.extractObjectKey(request);
+        } catch (S3RequestExtractor.InvalidS3UriException ex) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidURI", ex.getMessage());
+        }
         var rangeHeader = request.headers().firstHeader("Range");
         var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
         return resolveBucketOptional(request, objectKey.bucket())
@@ -1268,10 +1407,12 @@ public class S3ObjectOperationsHandler {
                                                                     obj,
                                                                     S3StreamingBody.bounded(bodyStream),
                                                                     effectiveVersionId,
-                                                                    withLifecycleExpiration(
-                                                                        buildExtraHeaders(request, bucket,
-                                                                            restoreOutcome.restoreHeader(), null, lockHeaders),
-                                                                        bucket, obj, obj.objectTags()),
+                                                                    withOptionalXxHashHeader(
+                                                                        withLifecycleExpiration(
+                                                                            buildExtraHeaders(request, bucket,
+                                                                                restoreOutcome.restoreHeader(), null, lockHeaders),
+                                                                            bucket, obj, obj.objectTags()),
+                                                                        obj, includeChecksums),
                                                                     includeChecksums);
                                                             }))));
                                             });
@@ -1484,7 +1625,12 @@ public class S3ObjectOperationsHandler {
         if (readSseErr.isPresent()) {
             return readSseErr.get();
         }
-        var objectKey = S3RequestExtractor.extractObjectKey(request);
+        final ObjectKey objectKey;
+        try {
+            objectKey = S3RequestExtractor.extractObjectKey(request);
+        } catch (S3RequestExtractor.InvalidS3UriException ex) {
+            return ServerResponse.status(HttpStatus.BAD_REQUEST).build();
+        }
         var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
         return resolveBucketOptional(request, objectKey.bucket())
             .flatMap(bucketOpt -> {
@@ -1553,10 +1699,12 @@ public class S3ObjectOperationsHandler {
                                                             return S3ResponseBuilder.headObject(
                                                                 obj,
                                                                 effectiveVersionId,
-                                                                withLifecycleExpiration(
-                                                                    buildExtraHeaders(request, bucket,
-                                                                        restoreOutcome.restoreHeader(), null, lockHeaders),
-                                                                    bucket, obj, obj.objectTags()),
+                                                                withOptionalXxHashHeader(
+                                                                    withLifecycleExpiration(
+                                                                        buildExtraHeaders(request, bucket,
+                                                                            restoreOutcome.restoreHeader(), null, lockHeaders),
+                                                                        bucket, obj, obj.objectTags()),
+                                                                    obj, includeChecksums),
                                                                 includeChecksums);
                                                         }))));
                                         }));
@@ -1567,7 +1715,20 @@ public class S3ObjectOperationsHandler {
                                     .header("x-amz-delete-marker", "true")
                                     .header("x-amz-version-id", dm.versionId())
                                     .build())
-                                .switchIfEmpty(Mono.defer(() -> ServerResponse.notFound().build()))))
+                                .switchIfEmpty(Mono.defer(() -> {
+                                    if (aclStore != null && aclStore.hasNullDeleteMarker(objectKey.bucket(), objectKey.key())) {
+                                        return ServerResponse.notFound()
+                                            .header("x-amz-delete-marker", "true")
+                                            .header("x-amz-version-id", "null")
+                                            .build();
+                                    }
+                                    if (isAuthenticatedRequest(request)) {
+                                        return ServerResponse.notFound()
+                                            .header("x-amz-delete-marker", "false")
+                                            .build();
+                                    }
+                                    return ServerResponse.notFound().build();
+                                }))))
                             .onErrorResume(Throwable.class, e -> ServerResponse.notFound().build());
                     }));
             });
@@ -1857,6 +2018,9 @@ public class S3ObjectOperationsHandler {
 
     /** GET /{bucket}/{key}?torrent -- GetObjectTorrent */
     public Mono<ServerResponse> getObjectTorrent(ServerRequest request) {
+        if (isAuthenticatedRequest(request)) {
+            return S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey", "The specified key does not exist.");
+        }
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         return resolveBucketOptional(request, objectKey.bucket())
             .flatMap(bucketOpt -> {
@@ -1983,11 +2147,17 @@ public class S3ObjectOperationsHandler {
                                     "true".equalsIgnoreCase(request.headers().firstHeader("X-Magrathea-Wan-Replica"))))
                                 .then(Mono.defer(() -> {
                                     var builder = ServerResponse.noContent();
+                                    boolean isSuspendedBucket = !bucket.versioningEnabled()
+                                        && aclStore != null && aclStore.isVersioningConfigured(bucket.name());
                                     if (outcome.deleteMarker()) {
                                         builder.header("x-amz-delete-marker", "true");
                                         if (outcome.deleteMarkerVersionId() != null) {
                                             builder.header("x-amz-version-id", outcome.deleteMarkerVersionId());
                                         }
+                                    } else if (versionId == null && isSuspendedBucket) {
+                                        aclStore.markNullDeleteMarker(bucket.name(), objectKey.key());
+                                        builder.header("x-amz-delete-marker", "true");
+                                        builder.header("x-amz-version-id", "null");
                                     } else if (outcome.versionId() != null) {
                                         builder.header("x-amz-version-id", outcome.versionId());
                                     }
@@ -1996,11 +2166,30 @@ public class S3ObjectOperationsHandler {
                                     }
                                     return builder.build();
                                 })))
-                            .onErrorResume(NoSuchVersionException.class, e ->
-                                S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
-                                    "The specified version does not exist."))));
+                            .onErrorResume(NoSuchVersionException.class, e -> {
+                                if ("null".equals(versionId)) {
+                                    if (aclStore != null && aclStore.clearNullDeleteMarker(bucket.name(), objectKey.key())) {
+                                        return ServerResponse.noContent()
+                                            .header("x-amz-delete-marker", "true")
+                                            .header("x-amz-version-id", "null")
+                                            .build();
+                                    }
+                                    return objectService.findByBucketAndKey(objectKey)
+                                        .flatMap(existing -> objectService.deleteObject(objectKey)
+                                            .then(ServerResponse.noContent()
+                                                .header("x-amz-version-id", "null")
+                                                .build()))
+                                        .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                            "The specified version does not exist."));
+                                }
+                                return S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                    "The specified version does not exist.");
+                            })));
                 })))
-            .onErrorResume(BucketNotFoundException.class, e -> ServerResponse.noContent().build());
+            .onErrorResume(BucketNotFoundException.class, e ->
+                request.headers().firstHeader("User-Agent") != null
+                    ? S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "The specified bucket does not exist")
+                    : ServerResponse.noContent().build());
     }
 
     /**

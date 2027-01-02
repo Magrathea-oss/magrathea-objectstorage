@@ -172,13 +172,16 @@ public record ListObjectsQuery(
         }
 
         Comparator<S3Object> byKey = Comparator.comparing(
-            object -> object.key().key(), S3ObjectKeyOrder.UTF8);
+            object -> com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor
+                .decodeBlankKey(object.key().key()),
+            S3ObjectKeyOrder.UTF8);
         int candidateLimit = maxKeys + 1;
         return candidatesStream
             .collect(
                 () -> new PriorityQueue<>(candidateLimit, byKey.reversed()),
                 (heap, object) -> {
-                    String key = object.key().key();
+                    String key = com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor
+                        .decodeBlankKey(object.key().key());
                     if (!key.startsWith(effectivePrefix)
                             || S3ObjectKeyOrder.compare(key, effectiveMarker) <= 0) {
                         return;
@@ -196,10 +199,16 @@ public record ListObjectsQuery(
                 int pageSize = Math.min(candidates.size(), maxKeys);
                 List<S3Object> page = candidates.subList(0, pageSize);
                 List<ContentEntry> entries = page.stream()
-                    .map(o -> ContentEntry.fromObject(o, maybeEncode(o.key().key(), urlEncode)))
+                    .map(o -> ContentEntry.fromObject(o, maybeEncode(
+                        com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor
+                            .decodeBlankKey(o.key().key()),
+                        urlEncode)))
                     .toList();
                 String nextMarker = truncated && !page.isEmpty()
-                    ? maybeEncode(page.getLast().key().key(), urlEncode)
+                    ? maybeEncode(
+                        com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor
+                            .decodeBlankKey(page.getLast().key().key()),
+                        urlEncode)
                     : null;
                 return new ListObjectsQuery(
                     bucket,

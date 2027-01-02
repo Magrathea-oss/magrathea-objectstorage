@@ -54,6 +54,13 @@ public record ListVersionsQuery(
         this(name, prefix, null, null, null, null, null, isTruncated, versions, deleteMarkers);
     }
 
+    public record OwnerEntry(
+        @JacksonXmlProperty(localName = "ID")
+        String id,
+        @JacksonXmlProperty(localName = "DisplayName")
+        String displayName
+    ) {}
+
     public record VersionEntry(
         @JacksonXmlProperty(localName = "Key")
         String key,
@@ -68,8 +75,16 @@ public record ListVersionsQuery(
         @JacksonXmlProperty(localName = "Size")
         long size,
         @JacksonXmlProperty(localName = "StorageClass")
-        String storageClass
-    ) {}
+        String storageClass,
+        @JacksonXmlProperty(localName = "Owner")
+        OwnerEntry owner
+    ) {
+        public VersionEntry(
+                String key, String versionId, boolean isLatest, String lastModified,
+                String eTag, long size, String storageClass) {
+            this(key, versionId, isLatest, lastModified, eTag, size, storageClass, null);
+        }
+    }
 
     public record DeleteMarkerEntry(
         @JacksonXmlProperty(localName = "Key")
@@ -79,8 +94,14 @@ public record ListVersionsQuery(
         @JacksonXmlProperty(localName = "IsLatest")
         boolean isLatest,
         @JacksonXmlProperty(localName = "LastModified")
-        String lastModified
-    ) {}
+        String lastModified,
+        @JacksonXmlProperty(localName = "Owner")
+        OwnerEntry owner
+    ) {
+        public DeleteMarkerEntry(String key, String versionId, boolean isLatest, String lastModified) {
+            this(key, versionId, isLatest, lastModified, null);
+        }
+    }
 
     /**
      * Builds one bounded cursor-paginated {@link ListVersionsQuery} from a repository
@@ -93,27 +114,42 @@ public record ListVersionsQuery(
             String versionIdMarker,
             int maxKeys,
             S3ObjectVersionPage page) {
+        return fromPage(bucket, prefix, keyMarker, versionIdMarker, maxKeys, page, null);
+    }
+
+    public static ListVersionsQuery fromPage(
+            String bucket,
+            String prefix,
+            String keyMarker,
+            String versionIdMarker,
+            int maxKeys,
+            S3ObjectVersionPage page,
+            OwnerEntry owner) {
         List<VersionEntry> versions = new ArrayList<>();
         List<DeleteMarkerEntry> deleteMarkers = new ArrayList<>();
         for (ObjectVersionEntry entry : page.entries()) {
             String lastModified = entry.lastModified() != null
                 ? entry.lastModified().toInstant().toString()
                 : Instant.now().toString();
+            String displayKey = com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor
+                .decodeBlankKey(entry.key().key());
             if (entry.deleteMarker()) {
                 deleteMarkers.add(new DeleteMarkerEntry(
-                    entry.key().key(),
+                    displayKey,
                     entry.versionId(),
                     entry.latest(),
-                    lastModified));
+                    lastModified,
+                    owner));
             } else {
                 versions.add(new VersionEntry(
-                    entry.key().key(),
+                    displayKey,
                     entry.versionId(),
                     entry.latest(),
                     lastModified,
                     entry.etag() != null ? entry.etag() : "\"\"",
                     entry.size(),
-                    entry.storageClass() != null ? entry.storageClass() : "STANDARD"));
+                    entry.storageClass() != null ? entry.storageClass() : "STANDARD",
+                    owner));
             }
         }
         return new ListVersionsQuery(

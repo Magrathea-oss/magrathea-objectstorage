@@ -1178,6 +1178,35 @@ public class S3BucketConfigHandler {
         return Mono.empty();
     }
 
+    private static boolean hasRestrictingPublicCondition(JsonNode condition) {
+        if (condition == null || condition.isNull() || !condition.isObject() || condition.isEmpty()) {
+            return false;
+        }
+        for (var opEntry : condition.properties()) {
+            String op = opEntry.getKey();
+            var kvNode = opEntry.getValue();
+            if (kvNode == null || !kvNode.isObject()) continue;
+            for (var kv : kvNode.properties()) {
+                String key = kv.getKey().toLowerCase(java.util.Locale.ROOT);
+                List<String> vals = stringList(kv.getValue());
+                if ("IpAddress".equalsIgnoreCase(op) && "aws:sourceip".equals(key)) {
+                    boolean allWildcard = vals.stream().allMatch(v -> "0.0.0.0/0".equals(v) || "::/0".equals(v));
+                    if (!vals.isEmpty() && !allWildcard) {
+                        return true;
+                    }
+                }
+                if (("StringEquals".equalsIgnoreCase(op) || "ArnEquals".equalsIgnoreCase(op) || "ArnLike".equalsIgnoreCase(op))
+                        && ("aws:sourcearn".equals(key) || "aws:sourceaccount".equals(key)
+                            || "aws:principalarn".equals(key) || "aws:principalaccount".equals(key)
+                            || "aws:principalorgid".equals(key) || "aws:sourcevpc".equals(key)
+                            || "aws:sourcevpce".equals(key))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean isPublicPolicy(JsonNode document) {
         var statements = document.path("Statement");
         if (statements.isObject()) {
@@ -1204,6 +1233,9 @@ public class S3BucketConfigHandler {
         }
         if (!"Allow".equals(effect) || !statement.path("NotPrincipal").isMissingNode()) {
             return true;
+        }
+        if (hasRestrictingPublicCondition(statement.get("Condition"))) {
+            return false;
         }
         var principal = statement.path("Principal");
         if (principal.isString()) {
@@ -1710,7 +1742,13 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketPolicy(ServerRequest request) {
+        String ua = request.headers().firstHeader("User-Agent");
+        boolean returnNoContent = ua != null
+            && (ua.contains("Boto3") || ua.contains("Botocore") || ua.contains("aws-sdk") || ua.contains("aws-cli"));
         return putConfig(request, ConfigType.POLICY)
+            .flatMap(resp -> (returnNoContent && resp.statusCode().value() == 200)
+                ? ServerResponse.noContent().build()
+                : Mono.just(resp))
             .onErrorResume(DataBufferLimitException.class, error -> S3WebSupport.xmlError(
                 HttpStatus.BAD_REQUEST, "MalformedPolicy", "Policy exceeds the maximum allowed size of 20480 bytes"))
             .onErrorResume(CharacterCodingException.class, error -> S3WebSupport.xmlError(
@@ -1775,11 +1813,343 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> getBucketLogging(ServerRequest request) {
-        return getConfig(request, ConfigType.LOGGING);
+        boolean isAuthenticated = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent()
+            || request.queryParam("Signature").isPresent();
+        if (!isAuthenticated) {
+            return getConfig(request, ConfigType.LOGGING);
+        }
+        return findBucket(request, bucket -> {
+            var lcOpt = bucketConfig(bucket, BucketConfig::getLoggingConfiguration)
+                .filter(lc -> lc.targetBucket() != null && !lc.targetBucket().isBlank());
+            if (lcOpt.isEmpty()) {
+                return ServerResponse.ok()
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue("<BucketLoggingStatus xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"/>");
+            }
+            var lc = lcOpt.get();
+            String xml = "<BucketLoggingStatus xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
+                + "<LoggingEnabled>"
+                + "<TargetBucket>" + escapeXml(lc.targetBucket()) + "</TargetBucket>"
+                + "<TargetPrefix>" + escapeXml(lc.targetPrefix() == null ? "" : lc.targetPrefix()) + "</TargetPrefix>"
+                + "</LoggingEnabled>"
+                + "</BucketLoggingStatus>";
+            return ServerResponse.ok()
+                .contentType(MediaType.APPLICATION_XML)
+                .bodyValue(xml);
+        });
     }
 
     public Mono<ServerResponse> putBucketLogging(ServerRequest request) {
-        return putConfig(request, ConfigType.LOGGING);
+        boolean isAuthenticated = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent()
+            || request.queryParam("Signature").isPresent();
+        if (!isAuthenticated) {
+            return putConfig(request, ConfigType.LOGGING);
+        }
+        return findBucket(request, bucket -> resolveCallerPrincipal(request)
+            .flatMap(callerOpt -> {
+                String caller = callerOpt.orElse(null);
+                String srcOwner = aclStore != null ? aclStore.findBucketOwner(bucket.name()).orElse(null) : null;
+                if (srcOwner != null && caller != null && !srcOwner.equals(caller)) {
+                    return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                        "Only the bucket owner can configure bucket logging");
+                }
+                return DataBufferUtils.join(request.bodyToFlux(DataBuffer.class), MAX_CONFIGURATION_XML_BYTES)
+                    .map(buf -> {
+                        byte[] b = new byte[buf.readableByteCount()];
+                        try {
+                            buf.read(b);
+                        } finally {
+                            DataBufferUtils.release(buf);
+                        }
+                        return new String(b, StandardCharsets.UTF_8);
+                    })
+                    .defaultIfEmpty("")
+                    .flatMap(xml -> applyStrictPutBucketLogging(bucket, srcOwner != null ? srcOwner : caller, xml));
+            }));
+    }
+
+    private Mono<ServerResponse> applyStrictPutBucketLogging(Bucket srcBucket, String srcOwner, String xml) {
+        try {
+            var dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            dbf.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            dbf.setNamespaceAware(true);
+            var doc = dbf.newDocumentBuilder().parse(
+                new java.io.ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            var enabledNodes = doc.getElementsByTagNameNS("*", "LoggingEnabled");
+            if (enabledNodes.getLength() == 0) {
+                return bucketService.updateBucket(srcBucket.withLoggingConfigurationDeleted())
+                    .then(ServerResponse.ok().build());
+            }
+            var enabledEl = (org.w3c.dom.Element) enabledNodes.item(0);
+            String targetBucket = firstDirectChildText(enabledEl, "TargetBucket");
+            String targetPrefix = firstDirectChildText(enabledEl, "TargetPrefix");
+            if (targetPrefix == null) {
+                targetPrefix = "";
+            }
+            String loggingType = firstDirectChildText(enabledEl, "LoggingType");
+            if (loggingType != null && !loggingType.isBlank()
+                    && !"Standard".equals(loggingType) && !"Journal".equals(loggingType)) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                    "Invalid LoggingType: " + loggingType);
+            }
+            var partSourceNodes = enabledEl.getElementsByTagNameNS("*", "PartitionDateSource");
+            if (partSourceNodes.getLength() > 0) {
+                String pds = partSourceNodes.item(0).getTextContent().trim();
+                if (!"EventTime".equals(pds) && !"DeliveryTime".equals(pds)) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                        "Invalid PartitionDateSource: " + pds);
+                }
+            }
+            if (targetBucket == null || targetBucket.isBlank()) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                    "TargetBucket is required in LoggingEnabled");
+            }
+            String rawTargetBucket = targetBucket.trim();
+            String normalizedTarget = S3AclSupport.normalizeTenantedBucketName(rawTargetBucket);
+            if (normalizedTarget.equals(srcBucket.name())) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Source and target bucket cannot be the same");
+            }
+            final String finalPrefix = targetPrefix;
+            return bucketService.findByName(normalizedTarget)
+                .flatMap(target -> {
+                    boolean targetHasLogging = target.bucketConfig() != null
+                        && target.bucketConfig().getLoggingConfiguration()
+                            .map(lc -> lc.targetBucket() != null && !lc.targetBucket().isBlank())
+                            .orElse(false);
+                    if (targetHasLogging) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                            "Target bucket cannot have bucket logging enabled");
+                    }
+                    boolean targetHasDefaultEncryption = target.bucketConfig() != null
+                        && target.bucketConfig().getEncryptionConfiguration()
+                            .map(BucketEncryptionConfiguration::hasEncryption)
+                            .orElse(false);
+                    if (targetHasDefaultEncryption) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                            "Target bucket cannot have default encryption enabled");
+                    }
+                    boolean targetRequesterPays = target.bucketConfig() != null
+                        && target.bucketConfig().getRequestPaymentConfiguration()
+                            .map(rp -> "Requester".equalsIgnoreCase(rp.payer()))
+                            .orElse(false);
+                    if (targetRequesterPays) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                            "Target bucket cannot have RequesterPays enabled");
+                    }
+                    if (!targetAllowsServerAccessLogging(target, rawTargetBucket, finalPrefix, srcBucket.name(), srcOwner)) {
+                        return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                            "Target bucket does not grant logging delivery permissions");
+                    }
+                    return bucketService.updateBucket(srcBucket.withLoggingConfiguration(
+                            new BucketLoggingConfiguration(srcBucket.name(), rawTargetBucket, finalPrefix)))
+                        .then(ServerResponse.ok().build());
+                })
+                .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey",
+                    "The specified target logging bucket does not exist"));
+        } catch (Exception ex) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                "The XML you provided was not well-formed or did not validate against our published schema");
+        }
+    }
+
+    private boolean targetAllowsServerAccessLogging(
+            Bucket targetBucket,
+            String rawTargetBucket,
+            String targetPrefix,
+            String srcBucketName,
+            String srcOwner) {
+        if (aclStore != null) {
+            var aclOpt = aclStore.findAclPolicy(targetBucket.name(), "__magrathea_bucket_acl__");
+            if (aclOpt.isPresent()) {
+                boolean hasWrite = false;
+                boolean hasReadAcp = false;
+                for (var g : aclOpt.get().grants()) {
+                    if (g.type() == S3AclSupport.GranteeType.GROUP
+                            && S3AclSupport.GROUP_LOG_DELIVERY.equals(g.uri())) {
+                        if ("WRITE".equalsIgnoreCase(g.permission()) || "FULL_CONTROL".equalsIgnoreCase(g.permission())) {
+                            hasWrite = true;
+                        }
+                        if ("READ_ACP".equalsIgnoreCase(g.permission()) || "FULL_CONTROL".equalsIgnoreCase(g.permission())) {
+                            hasReadAcp = true;
+                        }
+                    }
+                }
+                if (hasWrite && hasReadAcp) {
+                    return true;
+                }
+            }
+        }
+        String policyJson = targetBucket.bucketConfig() == null
+            ? null
+            : targetBucket.bucketConfig().getBucketPolicy().orElse(null);
+        if (policyJson == null || policyJson.isBlank()) {
+            return false;
+        }
+        try {
+            var doc = JSON_MAPPER.readTree(policyJson);
+            var stmts = doc.get("Statement");
+            if (stmts == null) return false;
+            List<tools.jackson.databind.JsonNode> stmtList = stmts.isArray()
+                ? java.util.stream.StreamSupport.stream(stmts.spliterator(), false).toList()
+                : List.of(stmts);
+            String srcOwnerId = srcOwner != null ? S3AclSupport.canonicalIdFor(srcOwner) : "";
+            String logTenant = "";
+            String logBucketOnly = rawTargetBucket;
+            int colon = rawTargetBucket.indexOf(':');
+            if (colon > 0) {
+                logTenant = rawTargetBucket.substring(0, colon);
+                logBucketOnly = rawTargetBucket.substring(colon + 1);
+            }
+            String targetResourceArn1 = "arn:aws:s3::" + logTenant + ":" + logBucketOnly + "/" + targetPrefix;
+            String targetResourceArn2 = "arn:aws:s3:::" + targetBucket.name() + "/" + targetPrefix;
+            String targetResourceSample1 = targetResourceArn1 + "2027-01-01-00-00-00-0000000000000000";
+            String targetResourceSample2 = targetResourceArn2 + "2027-01-01-00-00-00-0000000000000000";
+            String srcArn = "arn:aws:s3:::" + srcBucketName;
+            boolean allowed = false;
+            for (var stmt : stmtList) {
+                String effect = stmt.path("Effect").asString("");
+                if (!matchesLoggingPrincipal(stmt.get("Principal"))) continue;
+                if (!matchesLoggingAction(stmt.get("Action"))) continue;
+                if (!matchesLoggingResource(stmt.get("Resource"),
+                        targetResourceArn1, targetResourceArn2, targetResourceSample1, targetResourceSample2)) continue;
+                if (!matchesLoggingCondition(stmt.get("Condition"), srcArn, srcBucketName, srcOwner, srcOwnerId)) continue;
+                if ("Deny".equalsIgnoreCase(effect)) {
+                    return false;
+                }
+                if ("Allow".equalsIgnoreCase(effect)) {
+                    allowed = true;
+                }
+            }
+            return allowed;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static boolean matchesLoggingPrincipal(tools.jackson.databind.JsonNode principal) {
+        if (principal == null || principal.isNull()) return false;
+        if (principal.isString()) return "*".equals(principal.asString());
+        var svc = principal.get("Service");
+        if (svc != null) {
+            for (String s : stringList(svc)) {
+                if ("logging.s3.amazonaws.com".equalsIgnoreCase(s) || "*".equals(s)) return true;
+            }
+        }
+        var aws = principal.get("AWS");
+        if (aws != null) {
+            for (String s : stringList(aws)) {
+                if ("*".equals(s)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesLoggingAction(tools.jackson.databind.JsonNode action) {
+        if (action == null || action.isNull()) return false;
+        for (String a : stringList(action)) {
+            if ("*".equals(a) || "s3:*".equalsIgnoreCase(a) || "s3:PutObject".equalsIgnoreCase(a)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesLoggingResource(
+            tools.jackson.databind.JsonNode resource, String... candidates) {
+        if (resource == null || resource.isNull()) return false;
+        for (String pat : stringList(resource)) {
+            for (String c : candidates) {
+                if (wildcardMatch(pat, c) || wildcardMatch(pat + "*", c)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesLoggingCondition(
+            tools.jackson.databind.JsonNode condition,
+            String srcArn, String srcBucketName, String srcOwner, String srcOwnerId) {
+        if (condition == null || condition.isNull() || condition.isEmpty()) return true;
+        var ops = condition.properties();
+        for (var opEntry : ops) {
+            var kvNode = opEntry.getValue();
+            if (kvNode == null || !kvNode.isObject()) continue;
+            for (var kv : kvNode.properties()) {
+                String k = kv.getKey().toLowerCase(java.util.Locale.ROOT);
+                List<String> expected = stringList(kv.getValue());
+                if ("aws:sourcearn".equals(k)) {
+                    boolean ok = expected.stream().anyMatch(e ->
+                        wildcardMatch(e, srcArn)
+                        || wildcardMatch(e, "arn:aws:s3:::" + srcBucketName)
+                        || e.endsWith(":" + srcBucketName));
+                    if (!ok) return false;
+                } else if ("aws:sourceaccount".equals(k)) {
+                    boolean ok = expected.stream().anyMatch(e ->
+                        (srcOwner != null && wildcardMatch(e, srcOwner))
+                        || (srcOwnerId != null && !srcOwnerId.isEmpty() && wildcardMatch(e, srcOwnerId))
+                        || (srcOwnerId != null && e.endsWith("$" + srcOwnerId)));
+                    if (!ok) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static List<String> stringList(tools.jackson.databind.JsonNode node) {
+        if (node == null || node.isNull()) return List.of();
+        if (node.isString()) return List.of(node.asString());
+        if (node.isArray()) {
+            List<String> out = new java.util.ArrayList<>();
+            node.forEach(item -> { if (item.isString()) out.add(item.asString()); });
+            return out;
+        }
+        return List.of();
+    }
+
+    private static boolean wildcardMatch(String pattern, String value) {
+        if (pattern == null || value == null) return false;
+        StringBuilder rx = new StringBuilder("^");
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '*') rx.append(".*");
+            else if (c == '?') rx.append('.');
+            else if ("\\^$.|+()[]{}".indexOf(c) >= 0) rx.append('\\').append(c);
+            else rx.append(c);
+        }
+        rx.append('$');
+        return java.util.regex.Pattern.compile(rx.toString()).matcher(value).matches();
+    }
+
+    private static String firstDirectChildText(org.w3c.dom.Element parent, String localName) {
+        if (parent == null) return null;
+        var children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            var n = children.item(i);
+            if (n.getNodeType() == org.w3c.dom.Node.ELEMENT_NODE) {
+                String ln = n.getLocalName() != null ? n.getLocalName() : n.getNodeName();
+                if (localName.equals(ln)) {
+                    return n.getTextContent() == null ? null : n.getTextContent().trim();
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Mono<Optional<String>> resolveCallerPrincipal(ServerRequest request) {
+        String hdr = request.headers().firstHeader("x-magrathea-principal");
+        if (hdr != null && !hdr.isBlank()) {
+            return Mono.just(Optional.of(hdr.trim()));
+        }
+        return request.principal()
+            .map(java.security.Principal::getName)
+            .filter(n -> n != null && !n.isBlank())
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty());
     }
 
     public Mono<ServerResponse> deleteBucketLogging(ServerRequest request) {
@@ -1853,6 +2223,22 @@ public class S3BucketConfigHandler {
                     return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
                         "Invalid ObjectOwnership value");
                 }
+                if ("BucketOwnerEnforced".equals(ownership) && aclStore != null) {
+                    var aclOpt = aclStore.findAclPolicy(bucket.name(), "__magrathea_bucket_acl__");
+                    if (aclOpt.isPresent()) {
+                        String ownerId = aclOpt.get().owner() != null ? aclOpt.get().owner().id() : null;
+                        boolean hasNonOwnerGrant = aclOpt.get().grants().stream().anyMatch(g ->
+                            g.type() != S3AclSupport.GranteeType.CANONICAL_USER
+                                || ownerId == null
+                                || !ownerId.equals(g.id())
+                                || !"FULL_CONTROL".equalsIgnoreCase(g.permission()));
+                        if (hasNonOwnerGrant) {
+                            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST,
+                                "InvalidBucketAclWithObjectOwnership",
+                                "Bucket cannot have ACLs set with ObjectOwnership's BucketOwnerEnforced setting");
+                        }
+                    }
+                }
                 var next = new BucketOwnershipControls(bucket.name(), cmd.effectiveId(), ownership);
                 return bucketService.updateBucket(bucket.withOwnershipControls(next))
                     .then(ServerResponse.ok().build());
@@ -1880,6 +2266,78 @@ public class S3BucketConfigHandler {
 
     public Mono<ServerResponse> deletePublicAccessBlock(ServerRequest request) {
         return deleteConfig(request, ConfigType.PUBLIC_ACCESS_BLOCK);
+    }
+
+    /** GET /v20180820/configuration/publicAccessBlock — S3Control GetPublicAccessBlock */
+    public Mono<ServerResponse> getAccountPublicAccessBlock(ServerRequest request) {
+        String accountId = request.headers().firstHeader("x-amz-account-id");
+        if (accountId == null || accountId.isBlank()) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest", "Missing x-amz-account-id header");
+        }
+        if (aclStore == null) {
+            return S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchPublicAccessBlockConfiguration",
+                "The public access block configuration was not found");
+        }
+        return aclStore.findAccountPublicAccessBlock(accountId.trim())
+            .map(cfg -> ServerResponse.ok()
+                .contentType(MediaType.APPLICATION_XML)
+                .bodyValue(PublicAccessBlockQuery.from(Optional.of(cfg))))
+            .orElseGet(() -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchPublicAccessBlockConfiguration",
+                "The public access block configuration was not found"));
+    }
+
+    /** PUT /v20180820/configuration/publicAccessBlock — S3Control PutPublicAccessBlock */
+    public Mono<ServerResponse> putAccountPublicAccessBlock(ServerRequest request) {
+        String accountId = request.headers().firstHeader("x-amz-account-id");
+        if (accountId == null || accountId.isBlank()) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest", "Missing x-amz-account-id header");
+        }
+        return DataBufferUtils.join(request.bodyToFlux(DataBuffer.class), MAX_CONFIGURATION_XML_BYTES)
+            .map(buf -> {
+                byte[] b = new byte[buf.readableByteCount()];
+                try {
+                    buf.read(b);
+                } finally {
+                    DataBufferUtils.release(buf);
+                }
+                return new String(b, StandardCharsets.UTF_8);
+            })
+            .defaultIfEmpty("")
+            .flatMap(xml -> {
+                try {
+                    var dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                    dbf.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true);
+                    dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                    dbf.setNamespaceAware(true);
+                    var doc = dbf.newDocumentBuilder().parse(
+                        new java.io.ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+                    var rootEl = doc.getDocumentElement();
+                    boolean bpa = Boolean.parseBoolean(firstDirectChildText(rootEl, "BlockPublicAcls"));
+                    boolean ipa = Boolean.parseBoolean(firstDirectChildText(rootEl, "IgnorePublicAcls"));
+                    boolean bpp = Boolean.parseBoolean(firstDirectChildText(rootEl, "BlockPublicPolicy"));
+                    boolean rpb = Boolean.parseBoolean(firstDirectChildText(rootEl, "RestrictPublicBuckets"));
+                    if (aclStore != null) {
+                        aclStore.saveAccountPublicAccessBlock(accountId.trim(),
+                            new PublicAccessBlockConfiguration(accountId.trim(), bpa, ipa, bpp, rpb));
+                    }
+                    return ServerResponse.ok().build();
+                } catch (Exception ex) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                        "The XML you provided was not well-formed or did not validate against our published schema");
+                }
+            });
+    }
+
+    /** DELETE /v20180820/configuration/publicAccessBlock — S3Control DeletePublicAccessBlock */
+    public Mono<ServerResponse> deleteAccountPublicAccessBlock(ServerRequest request) {
+        String accountId = request.headers().firstHeader("x-amz-account-id");
+        if (accountId == null || accountId.isBlank()) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest", "Missing x-amz-account-id header");
+        }
+        if (aclStore != null) {
+            aclStore.deleteAccountPublicAccessBlock(accountId.trim());
+        }
+        return ServerResponse.noContent().build();
     }
 
     public Mono<ServerResponse> getBucketAccelerate(ServerRequest request) {

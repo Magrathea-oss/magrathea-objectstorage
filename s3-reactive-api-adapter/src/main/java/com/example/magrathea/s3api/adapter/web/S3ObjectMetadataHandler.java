@@ -140,8 +140,14 @@ public class S3ObjectMetadataHandler {
                                     "The specified version does not exist."));
                         }
                         return objectService.getObject(ObjectKey.of(bucketName, key))
-                            .flatMap(obj -> saveParsedObjectAcl(bucket, bucketName, key, null,
-                                true, bucketOwner, request, rawAcl, bodyXml, strict))
+                            .flatMap(obj -> objectService.listObjectVersions(bucketName, key)
+                                .filter(v -> v.key().key().equals(key) && v.latest() && !v.deleteMarker())
+                                .next()
+                                .map(com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry::versionId)
+                                .defaultIfEmpty("")
+                                .flatMap(latestVerId -> saveParsedObjectAcl(bucket, bucketName, key,
+                                    latestVerId.isEmpty() ? null : latestVerId,
+                                    true, bucketOwner, request, rawAcl, bodyXml, strict)))
                             .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"));
                     }))));
     }
@@ -461,21 +467,72 @@ public class S3ObjectMetadataHandler {
         final int finalMarker = partNumberMarker;
         boolean unquoteEtag = request.headers().firstHeader("Authorization") != null
             || request.queryParam("X-Amz-Signature").isPresent();
-        return objectService.getObject(ObjectKey.of(bucketName, key))
-            .flatMap(obj -> {
-                var ssecAccess = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
-                    .checkReadAccess(request, obj.userMetadata());
-                if (!ssecAccess.allowed()) {
-                    return S3WebSupport.xmlError(ssecAccess.status(), ssecAccess.errorCode(), ssecAccess.message());
-                }
-                return ServerResponse.ok()
-                    .headers(h -> h.setLastModified(obj.createdAt() != null ? obj.createdAt().toInstant() : java.time.Instant.EPOCH))
-                    .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(GetObjectAttributesQuery.from(obj, requestedAttrs, finalMaxParts, finalMarker, unquoteEtag));
-            })
-            .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
-            .onErrorResume(BucketNotFoundException.class,
-                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+        var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
+        if (versionIdOpt.isPresent()) {
+            String reqVersionId = versionIdOpt.get();
+            return objectService.getObjectVersion(ObjectKey.of(bucketName, key), reqVersionId)
+                .flatMap(ver -> {
+                    if (ver.deleteMarker()) {
+                        return deleteMarkerMethodNotAllowed(ver.versionId());
+                    }
+                    var ssecAccess = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
+                        .checkReadAccess(request, ver.userMetadata());
+                    if (!ssecAccess.allowed()) {
+                        return S3WebSupport.xmlError(ssecAccess.status(), ssecAccess.errorCode(), ssecAccess.message());
+                    }
+                    var syntheticObj = com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object.restoreActive(
+                            ver.key(),
+                            ver.storageClass() != null ? ver.storageClass() : "STANDARD",
+                            ver.userMetadata(),
+                            null,
+                            com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum.of(java.util.Set.of()),
+                            ver.size(),
+                            ver.lastModified(),
+                            java.util.List.of())
+                        .withEtag(ver.etag())
+                        .withObjectTags(ver.objectTags());
+                    return ServerResponse.ok()
+                        .header("x-amz-version-id", ver.versionId())
+                        .headers(h -> h.setLastModified(ver.lastModified() != null ? ver.lastModified().toInstant() : java.time.Instant.EPOCH))
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(GetObjectAttributesQuery.from(syntheticObj, requestedAttrs, finalMaxParts, finalMarker, unquoteEtag));
+                })
+                .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                    "The specified version does not exist."))
+                .onErrorResume(BucketNotFoundException.class,
+                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+        }
+        return findBucketOptional(bucketName)
+            .flatMap(bucketOpt -> objectService.getObject(ObjectKey.of(bucketName, key))
+                .flatMap(obj -> {
+                    var ssecAccess = com.example.magrathea.s3api.security.S3CustomerEncryptionSupport
+                        .checkReadAccess(request, obj.userMetadata());
+                    if (!ssecAccess.allowed()) {
+                        return S3WebSupport.xmlError(ssecAccess.status(), ssecAccess.errorCode(), ssecAccess.message());
+                    }
+                    var bucket = bucketOpt.orElse(null);
+                    boolean versionedBucket = bucket != null && (bucket.versioningEnabled()
+                        || (objectAclStore != null && objectAclStore.isVersioningConfigured(bucketName)));
+                    Mono<String> verIdMono = versionedBucket
+                        ? objectService.listObjectVersions(bucketName, key)
+                            .filter(v -> v.key().key().equals(key) && v.latest() && !v.deleteMarker())
+                            .next()
+                            .map(com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry::versionId)
+                            .defaultIfEmpty("")
+                        : Mono.just("");
+                    return verIdMono.flatMap(resolvedVerId -> {
+                        var builder = ServerResponse.ok()
+                            .headers(h -> h.setLastModified(obj.createdAt() != null ? obj.createdAt().toInstant() : java.time.Instant.EPOCH))
+                            .contentType(MediaType.APPLICATION_XML);
+                        if (!resolvedVerId.isEmpty()) {
+                            builder.header("x-amz-version-id", resolvedVerId);
+                        }
+                        return builder.bodyValue(GetObjectAttributesQuery.from(obj, requestedAttrs, finalMaxParts, finalMarker, unquoteEtag));
+                    });
+                })
+                .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
+                .onErrorResume(BucketNotFoundException.class,
+                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found")));
     }
 
     /** GET /{bucket}/{key}?encryption — GetObjectEncryption */

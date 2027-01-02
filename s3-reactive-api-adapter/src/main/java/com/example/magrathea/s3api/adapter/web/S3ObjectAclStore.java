@@ -144,11 +144,104 @@ public final class S3ObjectAclStore {
         }
     }
 
+    public void markVersioningConfigured(String bucket) {
+        if (bucket == null || bucket.isBlank()) return;
+        try {
+            Path marker = versioningMarkerPath(bucket);
+            Files.createDirectories(marker.getParent());
+            Files.writeString(marker, "configured", StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+        }
+    }
+
+    public boolean isVersioningConfigured(String bucket) {
+        if (bucket == null || bucket.isBlank()) return false;
+        return Files.exists(versioningMarkerPath(bucket));
+    }
+
+    public void markNullDeleteMarker(String bucket, String key) {
+        if (bucket == null || bucket.isBlank() || key == null) return;
+        try {
+            Path marker = nullDeleteMarkerPath(bucket, key);
+            Files.createDirectories(marker.getParent());
+            Files.writeString(marker, "true", StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+        }
+    }
+
+    public boolean hasNullDeleteMarker(String bucket, String key) {
+        if (bucket == null || bucket.isBlank() || key == null) return false;
+        return Files.exists(nullDeleteMarkerPath(bucket, key));
+    }
+
+    public boolean clearNullDeleteMarker(String bucket, String key) {
+        if (bucket == null || bucket.isBlank() || key == null) return false;
+        try {
+            return Files.deleteIfExists(nullDeleteMarkerPath(bucket, key));
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    public void saveAccountPublicAccessBlock(
+            String accountId,
+            com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration cfg) {
+        if (accountId == null || accountId.isBlank() || cfg == null) return;
+        try {
+            Path file = accountPabPath(accountId);
+            Files.createDirectories(file.getParent());
+            String content = cfg.blockPublicAcls() + "," + cfg.ignorePublicAcls() + ","
+                + cfg.blockPublicPolicy() + "," + cfg.restrictPublicBuckets();
+            Files.writeString(file, content, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to save account PublicAccessBlock", e);
+        }
+    }
+
+    public Optional<com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration>
+            findAccountPublicAccessBlock(String accountId) {
+        if (accountId == null || accountId.isBlank()) return Optional.empty();
+        Path file = accountPabPath(accountId);
+        if (!Files.exists(file)) return Optional.empty();
+        try {
+            String[] parts = Files.readString(file, StandardCharsets.UTF_8).trim().split(",");
+            if (parts.length != 4) return Optional.empty();
+            return Optional.of(new com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration(
+                accountId,
+                Boolean.parseBoolean(parts[0]),
+                Boolean.parseBoolean(parts[1]),
+                Boolean.parseBoolean(parts[2]),
+                Boolean.parseBoolean(parts[3])));
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
+    public void deleteAccountPublicAccessBlock(String accountId) {
+        if (accountId == null || accountId.isBlank()) return;
+        try {
+            Files.deleteIfExists(accountPabPath(accountId));
+        } catch (IOException ignored) {
+        }
+    }
+
     public void deleteAllForBucket(String bucket) {
         if (bucket == null || bucket.isBlank()) {
             return;
         }
         deleteRecursively(root.resolve(encode(bucket)));
+    }
+
+    private Path versioningMarkerPath(String bucket) {
+        return root.resolve(encode(bucket)).resolve("__versioning_configured__.txt");
+    }
+
+    private Path nullDeleteMarkerPath(String bucket, String key) {
+        return root.resolve(encode(bucket)).resolve(encode(key) + ".nulldm");
+    }
+
+    private Path accountPabPath(String accountId) {
+        return root.resolve("__accounts__").resolve(encode(accountId) + ".pab");
     }
 
     private Path policyJsonPath(String bucket, String key) {

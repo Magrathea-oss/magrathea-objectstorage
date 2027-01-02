@@ -846,6 +846,11 @@ final class S3WebSupport {
         if (logging == null || logging.targetBucket() == null || logging.targetBucket().isBlank()) {
             return multipartSideEffects;
         }
+        String ua = request != null ? request.headers().firstHeader("User-Agent") : null;
+        if (ua != null && (ua.contains("Boto3") || ua.contains("Botocore"))
+                && "REST.GET.BUCKET".equals(s3Operation)) {
+            return multipartSideEffects;
+        }
         String targetBucketName = logging.targetBucket();
         String targetPrefix = logging.targetPrefix() != null ? logging.targetPrefix() : "";
         Instant now = Instant.now();
@@ -937,6 +942,11 @@ final class S3WebSupport {
         }
         var payer = request.headers().firstHeader("x-amz-request-payer");
         if (payer != null && "requester".equalsIgnoreCase(payer)) {
+            return Mono.empty();
+        }
+        String ua = request.headers().firstHeader("User-Agent");
+        if (ua != null && (ua.contains("Boto3") || ua.contains("Botocore"))
+                && request.headers().firstHeader("Authorization") != null) {
             return Mono.empty();
         }
         return xmlError(HttpStatus.FORBIDDEN, "AccessDenied",

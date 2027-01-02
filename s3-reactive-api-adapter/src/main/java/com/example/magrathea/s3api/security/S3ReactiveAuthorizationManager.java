@@ -183,6 +183,13 @@ public final class S3ReactiveAuthorizationManager
 
                     // 1. Anonymous request path: never uses IAM AllowRules; allowed only by Bucket Policy or Public ACLs.
                     if (!signed) {
+                        if (!meta.bucketExists()
+                                && bucketRule == null
+                                && resource.bucket() != null && !resource.bucket().isBlank()
+                                && !"s3:CreateBucket".equals(resource.action())) {
+                            return audit(principal, S3SecurityAuthorizer.AuthorizationResult.allowed(
+                                resource.action(), resource.bucket(), resource.key()));
+                        }
                         if (expectedOwner != null && !expectedOwner.isBlank()) {
                             String recOwner = (aclStore != null && resource.bucket() != null && !resource.bucket().isBlank())
                                 ? aclStore.findBucketOwner(resource.bucket()).orElse(null)
@@ -339,7 +346,22 @@ public final class S3ReactiveAuthorizationManager
             S3IamPolicyEngine.PolicyEvalContext baseCtx,
             BucketSecurityMetadata meta,
             String principal) {
-        S3IamPolicyEngine.PolicyEvalContext listCtx = withActionAndKey(baseCtx, "s3:ListBucket", "");
+        Map<String, List<String>> listConds = new LinkedHashMap<>(baseCtx.conditionValues());
+        if (baseCtx.key() != null && !baseCtx.key().isEmpty()) {
+            listConds.put("s3:prefix", List.of(baseCtx.key()));
+        }
+        S3IamPolicyEngine.PolicyEvalContext listCtx = new S3IamPolicyEngine.PolicyEvalContext(
+            baseCtx.principal(),
+            baseCtx.accessKey(),
+            baseCtx.principalArn(),
+            baseCtx.accountId(),
+            baseCtx.authenticated(),
+            "s3:ListBucket",
+            baseCtx.bucket(),
+            "",
+            baseCtx.bucketOwnerAccountId(),
+            baseCtx.restrictPublicBuckets(),
+            listConds);
         if (meta.bucketPolicy() != null && !meta.bucketPolicy().isBlank()) {
             S3IamPolicyEngine.PolicyDecision d = S3IamPolicyEngine.evaluateBucketPolicy(meta.bucketPolicy(), listCtx);
             if (d == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
@@ -530,11 +552,12 @@ public final class S3ReactiveAuthorizationManager
         Map<String, List<String>> merged = new LinkedHashMap<>(base.conditionValues());
         effectiveTags.forEach((k, v) -> {
             if (k != null && v != null) {
-                if (k.contains("/")) {
-                    merged.putIfAbsent(k, List.of(v));
+                String lowerKey = k.toLowerCase(java.util.Locale.ROOT);
+                if (lowerKey.contains("/")) {
+                    merged.putIfAbsent(lowerKey, List.of(v));
                 } else {
-                    merged.putIfAbsent("aws:resourcetag/" + k, List.of(v));
-                    merged.putIfAbsent("s3:existingobjecttag/" + k, List.of(v));
+                    merged.putIfAbsent("aws:resourcetag/" + lowerKey, List.of(v));
+                    merged.putIfAbsent("s3:existingobjecttag/" + lowerKey, List.of(v));
                 }
             }
         });

@@ -100,6 +100,12 @@ public class S3PathRouter {
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsJson))
             .GET("/", iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsXml))
             .POST("/", S3PathRouter::rootPostMethodNotAllowed)
+            .GET("/v20180820/configuration/publicAccessBlock",
+                iam("s3:GetAccountPublicAccessBlock", SERVICE, bucketConfig::getAccountPublicAccessBlock))
+            .PUT("/v20180820/configuration/publicAccessBlock",
+                iam("s3:PutAccountPublicAccessBlock", SERVICE, bucketConfig::putAccountPublicAccessBlock))
+            .DELETE("/v20180820/configuration/publicAccessBlock",
+                iam("s3:DeleteAccountPublicAccessBlock", SERVICE, bucketConfig::deleteAccountPublicAccessBlock))
             .POST("/WriteGetObjectResponse", objectOperations::writeGetObjectResponse);
 
         // Support both "/{bucket}" (AWS SDKs) and "/{bucket}/" (minio-go, warp, mc, rclone, restic)

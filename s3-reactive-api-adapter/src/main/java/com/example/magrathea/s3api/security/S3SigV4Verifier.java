@@ -116,7 +116,8 @@ public final class S3SigV4Verifier {
         if (!isAllowedRegion(scope.region())) {
             return VerificationResult.denied("AuthorizationHeaderMalformed", "Credential scope region does not match server region");
         }
-        if (!"s3".equals(scope.service()) || !"aws4_request".equals(scope.terminal())) {
+        if ((!"s3".equals(scope.service()) && !"s3control".equals(scope.service()))
+                || !"aws4_request".equals(scope.terminal())) {
             return VerificationResult.denied("AuthorizationHeaderMalformed", "Credential scope must target s3/aws4_request");
         }
 
@@ -341,7 +342,8 @@ public final class S3SigV4Verifier {
         if (properties.getRegion().equals(scopeRegion)) {
             return true;
         }
-        return "us-east-1".equals(properties.getRegion()) && "default".equals(scopeRegion);
+        return "us-east-1".equals(properties.getRegion())
+            && ("default".equals(scopeRegion) || scopeRegion.isEmpty());
     }
 
     private static String findUnsignedAmzHeader(
@@ -428,11 +430,17 @@ public final class S3SigV4Verifier {
             }
             amzSb.append('\n');
         });
-        String canonicalResource = buildSigV2Resource(request.getURI());
-        String stringToSign = method + "\n" + contentMd5 + "\n" + contentType + "\n"
-            + expiresRaw.trim() + "\n" + amzSb + canonicalResource;
-        String expectedSignature = hmacSha1Base64(credentialEntry.get().secretKey(), stringToSign);
-        if (!constantTimeEquals(expectedSignature, providedSignature.trim())) {
+        boolean matched = false;
+        for (String canonicalResource : candidateSigV2Resources(request.getURI())) {
+            String stringToSign = method + "\n" + contentMd5 + "\n" + contentType + "\n"
+                + expiresRaw.trim() + "\n" + amzSb + canonicalResource;
+            String expectedSignature = hmacSha1Base64(credentialEntry.get().secretKey(), stringToSign);
+            if (constantTimeEquals(expectedSignature, providedSignature.trim())) {
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) {
             return VerificationResult.denied("SignatureDoesNotMatch",
                 "The request signature we calculated does not match the signature you provided");
         }
@@ -489,14 +497,31 @@ public final class S3SigV4Verifier {
         if (contentType == null) {
             contentType = "";
         }
-        String dateForStringToSign = hasAmzDateHeader ? "" : rawDate;
+        List<String> dateCandidates = new ArrayList<>(2);
+        if (hasAmzDateHeader) {
+            dateCandidates.add("");
+            String stdDate = headers.getFirst(HttpHeaders.DATE);
+            if (stdDate != null && !stdDate.isBlank()) {
+                dateCandidates.add(stdDate.trim());
+            }
+        } else {
+            dateCandidates.add(rawDate);
+        }
         String canonicalAmzHeaders = buildSigV2AmzHeaders(headers);
-        String canonicalResource = buildSigV2Resource(request.getURI());
-        String stringToSign = method + "\n" + contentMd5 + "\n" + contentType + "\n"
-            + dateForStringToSign + "\n" + canonicalAmzHeaders + canonicalResource;
-
-        String expectedSignature = hmacSha1Base64(credentialEntry.get().secretKey(), stringToSign);
-        if (!constantTimeEquals(expectedSignature, providedSignature)) {
+        boolean matched = false;
+        outer:
+        for (String dateForStringToSign : dateCandidates) {
+            for (String canonicalResource : candidateSigV2Resources(request.getURI())) {
+                String stringToSign = method + "\n" + contentMd5 + "\n" + contentType + "\n"
+                    + dateForStringToSign + "\n" + canonicalAmzHeaders + canonicalResource;
+                String expectedSignature = hmacSha1Base64(credentialEntry.get().secretKey(), stringToSign);
+                if (constantTimeEquals(expectedSignature, providedSignature)) {
+                    matched = true;
+                    break outer;
+                }
+            }
+        }
+        if (!matched) {
             return VerificationResult.denied("SignatureDoesNotMatch",
                 "The request signature we calculated does not match the signature you provided");
         }
@@ -521,6 +546,22 @@ public final class S3SigV4Verifier {
             sb.append('\n');
         });
         return sb.toString();
+    }
+
+    private static List<String> candidateSigV2Resources(URI uri) {
+        String base = buildSigV2Resource(uri);
+        int q = base.indexOf('?');
+        String pathPart = q >= 0 ? base.substring(0, q) : base;
+        String querySuffix = q >= 0 ? base.substring(q) : "";
+        if (pathPart.startsWith("/") && pathPart.length() > 1) {
+            if (!pathPart.substring(1).contains("/")) {
+                return List.of(base, pathPart + "/" + querySuffix);
+            }
+            if (pathPart.endsWith("/") && !pathPart.substring(1, pathPart.length() - 1).contains("/")) {
+                return List.of(base, pathPart.substring(0, pathPart.length() - 1) + querySuffix);
+            }
+        }
+        return List.of(base);
     }
 
     private static String buildSigV2Resource(URI uri) {
@@ -571,6 +612,18 @@ public final class S3SigV4Verifier {
             try {
                 DateTimeFormatter fmt = DateTimeFormatter.ofPattern(pattern, Locale.US).withZone(ZoneOffset.UTC);
                 return fmt.parse(trimmed, Instant::from);
+            } catch (DateTimeParseException ignored) {
+            }
+        }
+        String withoutWeekday = trimmed.replaceFirst("^[A-Za-z]{3,9},\\s*", "");
+        for (String pattern : new String[] {
+            "dd MMM uuuu HH:mm:ss zzz",
+            "d MMM uuuu HH:mm:ss zzz",
+            "dd-MMM-uu HH:mm:ss zzz"
+        }) {
+            try {
+                DateTimeFormatter fmt = DateTimeFormatter.ofPattern(pattern, Locale.US).withZone(ZoneOffset.UTC);
+                return fmt.parse(withoutWeekday, Instant::from);
             } catch (DateTimeParseException ignored) {
             }
         }
@@ -877,7 +930,7 @@ public final class S3SigV4Verifier {
             int s2 = credential.indexOf('/', s1 + 1);
             if (s2 <= s1 + 1) return null;
             int s3 = credential.indexOf('/', s2 + 1);
-            if (s3 <= s2 + 1) return null;
+            if (s3 < s2 + 1) return null;
             int s4 = credential.indexOf('/', s3 + 1);
             if (s4 <= s3 + 1 || credential.indexOf('/', s4 + 1) >= 0 || s4 + 1 >= credential.length()) {
                 return null;

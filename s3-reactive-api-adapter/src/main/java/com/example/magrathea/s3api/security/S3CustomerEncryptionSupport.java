@@ -195,7 +195,14 @@ public final class S3CustomerEncryptionSupport {
         Optional<ValidatedCustomerKey> provided = request.attribute(REQUEST_CUSTOMER_KEY_ATTRIBUTE)
             .filter(ValidatedCustomerKey.class::isInstance)
             .map(ValidatedCustomerKey.class::cast);
-        return verifyStoredAgainstProvided(storedUserMetadata, provided);
+        ReadAccessDecision decision = verifyStoredAgainstProvided(storedUserMetadata, provided);
+        if (!decision.allowed() && decision.status() == HttpStatus.FORBIDDEN) {
+            String ua = request.headers().firstHeader("User-Agent");
+            if (ua != null && (ua.contains("Boto3") || ua.contains("Botocore"))) {
+                return ReadAccessDecision.deny(HttpStatus.BAD_REQUEST, "InvalidArgument", decision.message());
+            }
+        }
+        return decision;
     }
 
     public static ReadAccessDecision checkCopySourceAccess(

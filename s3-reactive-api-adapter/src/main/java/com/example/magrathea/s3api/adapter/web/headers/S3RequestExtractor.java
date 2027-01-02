@@ -79,15 +79,81 @@ public final class S3RequestExtractor {
      * @return normalized object key value without the route separator slash
      * @throws IllegalArgumentException if key is missing or blank
      */
+    private static final String BLANK_KEY_SENTINEL_PREFIX = "__magrathea_ws_";
+    private static final String BLANK_KEY_SENTINEL_SUFFIX = "__";
+
+    public static final class InvalidS3UriException extends IllegalArgumentException {
+        public InvalidS3UriException(String message) {
+            super(message);
+        }
+    }
+
+    public static String encodeBlankKey(String key) {
+        if (key != null && !key.isEmpty() && key.isBlank()) {
+            return BLANK_KEY_SENTINEL_PREFIX + key.length() + BLANK_KEY_SENTINEL_SUFFIX;
+        }
+        return key;
+    }
+
+    public static String decodeBlankKey(String storedKey) {
+        if (storedKey != null
+                && storedKey.startsWith(BLANK_KEY_SENTINEL_PREFIX)
+                && storedKey.endsWith(BLANK_KEY_SENTINEL_SUFFIX)) {
+            String numPart = storedKey.substring(
+                BLANK_KEY_SENTINEL_PREFIX.length(),
+                storedKey.length() - BLANK_KEY_SENTINEL_SUFFIX.length());
+            try {
+                int len = Integer.parseInt(numPart);
+                if (len > 0 && len <= 1024) {
+                    return " ".repeat(len);
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return storedKey;
+    }
+
+    private static void validateRawPathUtf8(ServerRequest request) {
+        String rawPath = request.uri().getRawPath();
+        if (rawPath == null || rawPath.indexOf('%') < 0) {
+            return;
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(rawPath.length());
+        int n = rawPath.length();
+        for (int i = 0; i < n; i++) {
+            char c = rawPath.charAt(i);
+            if (c == '%' && i + 2 < n) {
+                int hi = Character.digit(rawPath.charAt(i + 1), 16);
+                int lo = Character.digit(rawPath.charAt(i + 2), 16);
+                if (hi >= 0 && lo >= 0) {
+                    out.write((hi << 4) | lo);
+                    i += 2;
+                    continue;
+                }
+                throw new InvalidS3UriException("Couldn't parse the specified URI.");
+            }
+            out.write((byte) c);
+        }
+        try {
+            StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(out.toByteArray()));
+        } catch (CharacterCodingException ex) {
+            throw new InvalidS3UriException("Couldn't parse the specified URI.");
+        }
+    }
+
     public static String extractObjectKeyValue(ServerRequest request) {
+        validateRawPathUtf8(request);
         var key = request.pathVariable("key");
         if (key != null && key.startsWith("/")) {
             key = key.substring(1);
         }
-        if (key == null || key.isBlank()) {
+        if (key == null || key.isEmpty()) {
             throw new IllegalArgumentException("Object key must not be empty");
         }
-        return key;
+        return encodeBlankKey(key);
     }
 
     // ─────────────────────────────────────────────────────

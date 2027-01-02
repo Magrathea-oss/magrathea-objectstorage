@@ -61,6 +61,12 @@ public class S3SecurityConfig {
     public org.springframework.security.web.server.firewall.ServerWebExchangeFirewall s3ServerWebExchangeFirewall() {
         var firewall = new org.springframework.security.web.server.firewall.StrictServerWebExchangeFirewall();
         firewall.setAllowUrlEncodedPercent(true);
+        firewall.setAllowUrlEncodedSlash(true);
+        firewall.setAllowUrlEncodedPeriod(true);
+        firewall.setAllowUrlEncodedDoubleSlash(true);
+        firewall.setAllowSemicolon(true);
+        firewall.setAllowBackSlash(true);
+        firewall.setAllowedHeaderValues(value -> true);
         return firewall;
     }
 

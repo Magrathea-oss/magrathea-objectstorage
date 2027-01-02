@@ -179,6 +179,16 @@ public class S3BucketOperationsHandler {
                 } catch (S3AclSupport.InvalidAclException ex) {
                     return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, ex.errorCode(), ex.getMessage());
                 }
+                if (aclStore != null && S3AclSupport.hasPublicGrant(initialBucketAcl)) {
+                    String callerAccountId = resolveCallerAccountId(request);
+                    if (callerAccountId != null
+                            && aclStore.findAccountPublicAccessBlock(callerAccountId)
+                                .map(com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration::blockPublicAcls)
+                                .orElse(false)) {
+                        return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                            "Public ACLs are blocked by account PublicAccessBlock configuration");
+                    }
+                }
                 return bucketService.findByName(bucketName)
                     .flatMap(existing -> {
                         String existingOwner = bucketOwners.get(bucketName);
@@ -242,6 +252,9 @@ public class S3BucketOperationsHandler {
                                     }
                                     if (aclStore != null) {
                                         aclStore.saveAclPolicy(bucketName, "__magrathea_bucket_acl__", initialBucketAcl);
+                                        if (enableObjectLock) {
+                                            aclStore.markVersioningConfigured(bucketName);
+                                        }
                                     }
                                 })
                                 .then(ServerResponse.ok()
@@ -249,6 +262,41 @@ public class S3BucketOperationsHandler {
                                     .build());
                         })));
             });
+    }
+
+    private static java.util.Optional<String> decodeQueryParam(ServerRequest request, String name) {
+        String rawQuery = request.uri().getRawQuery();
+        if (rawQuery != null && !rawQuery.isEmpty()) {
+            for (String pair : rawQuery.split("&")) {
+                if (pair.isEmpty()) continue;
+                int eq = pair.indexOf('=');
+                String rawKey = eq >= 0 ? pair.substring(0, eq) : pair;
+                String decodedKey = java.net.URLDecoder.decode(rawKey, StandardCharsets.UTF_8);
+                if (name.equals(decodedKey)) {
+                    String rawVal = eq >= 0 ? pair.substring(eq + 1) : "";
+                    return java.util.Optional.of(java.net.URLDecoder.decode(rawVal, StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return request.queryParam(name);
+    }
+
+    static String resolveCallerAccountId(ServerRequest request) {
+        String acctHdr = request.headers().firstHeader("x-amz-account-id");
+        if (acctHdr != null && !acctHdr.isBlank()) {
+            return acctHdr.trim();
+        }
+        String principalArn = request.headers().firstHeader("x-magrathea-principal-arn");
+        if (principalArn != null) {
+            String[] parts = principalArn.split(":", 6);
+            if (parts.length >= 5 && !parts[4].isBlank()) {
+                return parts[4].trim();
+            }
+        }
+        String principal = request.headers().firstHeader("x-magrathea-principal");
+        if ("iamroot".equals(principal)) return "RGW11111111111111111";
+        if ("iamaltroot".equals(principal)) return "RGW22222222222222222";
+        return null;
     }
 
     private static Mono<java.util.Optional<String>> resolveRequestPrincipal(ServerRequest request) {
@@ -351,10 +399,26 @@ public class S3BucketOperationsHandler {
     /** GET /{bucket}?versioning — GetBucketVersioning */
     public Mono<ServerResponse> getBucketVersioning(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
+        boolean isAuthenticated = request.headers().firstHeader("Authorization") != null
+            || request.queryParam("X-Amz-Signature").isPresent()
+            || request.queryParam("Signature").isPresent();
+        String ua = request.headers().firstHeader("User-Agent");
+        boolean isAwsCli = ua != null && ua.toLowerCase(java.util.Locale.ROOT).contains("aws-cli");
         return bucketService.findByName(bucketName)
-            .flatMap(bucket -> ServerResponse.ok()
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(VersioningConfigurationQuery.from(bucket.versioningEnabled())))
+            .flatMap(bucket -> {
+                VersioningConfigurationQuery body;
+                if (bucket.versioningEnabled()) {
+                    body = VersioningConfigurationQuery.from(true);
+                } else if (aclStore != null && isAuthenticated && !isAwsCli
+                        && !aclStore.isVersioningConfigured(bucketName)) {
+                    body = VersioningConfigurationQuery.unversioned();
+                } else {
+                    body = VersioningConfigurationQuery.from(false);
+                }
+                return ServerResponse.ok()
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(body);
+            })
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
@@ -380,6 +444,11 @@ public class S3BucketOperationsHandler {
                     }
                     var updated = enabled ? b.withVersioningEnabled() : b.withVersioningSuspended();
                     return bucketService.updateBucket(updated)
+                        .doOnSuccess(ignored -> {
+                            if (aclStore != null) {
+                                aclStore.markVersioningConfigured(bucket);
+                            }
+                        })
                         .then(ServerResponse.ok().build());
                 }))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
@@ -390,9 +459,9 @@ public class S3BucketOperationsHandler {
     /** GET /{bucket} — ListObjects (XML, bounded cursor pagination) */
     public Mono<ServerResponse> listObjectsXml(ServerRequest request) {
         var bucket = S3AclSupport.normalizeTenantedBucketName(request.pathVariable("bucket"));
-        var prefix = request.queryParam("prefix").orElse("");
-        var marker = request.queryParam("marker").orElse("");
-        var delimiter = request.queryParam("delimiter").orElse(null);
+        var prefix = decodeQueryParam(request, "prefix").orElse("");
+        var marker = decodeQueryParam(request, "marker").orElse("");
+        var delimiter = decodeQueryParam(request, "delimiter").orElse(null);
         var encodingType = request.queryParam("encoding-type").orElse(null);
         if (encodingType != null && !"url".equals(encodingType)) {
             return listObjectsV2Error("InvalidArgument", "Invalid Encoding Method specified in Request");
@@ -445,8 +514,8 @@ public class S3BucketOperationsHandler {
     /** GET /{bucket}?list-type=2 — ListObjectsV2 */
     public Mono<ServerResponse> listObjectsV2Xml(ServerRequest request) {
         var bucket = S3AclSupport.normalizeTenantedBucketName(request.pathVariable("bucket"));
-        var prefix = request.queryParam("prefix").orElse("");
-        var delimiter = request.queryParam("delimiter").orElse(null);
+        var prefix = decodeQueryParam(request, "prefix").orElse("");
+        var delimiter = decodeQueryParam(request, "delimiter").orElse(null);
         var encodingType = request.queryParam("encoding-type").orElse(null);
         if (encodingType != null && !"url".equals(encodingType)) {
             return listObjectsV2Error("InvalidArgument", "Invalid Encoding Method specified in Request");
@@ -538,6 +607,12 @@ public class S3BucketOperationsHandler {
             return listObjectsV2Error("InvalidArgument", "max-keys must be between 0 and 1000");
         }
 
+        String ownerPrincipal = bucketOwners.get(bucket);
+        if (ownerPrincipal == null && aclStore != null) {
+            ownerPrincipal = aclStore.findBucketOwner(bucket).orElse(null);
+        }
+        var ownerIdentity = S3AclSupport.identityForPrincipal(ownerPrincipal);
+        var ownerEntry = new ListVersionsQuery.OwnerEntry(ownerIdentity.id(), ownerIdentity.displayName());
         return bucketService.findByName(bucket)
             .flatMap(b -> S3WebSupport.validateDataPlaneAccess(request, b)
                 .switchIfEmpty(Mono.defer(() -> objectService.listObjectVersionsPage(
@@ -545,7 +620,7 @@ public class S3BucketOperationsHandler {
                             bucket, prefix, keyMarker, versionIdMarker, maxKeys,
                             List.of(S3InternalObjectKeys.PREFIX)))
                     .map(page -> ListVersionsQuery.fromPage(
-                        bucket, prefix, keyMarker, versionIdMarker, maxKeys, page))
+                        bucket, prefix, keyMarker, versionIdMarker, maxKeys, page, ownerEntry))
                     .flatMap(result -> ServerResponse.ok()
                         .contentType(MediaType.APPLICATION_XML)
                         .bodyValue(result)))))

@@ -147,6 +147,11 @@ public final class S3IamPolicyEngine {
                 addHeaderIfPresent(values, "aws:referer", headers, HttpHeaders.REFERER);
                 addHeaderIfPresent(values, "aws:useragent", headers, HttpHeaders.USER_AGENT);
                 addHeaderIfPresent(values, "s3:x-amz-acl", headers, "x-amz-acl");
+                addHeaderIfPresent(values, "s3:x-amz-grant-full-control", headers, "x-amz-grant-full-control");
+                addHeaderIfPresent(values, "s3:x-amz-grant-read", headers, "x-amz-grant-read");
+                addHeaderIfPresent(values, "s3:x-amz-grant-write", headers, "x-amz-grant-write");
+                addHeaderIfPresent(values, "s3:x-amz-grant-read-acp", headers, "x-amz-grant-read-acp");
+                addHeaderIfPresent(values, "s3:x-amz-grant-write-acp", headers, "x-amz-grant-write-acp");
                 addHeaderIfPresent(values, "s3:x-amz-server-side-encryption", headers,
                     "x-amz-server-side-encryption");
                 addHeaderIfPresent(values, "s3:x-amz-server-side-encryption-aws-kms-key-id", headers,

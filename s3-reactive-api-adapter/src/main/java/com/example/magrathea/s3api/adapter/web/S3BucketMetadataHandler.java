@@ -88,7 +88,17 @@ public class S3BucketMetadataHandler {
                         }
                         var pab = b.bucketConfig() != null
                             ? b.bucketConfig().getPublicAccessBlockConfiguration().orElse(null) : null;
-                        if (pab != null && pab.blockPublicAcls() && S3AclSupport.hasPublicGrant(policy)) {
+                        boolean accountBlocksPublicAcls = false;
+                        if (aclStore != null) {
+                            String callerAccountId = S3BucketOperationsHandler.resolveCallerAccountId(request);
+                            if (callerAccountId != null) {
+                                accountBlocksPublicAcls = aclStore.findAccountPublicAccessBlock(callerAccountId)
+                                    .map(com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration::blockPublicAcls)
+                                    .orElse(false);
+                            }
+                        }
+                        if (((pab != null && pab.blockPublicAcls()) || accountBlocksPublicAcls)
+                                && S3AclSupport.hasPublicGrant(policy)) {
                             return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
                                 "Public ACLs are blocked by PublicAccessBlock");
                         }

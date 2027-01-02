@@ -340,7 +340,8 @@ public class S3MultipartHandler {
                 .bodyValue(ErrorQuery.from("InvalidArgument", "Invalid x-amz-copy-source header"));
         }
         var decodedSource = sourceOpt.get();
-        var sourceObjectKey = ObjectKey.of(decodedSource.bucket(), decodedSource.key());
+        var sourceObjectKey = ObjectKey.of(decodedSource.bucket(),
+            S3RequestExtractor.encodeBlankKey(decodedSource.key()));
         var targetPartNumber = PartNumber.of(partNumber);
         var rangeHeader = request.headers().firstHeader("x-amz-copy-source-range");
         boolean isAuthenticated = request.headers().firstHeader("Authorization") != null
@@ -710,6 +711,17 @@ public class S3MultipartHandler {
                             if (sortedParts.isEmpty()) {
                                 return xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
                                     "The XML you provided was not well-formed or did not validate against our published schema");
+                            }
+                            boolean isAuthenticated = request.headers().firstHeader("Authorization") != null
+                                || request.queryParam("X-Amz-Signature").isPresent()
+                                || request.queryParam("Signature").isPresent();
+                            if (isAuthenticated && sortedParts.size() > 1) {
+                                for (int i = 0; i < sortedParts.size() - 1; i++) {
+                                    if (sortedParts.get(i).size() < MIN_RANGED_COPY_SOURCE_BYTES) {
+                                        return xmlError(HttpStatus.BAD_REQUEST, "EntityTooSmall",
+                                            "Your proposed upload is smaller than the minimum allowed object size.");
+                                    }
+                                }
                             }
                             var partEtags = sortedParts.stream()
                                 .map(com.example.magrathea.objectstore.domain.valueobject.UploadPart::etag)
