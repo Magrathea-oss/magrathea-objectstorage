@@ -1,0 +1,47 @@
+# Magrathea Object Storage — Samba 4.25.4 Loadable VFS Gateway (vfs_magrathea / ABI v53)
+#
+# Substituted by deploy/samba/run-smbd-gateway.sh via envsubst (or manual edit).
+# S3 is the sole source of truth: the staging directory under `path` is purely an
+# ephemeral scratchpad for POSIX fd/O_PATH/locking semantics and can be wiped at any
+# time without data loss.
+
+[global]
+    workgroup = ${MAGRATHEA_SMB_WORKGROUP}
+    server string = Magrathea Object Storage SMB Gateway (vfs_magrathea)
+    security = user
+    passdb backend = tdbsam:${MAGRATHEA_SMB_RUNTIME_DIR}/private/passdb.tdb
+    interfaces = ${MAGRATHEA_SMB_BIND_INTERFACE}
+    bind interfaces only = yes
+    smb ports = ${MAGRATHEA_SMB_PORT}
+    disable netbios = yes
+    server min protocol = SMB2
+    load printers = no
+    printing = bsd
+    printcap name = /dev/null
+    disable spoolss = yes
+    lock directory = ${MAGRATHEA_SMB_RUNTIME_DIR}/lock
+    state directory = ${MAGRATHEA_SMB_RUNTIME_DIR}/state
+    cache directory = ${MAGRATHEA_SMB_RUNTIME_DIR}/cache
+    pid directory = ${MAGRATHEA_SMB_RUNTIME_DIR}/pid
+    private dir = ${MAGRATHEA_SMB_RUNTIME_DIR}/private
+    ncalrpc dir = ${MAGRATHEA_SMB_RUNTIME_DIR}/ncalrpc
+    log file = ${MAGRATHEA_SMB_RUNTIME_DIR}/logs/log.smbd
+    log level = ${MAGRATHEA_SMB_LOG_LEVEL}
+    max log size = 5000
+    preload modules = ${MAGRATHEA_VFS_MODULE_PATH}
+
+[${MAGRATHEA_SHARE_NAME}]
+    path = ${MAGRATHEA_SMB_RUNTIME_DIR}/staging
+    read only = no
+    browseable = yes
+    create mask = 0644
+    directory mask = 0755
+    vfs objects = magrathea
+    magrathea:gateway_host = ${MAGRATHEA_GATEWAY_HOST}
+    magrathea:gateway_port = ${MAGRATHEA_GATEWAY_PORT}
+    magrathea:bucket = ${MAGRATHEA_BUCKET}
+    magrathea:gateway_principal = ${MAGRATHEA_GATEWAY_PRINCIPAL}
+    magrathea:gateway_credential = ${MAGRATHEA_GATEWAY_CREDENTIAL}
+    magrathea:subject_id = ${MAGRATHEA_SUBJECT_ID}
+    magrathea:subject_secret = ${MAGRATHEA_SUBJECT_SECRET}
+    magrathea:timeout_ms = ${MAGRATHEA_TIMEOUT_MS}

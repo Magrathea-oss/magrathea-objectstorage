@@ -570,6 +570,57 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
         });
     }
 
+    public Mono<ListXattrsResponse> listXattrsReactive(ListXattrsRequest request) {
+        String bucket = normalizeBucket(request.getBucket());
+        String key = normalizeKey(request.getKey());
+        return runGuarded(request.getDelegation(), bucket, key, "s3:GetObject", identity ->
+                findFileOrDirectoryMarker(bucket, key)
+                        .switchIfEmpty(Mono.error(Status.NOT_FOUND.withDescription("Object not found").asRuntimeException()))
+                        .map(existing -> {
+                            ListXattrsResponse.Builder b = ListXattrsResponse.newBuilder();
+                            if (existing.userMetadata() != null) {
+                                existing.userMetadata().keySet().forEach(mk -> {
+                                    String lower = mk.toLowerCase(Locale.ROOT);
+                                    if (lower.startsWith(XATTR_META_PREFIX)) {
+                                        String hex = lower.substring(XATTR_META_PREFIX.length());
+                                        try {
+                                            byte[] decoded = HexFormat.of().parseHex(hex);
+                                            b.addAttrNames(new String(decoded, StandardCharsets.UTF_8));
+                                        } catch (IllegalArgumentException ignored) {
+                                        }
+                                    }
+                                });
+                            }
+                            return b.build();
+                        }));
+    }
+
+    public Mono<StatVfsResponse> statVfsReactive(StatVfsRequest request) {
+        String bucket = normalizeBucket(request.getBucket());
+        return runGuarded(request.getDelegation(), bucket, "", "s3:ListBucket", identity ->
+                bucketService.findByName(bucket)
+                        .switchIfEmpty(Mono.error(new BucketNotFoundException(bucket)))
+                        .flatMap(b -> objectService.findByBucket(bucket)
+                                .filter(obj -> !obj.key().key().startsWith(".magrathea-internal/"))
+                                .reduce(new long[] {0L, 0L}, (acc, obj) -> {
+                                    acc[0] += 1L;
+                                    acc[1] += Math.max(0L, obj.size());
+                                    return acc;
+                                })
+                                .map(stats -> {
+                                    long objectCount = stats[0];
+                                    long usedBytes = stats[1];
+                                    long totalBytes = Math.max(1024L * 1024L * 1024L * 1024L, usedBytes + (64L * 1024L * 1024L * 1024L));
+                                    long freeBytes = Math.max(0L, totalBytes - usedBytes);
+                                    return StatVfsResponse.newBuilder()
+                                            .setTotalBytes(totalBytes)
+                                            .setFreeBytes(freeBytes)
+                                            .setUsedBytes(usedBytes)
+                                            .setObjectCount(objectCount)
+                                            .build();
+                                })));
+    }
+
     // ── S3 Multipart Upload Counterparts ──
 
     public Mono<InitiateMultipartResponse> initiateMultipartReactive(InitiateMultipartRequest request) {
@@ -787,6 +838,16 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
     @Override
     public void removeXattr(RemoveXattrRequest request, StreamObserver<RemoveXattrResponse> responseObserver) {
         subscribeGrpc(removeXattrReactive(request), responseObserver);
+    }
+
+    @Override
+    public void listXattrs(ListXattrsRequest request, StreamObserver<ListXattrsResponse> responseObserver) {
+        subscribeGrpc(listXattrsReactive(request), responseObserver);
+    }
+
+    @Override
+    public void statVfs(StatVfsRequest request, StreamObserver<StatVfsResponse> responseObserver) {
+        subscribeGrpc(statVfsReactive(request), responseObserver);
     }
 
     @Override

@@ -1,0 +1,7 @@
+SAMBA_4.25.4_PRIVATE_SAMBA {
+    global:
+        samba_init_module;
+        magrathea_samba_vfs_get_table;
+    local:
+        *;
+};

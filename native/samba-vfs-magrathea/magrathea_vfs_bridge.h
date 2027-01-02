@@ -49,6 +49,12 @@ typedef struct {
 } magrathea_vfs_stat_t;
 
 typedef struct {
+    int64_t total_bytes;
+    int64_t free_bytes;
+    int64_t object_count;
+} magrathea_vfs_statvfs_t;
+
+typedef struct {
     const char *gateway_host;
     uint16_t gateway_port;
     const char *bucket;
@@ -200,6 +206,39 @@ magrathea_vfs_status_t magrathea_vfs_getxattr(
     const char *attr_name,
     uint8_t *value_out,
     size_t *value_len_io);
+
+magrathea_vfs_status_t magrathea_vfs_removexattr(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *attr_name,
+    const char *lock_token);
+
+magrathea_vfs_status_t magrathea_vfs_listxattr(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    char *names_buf_out,
+    size_t *names_len_io);
+
+magrathea_vfs_status_t magrathea_vfs_statvfs(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    magrathea_vfs_statvfs_t *statvfs_out);
+
+/**
+ * Commit a staged POSIX file descriptor to S3:
+ *  - file_size <= max_chunk_bytes (8 MiB): single PutObject (or WriteExclusive).
+ *  - file_size > max_chunk_bytes: streaming 8 MiB S3 Multipart Upload with abort on error.
+ */
+magrathea_vfs_status_t magrathea_vfs_commit_fd(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    int fd,
+    int64_t file_size,
+    bool exclusive,
+    const char *lock_token);
 
 /* ── S3 Multipart Upload Counterparts (Time Machine 8 MiB bands & sub-range deltas) ── */
 

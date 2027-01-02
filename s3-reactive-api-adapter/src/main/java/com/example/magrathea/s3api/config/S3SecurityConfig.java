@@ -438,6 +438,7 @@ public class S3SecurityConfig {
     @ConditionalOnMissingBean(ObjectStoreApplicationAuthorizer.class)
     public ObjectStoreApplicationAuthorizer objectStoreApplicationAuthorizer(
             ObjectProvider<S3SecurityAuthorizer> s3AuthorizerProvider,
+            ObjectProvider<ReactiveBucketService> bucketServiceProvider,
             S3SecurityProperties properties,
             org.springframework.core.env.Environment environment) {
         boolean developerActive = environment.acceptsProfiles(
@@ -449,7 +450,8 @@ public class S3SecurityConfig {
             works.magrathea.security.ports.TokenRevocationPort.noneRevoked(),
             works.magrathea.security.ports.SecurityAuditPort.noOp(),
             developerActive,
-            java.time.Clock.systemUTC());
+            java.time.Clock.systemUTC(),
+            bucketServiceProvider.getIfAvailable());
     }
 
     @Bean(name = "objectStoreAuthorizationDecisionPort")

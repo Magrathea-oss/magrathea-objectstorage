@@ -1625,7 +1625,7 @@ onMounted(() => {
           <!-- Buckets Summary Table -->
           <ShellCard title="Storage Spaces (Buckets)" eyebrow="1:1 unified namespace">
             <div class="toolbar-between">
-              <p class="muted-note">Every space below is addressable immediately over browser, S3, WebDAV, Time Machine, and Magrathea Drive (generic SMB :445 is planned on SB-35).</p>
+              <p class="muted-note">Every space below is addressable immediately over browser, S3, WebDAV, SMB / CIFS (Samba 4.25.4 smbd + vfs_magrathea), Time Machine, and Magrathea Drive.</p>
               <div class="btn-row">
                 <button class="shell-button" type="button" @click="navigateSection('buckets')">
                   + Create Storage Space
@@ -2686,16 +2686,15 @@ onMounted(() => {
             </div>
 
             <div class="login-tabs" role="tablist" aria-label="Connection protocol">
-              <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'smb' }" @click="assistantProtocol = 'smb'">SMB3 Share (Planned)</button>
+              <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'smb' }" @click="assistantProtocol = 'smb'">SMB3 Share (Active)</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'webdav' }" @click="assistantProtocol = 'webdav'">WebDAV HTTP Drive</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'timemachine' }" @click="assistantProtocol = 'timemachine'">macOS Time Machine</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 's3' }" @click="assistantProtocol = 's3'">S3 CLI &amp; rclone</button>
               <button type="button" class="login-tab" :class="{ 'login-tab--active': assistantProtocol === 'sync' }" @click="assistantProtocol = 'sync'">Magrathea Drive</button>
             </div>
 
-            <pre v-if="assistantProtocol === 'smb'" class="preview-code"># STATUS: Planned (SB-35 roadmap) — generic smbd (:445) VFS is not active yet.
-# Use WebDAV, S3, Time Machine (:10445), or Magrathea Drive today.
-# Target mount syntax once smbd VFS ships:
+            <pre v-if="assistantProtocol === 'smb'" class="preview-code"># STATUS: Active (SB-35 closed) — Samba 4.25.4 smbd + loadable vfs_magrathea (magrathea.so, VFS ABI v53).
+# Launch gateway via deploy/samba/run-smbd-gateway.sh (connects to SambaVfsBinarySocketServer).
 # macOS Finder (Cmd + K)
 smb://{{ hostOnly }}/{{ assistantBucket || 'team-files' }}
 

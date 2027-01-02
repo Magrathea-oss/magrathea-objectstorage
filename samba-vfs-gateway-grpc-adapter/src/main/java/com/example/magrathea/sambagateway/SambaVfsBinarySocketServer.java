@@ -300,6 +300,22 @@ public final class SambaVfsBinarySocketServer implements SmartLifecycle {
                             .setLockToken(str3).build()).block(timeout);
                     writeResponse(out, ST_OK, r.getRemoved(), false, 0L, 0L, "", new byte[0]);
                 }
+                case "ListXattrs" -> {
+                    ListXattrsResponse r = service.listXattrsReactive(ListXattrsRequest.newBuilder()
+                            .setDelegation(env).setBucket(bucket).setKey(key).build()).block(timeout);
+                    StringBuilder names = new StringBuilder();
+                    for (String n : r.getAttrNamesList()) {
+                        names.append(n).append('\n');
+                    }
+                    writeResponse(out, ST_OK, true, false, r.getAttrNamesCount(), 0L, "",
+                            names.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                case "StatVfs" -> {
+                    StatVfsResponse r = service.statVfsReactive(StatVfsRequest.newBuilder()
+                            .setDelegation(env).setBucket(bucket).build()).block(timeout);
+                    writeResponse(out, ST_OK, true, true, r.getTotalBytes(), r.getFreeBytes(),
+                            Long.toString(r.getObjectCount()), new byte[0]);
+                }
                 case "MultipartInit" -> {
                     InitiateMultipartResponse r = service.initiateMultipartReactive(InitiateMultipartRequest.newBuilder()
                             .setDelegation(env).setBucket(bucket).setKey(key)

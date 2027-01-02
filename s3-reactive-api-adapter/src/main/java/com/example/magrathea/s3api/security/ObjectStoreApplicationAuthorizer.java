@@ -1,5 +1,6 @@
 package com.example.magrathea.s3api.security;
 
+import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
@@ -33,6 +34,7 @@ public final class ObjectStoreApplicationAuthorizer
     private final SecurityAuditPort auditPort;
     private final boolean developerProfileEnabled;
     private final Clock clock;
+    private final ReactiveBucketService bucketService;
 
     public ObjectStoreApplicationAuthorizer(
             S3SecurityAuthorizer s3Authorizer,
@@ -40,11 +42,22 @@ public final class ObjectStoreApplicationAuthorizer
             SecurityAuditPort auditPort,
             boolean developerProfileEnabled,
             Clock clock) {
+        this(s3Authorizer, revocationPort, auditPort, developerProfileEnabled, clock, null);
+    }
+
+    public ObjectStoreApplicationAuthorizer(
+            S3SecurityAuthorizer s3Authorizer,
+            TokenRevocationPort revocationPort,
+            SecurityAuditPort auditPort,
+            boolean developerProfileEnabled,
+            Clock clock,
+            ReactiveBucketService bucketService) {
         this.s3Authorizer = Objects.requireNonNull(s3Authorizer, "s3Authorizer must not be null");
         this.revocationPort = Objects.requireNonNull(revocationPort, "revocationPort must not be null");
         this.auditPort = Objects.requireNonNull(auditPort, "auditPort must not be null");
         this.developerProfileEnabled = developerProfileEnabled;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.bucketService = bucketService;
     }
 
     public ObjectStoreApplicationAuthorizer(
@@ -115,6 +128,44 @@ public final class ObjectStoreApplicationAuthorizer
                             s3Principal,
                             new S3RouteAuthorization.Resource(action, target.bucket(), target.key()),
                             target.expectedOwner());
+                    if (bucketService != null && !target.bucket().isBlank()) {
+                        return bucketService.findByName(target.bucket())
+                                .map(bucket -> {
+                                    String policyJson = bucket.bucketConfig() == null
+                                            ? null
+                                            : bucket.bucketConfig().getBucketPolicy().orElse(null);
+                                    if (policyJson == null || policyJson.isBlank()) {
+                                        return Optional.<S3IamPolicyEngine.PolicyDecision>empty();
+                                    }
+                                    var evalCtx = S3IamPolicyEngine.PolicyEvalContext.minimal(
+                                            s3Principal, action, target.bucket(), target.key());
+                                    return Optional.of(S3IamPolicyEngine.evaluateBucketPolicy(policyJson, evalCtx));
+                                })
+                                .defaultIfEmpty(Optional.empty())
+                                .flatMap(bpOpt -> {
+                                    if (bpOpt.isPresent()
+                                            && bpOpt.get() == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
+                                        return recordAndReturn(identity, AuthorizationDecision.deny(
+                                                ServiceAuthority.OBJECT_STORAGE.canonicalServiceName(),
+                                                "BUCKET_POLICY_EXPLICIT_DENY",
+                                                now));
+                                    }
+                                    boolean allowed = result.allowed()
+                                            || (bpOpt.isPresent()
+                                                && bpOpt.get() == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW
+                                                && "no-allowing-policy".equals(result.reason()));
+                                    AuthorizationDecision decision = allowed
+                                            ? AuthorizationDecision.allow(
+                                                    ServiceAuthority.OBJECT_STORAGE.canonicalServiceName(),
+                                                    "S3_POLICY_ALLOWED:" + target.ingressChannel(),
+                                                    now)
+                                            : AuthorizationDecision.deny(
+                                                    ServiceAuthority.OBJECT_STORAGE.canonicalServiceName(),
+                                                    "S3_POLICY_DENIED:" + result.reason(),
+                                                    now);
+                                    return recordAndReturn(identity, decision);
+                                });
+                    }
                     AuthorizationDecision decision = result.allowed()
                             ? AuthorizationDecision.allow(
                                     ServiceAuthority.OBJECT_STORAGE.canonicalServiceName(),

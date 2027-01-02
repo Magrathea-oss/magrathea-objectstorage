@@ -6,6 +6,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -206,6 +207,7 @@ struct magrathea_vfs_client {
     size_t max_chunk_bytes;
     bool cancelled;
     int sock_fd;
+    pthread_mutex_t io_lock;
     magrathea_vfs_transport_fn transport_fn;
     void *transport_ctx;
 };
@@ -377,10 +379,16 @@ static magrathea_vfs_status_t tcp_rpc_call(
     size_t payload_len,
     wire_response_t *resp_out) {
     memset(resp_out, 0, sizeof(*resp_out));
+    pthread_mutex_lock(&client->io_lock);
 
     for (int attempt = 0; attempt < 2; ++attempt) {
+        if (client->cancelled) {
+            pthread_mutex_unlock(&client->io_lock);
+            return MAGRATHEA_VFS_ERR_CANCELLED;
+        }
         int fd = ensure_connected(client);
         if (fd < 0) {
+            pthread_mutex_unlock(&client->io_lock);
             return MAGRATHEA_VFS_ERR_IO;
         }
         bool ok = write_all(fd, (const uint8_t *)"MVFS1", 5)
@@ -429,6 +437,7 @@ static magrathea_vfs_status_t tcp_rpc_call(
             if (!sbuf || !read_all(fd, sbuf, slen)) {
                 free(sbuf);
                 close_client_socket(client);
+                pthread_mutex_unlock(&client->io_lock);
                 return MAGRATHEA_VFS_ERR_IO;
             }
             sbuf[slen] = '\0';
@@ -437,6 +446,7 @@ static magrathea_vfs_status_t tcp_rpc_call(
         }
         if (!read_u32_be(fd, &body_len) || body_len > 16U * 1024U * 1024U) {
             close_client_socket(client);
+            pthread_mutex_unlock(&client->io_lock);
             return MAGRATHEA_VFS_ERR_IO;
         }
         if (body_len > 0) {
@@ -445,12 +455,15 @@ static magrathea_vfs_status_t tcp_rpc_call(
                 free(resp_out->payload);
                 resp_out->payload = NULL;
                 close_client_socket(client);
+                pthread_mutex_unlock(&client->io_lock);
                 return MAGRATHEA_VFS_ERR_IO;
             }
             resp_out->payload_len = body_len;
         }
+        pthread_mutex_unlock(&client->io_lock);
         return (magrathea_vfs_status_t)resp_out->status;
     }
+    pthread_mutex_unlock(&client->io_lock);
     return MAGRATHEA_VFS_ERR_IO;
 }
 
@@ -636,6 +649,7 @@ magrathea_vfs_client_t *magrathea_vfs_client_create(const magrathea_vfs_config_t
         ? config->max_chunk_bytes
         : MAGRATHEA_VFS_MAX_CHUNK_BYTES;
     client->sock_fd = -1;
+    pthread_mutex_init(&client->io_lock, NULL);
     return client;
 }
 
@@ -643,15 +657,20 @@ void magrathea_vfs_client_destroy(magrathea_vfs_client_t *client) {
     if (!client) {
         return;
     }
+    pthread_mutex_lock(&client->io_lock);
     close_client_socket(client);
+    pthread_mutex_unlock(&client->io_lock);
+    pthread_mutex_destroy(&client->io_lock);
     memset(client->gateway_credential, 0, sizeof(client->gateway_credential));
     free(client);
 }
 
 void magrathea_vfs_client_cancel(magrathea_vfs_client_t *client) {
     if (client) {
+        pthread_mutex_lock(&client->io_lock);
         client->cancelled = true;
         close_client_socket(client);
+        pthread_mutex_unlock(&client->io_lock);
     }
 }
 
@@ -1212,5 +1231,218 @@ magrathea_vfs_status_t magrathea_vfs_multipart_abort(
     st = tcp_rpc_call(client, "MultipartAbort", delegation, key, upload_id, NULL,
                       0, 0, 0, NULL, 0, &resp);
     free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_removexattr(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    const char *attr_name,
+    const char *lock_token) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !attr_name || !*attr_name) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "RemoveXattr", delegation, key, attr_name, lock_token,
+                      0, 0, 0, NULL, 0, &resp);
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_listxattr(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    char *names_buf_out,
+    size_t *names_len_io) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !names_len_io) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    char key[MAGRATHEA_VFS_MAX_KEY_LEN + 1];
+    st = magrathea_vfs_normalize_key(share_path, key, sizeof(key));
+    if (st != MAGRATHEA_VFS_OK || key[0] == '\0') {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "ListXattrs", delegation, key, NULL, NULL,
+                      0, 0, 0, NULL, 0, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        if (!names_buf_out || *names_len_io == 0) {
+            *names_len_io = resp.payload_len;
+        } else if (resp.payload_len >= *names_len_io) {
+            *names_len_io = resp.payload_len;
+            free_wire_response(&resp);
+            return MAGRATHEA_VFS_ERR_LIMIT_EXCEEDED;
+        } else {
+            if (resp.payload_len > 0 && resp.payload) {
+                memcpy(names_buf_out, resp.payload, resp.payload_len);
+            }
+            names_buf_out[resp.payload_len] = '\0';
+            *names_len_io = resp.payload_len;
+        }
+    }
+    free_wire_response(&resp);
+    return st;
+}
+
+magrathea_vfs_status_t magrathea_vfs_statvfs(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    magrathea_vfs_statvfs_t *statvfs_out) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || !statvfs_out) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+    wire_response_t resp;
+    st = tcp_rpc_call(client, "StatVfs", delegation, "", NULL, NULL,
+                      0, 0, 0, NULL, 0, &resp);
+    if (st == MAGRATHEA_VFS_OK) {
+        statvfs_out->total_bytes = resp.size_bytes;
+        statvfs_out->free_bytes = resp.mtime_epoch_sec;
+        statvfs_out->object_count = resp.str_out[0] != '\0' ? strtoll(resp.str_out, NULL, 10) : 0;
+    }
+    free_wire_response(&resp);
+    return st;
+}
+
+static bool pread_exact(int fd, uint8_t *buf, size_t len, off_t offset) {
+    size_t done = 0;
+    while (done < len) {
+        ssize_t n = pread(fd, buf + done, len - done, offset + (off_t)done);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        if (n == 0) {
+            return false;
+        }
+        done += (size_t)n;
+    }
+    return true;
+}
+
+magrathea_vfs_status_t magrathea_vfs_commit_fd(
+    magrathea_vfs_client_t *client,
+    const magrathea_vfs_delegation_t *delegation,
+    const char *share_path,
+    int fd,
+    int64_t file_size,
+    bool exclusive,
+    const char *lock_token) {
+    magrathea_vfs_status_t st = check_ready(client, delegation);
+    if (st != MAGRATHEA_VFS_OK || fd < 0 || file_size < 0) {
+        return st != MAGRATHEA_VFS_OK ? st : MAGRATHEA_VFS_ERR_INVALID_ARG;
+    }
+
+    size_t chunk_cap = client->max_chunk_bytes;
+    if ((uint64_t)file_size <= (uint64_t)chunk_cap) {
+        size_t len = (size_t)file_size;
+        uint8_t *buf = len > 0 ? (uint8_t *)malloc(len) : NULL;
+        if (len > 0 && !buf) {
+            return MAGRATHEA_VFS_ERR_IO;
+        }
+        if (len > 0 && !pread_exact(fd, buf, len, 0)) {
+            free(buf);
+            return MAGRATHEA_VFS_ERR_IO;
+        }
+        st = exclusive
+            ? magrathea_vfs_pwrite_exclusive(client, delegation, share_path, buf, len)
+            : magrathea_vfs_pwrite(client, delegation, share_path, buf, len, lock_token);
+        free(buf);
+        return st;
+    }
+
+    if (exclusive) {
+        magrathea_vfs_stat_t existing;
+        st = magrathea_vfs_stat(client, delegation, share_path, &existing);
+        if (st != MAGRATHEA_VFS_OK) {
+            return st;
+        }
+        if (existing.exists) {
+            return MAGRATHEA_VFS_ERR_ALREADY_EXISTS;
+        }
+    }
+
+    char upload_id[256] = {0};
+    st = magrathea_vfs_multipart_init(
+        client, delegation, share_path, "STANDARD", lock_token, upload_id, sizeof(upload_id));
+    if (st != MAGRATHEA_VFS_OK) {
+        return st;
+    }
+
+    uint8_t *chunk_buf = (uint8_t *)malloc(chunk_cap);
+    size_t csv_cap = 4096;
+    size_t csv_len = 0;
+    char *parts_csv = (char *)malloc(csv_cap);
+    if (!chunk_buf || !parts_csv) {
+        free(chunk_buf);
+        free(parts_csv);
+        magrathea_vfs_multipart_abort(client, delegation, share_path, upload_id);
+        return MAGRATHEA_VFS_ERR_IO;
+    }
+    parts_csv[0] = '\0';
+
+    int64_t offset = 0;
+    int32_t part_num = 1;
+    while (offset < file_size) {
+        size_t take = (file_size - offset) > (int64_t)chunk_cap
+            ? chunk_cap
+            : (size_t)(file_size - offset);
+        if (!pread_exact(fd, chunk_buf, take, (off_t)offset)) {
+            st = MAGRATHEA_VFS_ERR_IO;
+            break;
+        }
+        char etag[256] = {0};
+        st = magrathea_vfs_multipart_upload_part(
+            client, delegation, share_path, upload_id, part_num, chunk_buf, take, etag, sizeof(etag));
+        if (st != MAGRATHEA_VFS_OK) {
+            break;
+        }
+        char entry[300];
+        int n = snprintf(entry, sizeof(entry), "%s%d:%s",
+                         part_num == 1 ? "" : ",", part_num, etag);
+        if (n <= 0 || (size_t)n >= sizeof(entry)) {
+            st = MAGRATHEA_VFS_ERR_IO;
+            break;
+        }
+        if (csv_len + (size_t)n + 1 > csv_cap) {
+            csv_cap *= 2;
+            char *grown = (char *)realloc(parts_csv, csv_cap);
+            if (!grown) {
+                st = MAGRATHEA_VFS_ERR_IO;
+                break;
+            }
+            parts_csv = grown;
+        }
+        memcpy(parts_csv + csv_len, entry, (size_t)n + 1);
+        csv_len += (size_t)n;
+        offset += (int64_t)take;
+        part_num++;
+    }
+
+    free(chunk_buf);
+    if (st != MAGRATHEA_VFS_OK) {
+        free(parts_csv);
+        magrathea_vfs_multipart_abort(client, delegation, share_path, upload_id);
+        return st;
+    }
+
+    char final_etag[256] = {0};
+    st = magrathea_vfs_multipart_complete(
+        client, delegation, share_path, upload_id, parts_csv, lock_token, final_etag, sizeof(final_etag));
+    free(parts_csv);
+    if (st != MAGRATHEA_VFS_OK) {
+        magrathea_vfs_multipart_abort(client, delegation, share_path, upload_id);
+    }
     return st;
 }

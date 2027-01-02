@@ -25,6 +25,8 @@ service SambaVfsGatewayService {
   rpc SetXattr(SetXattrRequest) returns (SetXattrResponse);
   rpc GetXattr(GetXattrRequest) returns (GetXattrResponse);
   rpc RemoveXattr(RemoveXattrRequest) returns (RemoveXattrResponse);
+  rpc ListXattrs(ListXattrsRequest) returns (ListXattrsResponse);
+  rpc StatVfs(StatVfsRequest) returns (StatVfsResponse);
 
   // S3 Multipart Upload counterparts for large streaming writes & sub-range band updates
   rpc InitiateMultipartUpload(InitiateMultipartRequest) returns (InitiateMultipartResponse);
@@ -229,6 +231,28 @@ message RemoveXattrRequest {
 
 message RemoveXattrResponse {
   bool removed = 1;
+}
+
+message ListXattrsRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+}
+
+message ListXattrsResponse {
+  repeated string attr_names = 1;
+}
+
+message StatVfsRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+}
+
+message StatVfsResponse {
+  int64 total_bytes = 1;
+  int64 free_bytes = 2;
+  int64 used_bytes = 3;
+  int64 object_count = 4;
 }
 
 message InitiateMultipartRequest {
