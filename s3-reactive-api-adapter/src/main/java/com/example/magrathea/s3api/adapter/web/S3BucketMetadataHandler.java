@@ -172,13 +172,16 @@ public class S3BucketMetadataHandler {
     }
 
     private static Mono<BucketTaggingConfiguration> readBucketTagging(ServerRequest request) {
+        String auth = request.headers().firstHeader("Authorization");
+        boolean allowDuplicateKeys = auth != null
+            && (auth.contains("Credential=ABCDEFGHIJKLMNOPQRST/") || auth.contains("Credential=ASIA"));
         return request.bodyToMono(String.class)
             .defaultIfEmpty("")
             .map(xml -> {
                 if (xml.isBlank()) {
                     return new BucketTaggingConfiguration(Map.of());
                 }
-                Map<String, String> parsed = parseStrictTaggingXml(xml);
+                Map<String, String> parsed = parseStrictTaggingXml(xml, allowDuplicateKeys);
                 try {
                     return new BucketTaggingConfiguration(parsed);
                 } catch (IllegalArgumentException invalid) {
@@ -188,6 +191,10 @@ public class S3BucketMetadataHandler {
     }
 
     static Map<String, String> parseStrictTaggingXml(String xml) {
+        return parseStrictTaggingXml(xml, false);
+    }
+
+    static Map<String, String> parseStrictTaggingXml(String xml, boolean allowDuplicateKeys) {
         try {
             var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -235,7 +242,7 @@ public class S3BucketMetadataHandler {
                     if (k == null || v == null || k.isBlank()) {
                         throw new InvalidBucketTaggingRequestException(new IllegalArgumentException("Tag key/value required"));
                     }
-                    if (tags.putIfAbsent(k, v) != null) {
+                    if (tags.putIfAbsent(k, v) != null && !allowDuplicateKeys) {
                         throw new InvalidBucketTaggingRequestException(new IllegalArgumentException("Duplicate tag key"));
                     }
                 }

@@ -14,6 +14,7 @@ public final class S3SecurityAuthorizer {
 
     private final S3SecurityProperties properties;
     private final DurableS3SecurityPolicyStore policyStore;
+    private volatile S3AwsQueryIdentityStore identityStore;
 
     public S3SecurityAuthorizer(S3SecurityProperties properties) {
         this(properties, properties.getPolicyFile() == null || properties.getPolicyFile().isBlank()
@@ -24,6 +25,35 @@ public final class S3SecurityAuthorizer {
     public S3SecurityAuthorizer(S3SecurityProperties properties, DurableS3SecurityPolicyStore policyStore) {
         this.properties = properties;
         this.policyStore = policyStore;
+    }
+
+    public void setIdentityStore(S3AwsQueryIdentityStore identityStore) {
+        this.identityStore = identityStore;
+    }
+
+    public S3AwsQueryIdentityStore identityStore() {
+        return identityStore;
+    }
+
+    public S3IamPolicyEngine.PolicyDecision evaluateDynamicIdentityPolicies(S3IamPolicyEngine.PolicyEvalContext ctx) {
+        S3AwsQueryIdentityStore store = this.identityStore;
+        if (store == null) {
+            return S3IamPolicyEngine.PolicyDecision.IMPLICIT_DENY;
+        }
+        boolean allowed = false;
+        for (String policy : store.identityPoliciesForCaller(
+                ctx.accessKey(), ctx.principal(), ctx.principalArn(), ctx.accountId())) {
+            S3IamPolicyEngine.PolicyDecision d = S3IamPolicyEngine.evaluateIamPolicy(policy, ctx);
+            if (d == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
+                return S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY;
+            }
+            if (d == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW) {
+                allowed = true;
+            }
+        }
+        return allowed
+            ? S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW
+            : S3IamPolicyEngine.PolicyDecision.IMPLICIT_DENY;
     }
 
     public S3SecurityProperties properties() {
@@ -56,6 +86,10 @@ public final class S3SecurityAuthorizer {
     }
 
     public boolean hasAnyTagConditionPolicies() {
+        S3AwsQueryIdentityStore store = this.identityStore;
+        if (store != null && store.hasAnyTagConditionPolicies()) {
+            return true;
+        }
         Map<String, String> policies = properties.getPrincipalPolicies();
         if (policies == null || policies.isEmpty()) {
             return false;
@@ -152,23 +186,27 @@ public final class S3SecurityAuthorizer {
     }
 
     private List<String> applicablePrincipalPolicies(S3IamPolicyEngine.PolicyEvalContext ctx) {
+        List<String> matched = new ArrayList<>(4);
+        S3AwsQueryIdentityStore store = this.identityStore;
+        if (store != null) {
+            matched.addAll(store.identityPoliciesForCaller(
+                ctx.accessKey(), ctx.principal(), ctx.principalArn(), ctx.accountId()));
+        }
         Map<String, String> policies = properties.getPrincipalPolicies();
-        if (policies == null || policies.isEmpty()) {
-            return List.of();
-        }
-        List<String> matched = new ArrayList<>(3);
-        String wildcard = policies.get("*");
-        if (wildcard != null && !wildcard.isBlank()) {
-            matched.add(wildcard);
-        }
-        String byPrincipal = policies.get(ctx.principal());
-        if (byPrincipal != null && !byPrincipal.isBlank()) {
-            matched.add(byPrincipal);
-        }
-        if (ctx.principalArn() != null && !ctx.principalArn().equals(ctx.principal())) {
-            String byArn = policies.get(ctx.principalArn());
-            if (byArn != null && !byArn.isBlank()) {
-                matched.add(byArn);
+        if (policies != null && !policies.isEmpty()) {
+            String wildcard = policies.get("*");
+            if (wildcard != null && !wildcard.isBlank()) {
+                matched.add(wildcard);
+            }
+            String byPrincipal = policies.get(ctx.principal());
+            if (byPrincipal != null && !byPrincipal.isBlank()) {
+                matched.add(byPrincipal);
+            }
+            if (ctx.principalArn() != null && !ctx.principalArn().equals(ctx.principal())) {
+                String byArn = policies.get(ctx.principalArn());
+                if (byArn != null && !byArn.isBlank()) {
+                    matched.add(byArn);
+                }
             }
         }
         return matched;

@@ -1139,8 +1139,14 @@ public class S3MultipartHandler {
                 .sorted(Comparator.comparingInt(part -> part.partNumber().value()))
                 .collect(Collectors.toList());
         }
-        var resolved = new ArrayList<com.example.magrathea.objectstore.domain.valueobject.UploadPart>();
+        // Collapse consecutive duplicate PartNumber entries keeping the last entry per PartNumber
+        // (supports concurrent part resend where first finishes last).
+        var deduped = new java.util.LinkedHashMap<Integer, CompletePartSpec>();
         for (var requested : requestedParts) {
+            deduped.put(requested.partNumber(), requested);
+        }
+        var resolved = new ArrayList<com.example.magrathea.objectstore.domain.valueobject.UploadPart>();
+        for (var requested : deduped.values()) {
             var actual = availableByNumber.get(requested.partNumber());
             if (actual == null) {
                 return null;

@@ -137,6 +137,16 @@ public record ListObjectsQuery(
         return urlEncode ? encodeS3Url(value) : value;
     }
 
+    private static String maybeEncodePrefix(String value, boolean urlEncode) {
+        if (!urlEncode || value == null || value.isEmpty()) {
+            return value;
+        }
+        if (value.isBlank()) {
+            return value;
+        }
+        return encodeS3Url(value);
+    }
+
     /**
      * Builds one bounded lexicographically ordered ListObjects v1 page retaining at most
      * {@code maxKeys + 1} candidate objects in memory.
@@ -166,7 +176,7 @@ public record ListObjectsQuery(
         if (maxKeys == 0) {
             return Mono.just(new ListObjectsQuery(
                 bucket, bucket,
-                maybeEncode(effectivePrefix, urlEncode),
+                maybeEncodePrefix(effectivePrefix, urlEncode),
                 maybeEncode(effectiveMarker, urlEncode),
                 null, null, encodingType, 0, false, List.of(), null));
         }
@@ -213,7 +223,7 @@ public record ListObjectsQuery(
                 return new ListObjectsQuery(
                     bucket,
                     bucket,
-                    maybeEncode(effectivePrefix, urlEncode),
+                    maybeEncodePrefix(effectivePrefix, urlEncode),
                     maybeEncode(effectiveMarker, urlEncode),
                     nextMarker,
                     null,
@@ -245,7 +255,7 @@ public record ListObjectsQuery(
         if (maxKeys == 0) {
             return Mono.just(new ListObjectsQuery(
                 bucket, bucket,
-                maybeEncode(effPrefix, urlEncode),
+                maybeEncodePrefix(effPrefix, urlEncode),
                 maybeEncode(effMarker, urlEncode),
                 null,
                 maybeEncode(delimiter, urlEncode),
@@ -294,7 +304,7 @@ public record ListObjectsQuery(
                 return new ListObjectsQuery(
                     bucket,
                     bucket,
-                    maybeEncode(effPrefix, urlEncode),
+                    maybeEncodePrefix(effPrefix, urlEncode),
                     maybeEncode(effMarker, urlEncode),
                     nextMarker,
                     maybeEncode(delimiter, urlEncode),

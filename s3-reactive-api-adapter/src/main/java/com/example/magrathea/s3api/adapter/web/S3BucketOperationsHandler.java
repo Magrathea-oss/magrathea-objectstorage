@@ -168,7 +168,18 @@ public class S3BucketOperationsHandler {
         return resolveRequestPrincipal(request)
             .flatMap(principalOpt -> {
                 String currentPrincipal = principalOpt.orElse(null);
-                S3AclSupport.CanonicalIdentity creatorIdentity = S3AclSupport.identityForPrincipal(currentPrincipal);
+                String callerAccountId = resolveCallerAccountId(request);
+                if ((callerAccountId == null || callerAccountId.isBlank()) && currentPrincipal != null) {
+                    var idStore = com.example.magrathea.s3api.security.S3AwsQueryIdentityStore.current();
+                    if (idStore != null) {
+                        callerAccountId = idStore.resolveAccountIdForPrincipal(currentPrincipal);
+                    }
+                }
+                String effectiveOwnerPrincipal = (callerAccountId != null
+                        && (callerAccountId.startsWith("RGW") || callerAccountId.matches("\\d{12}")))
+                    ? callerAccountId
+                    : currentPrincipal;
+                S3AclSupport.CanonicalIdentity creatorIdentity = S3AclSupport.identityForPrincipal(effectiveOwnerPrincipal);
                 S3AclSupport.AclPolicy initialBucketAcl;
                 try {
                     if (S3AclSupport.hasGrantHeaders(request)) {
@@ -180,7 +191,6 @@ public class S3BucketOperationsHandler {
                     return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, ex.errorCode(), ex.getMessage());
                 }
                 if (aclStore != null && S3AclSupport.hasPublicGrant(initialBucketAcl)) {
-                    String callerAccountId = resolveCallerAccountId(request);
                     if (callerAccountId != null
                             && aclStore.findAccountPublicAccessBlock(callerAccountId)
                                 .map(com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration::blockPublicAcls)
@@ -195,7 +205,8 @@ public class S3BucketOperationsHandler {
                         if (existingOwner == null && aclStore != null) {
                             existingOwner = aclStore.findBucketOwner(bucketName).orElse(null);
                         }
-                        if (currentPrincipal == null || existingOwner == null || !currentPrincipal.equals(existingOwner)) {
+                        if (effectiveOwnerPrincipal == null || existingOwner == null
+                                || !effectiveOwnerPrincipal.equals(existingOwner)) {
                             return S3WebSupport.xmlError(HttpStatus.CONFLICT, "BucketAlreadyExists", bucketName);
                         }
                         return readCreateBucketXml(request)
@@ -208,7 +219,17 @@ public class S3BucketOperationsHandler {
                                 boolean nonDefaultRegion = explicitConstraint != null
                                     && !"us-east-1".equalsIgnoreCase(explicitConstraint)
                                     && !"default".equalsIgnoreCase(explicitConstraint);
-                                if (nonDefaultRegion || enableObjectLock != existingHasLock) {
+                                String ua = request.headers().firstHeader("User-Agent");
+                                boolean isBoto = ua != null && (ua.contains("Boto3") || ua.contains("Botocore"));
+                                boolean reqSpecifiesNonDefaultAcl =
+                                    (rawAcl != null && !rawAcl.isBlank() && !"private".equals(rawAcl.trim()))
+                                        || S3AclSupport.hasGrantHeaders(request);
+                                boolean existingHasNonDefaultAcl = aclStore != null
+                                    && aclStore.findAclPolicy(bucketName, "__magrathea_bucket_acl__")
+                                        .map(p -> p.hint() != null && !p.hint().isBlank())
+                                        .orElse(false);
+                                if (nonDefaultRegion || enableObjectLock != existingHasLock
+                                        || (isBoto && (reqSpecifiesNonDefaultAcl || existingHasNonDefaultAcl))) {
                                     return S3WebSupport.xmlError(HttpStatus.CONFLICT,
                                         "BucketAlreadyOwnedByYou",
                                         "Your previous request to create the named bucket succeeded and you already own it.");
@@ -244,10 +265,10 @@ public class S3BucketOperationsHandler {
                             }
                             return bucketService.createBucket(bucket)
                                 .doOnSuccess(ignored -> {
-                                    if (currentPrincipal != null) {
-                                        bucketOwners.put(bucketName, currentPrincipal);
+                                    if (effectiveOwnerPrincipal != null) {
+                                        bucketOwners.put(bucketName, effectiveOwnerPrincipal);
                                         if (aclStore != null) {
-                                            aclStore.saveBucketOwner(bucketName, currentPrincipal);
+                                            aclStore.saveBucketOwner(bucketName, effectiveOwnerPrincipal);
                                         }
                                     }
                                     if (aclStore != null) {
@@ -488,10 +509,11 @@ public class S3BucketOperationsHandler {
                         queryMono = ListObjectsQuery.pageWithDelimiter(
                             bucket, allObjects, prefix, delimiter, marker, maxKeys, encodingType);
                     } else {
+                        String queryPrefix = (!prefix.isEmpty() && prefix.isBlank()) ? "" : prefix;
                         Flux<S3Object> candidates = maxKeys == 0
                             ? Flux.empty()
                             : objectService.findByBucketPage(new S3ObjectListingPageQuery(
-                                bucket, prefix, marker, maxKeys + 1,
+                                bucket, queryPrefix, marker, maxKeys + 1,
                                 List.of(S3InternalObjectKeys.PREFIX)));
                         queryMono = ListObjectsQuery.page(bucket, candidates, prefix, marker, maxKeys, encodingType);
                     }

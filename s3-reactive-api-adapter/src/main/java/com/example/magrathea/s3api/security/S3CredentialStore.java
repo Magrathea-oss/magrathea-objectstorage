@@ -20,6 +20,7 @@ public final class S3CredentialStore {
     private final S3SecurityProperties properties;
     private final LocalS3KeyManagementService keyManagementService;
     private final Map<String, Credential> configuredCredentials;
+    private final Map<String, Credential> runtimeIamCredentials = new ConcurrentHashMap<>();
     private final Map<String, Credential> temporaryStsCredentials = new ConcurrentHashMap<>();
     private volatile Map<String, Credential> fileCredentials;
     private volatile Map<String, Credential> snapshot;
@@ -41,11 +42,37 @@ public final class S3CredentialStore {
         if (direct != null) {
             return direct.revoked() ? Optional.empty() : Optional.of(direct);
         }
+        Credential runtimeIam = runtimeIamCredentials.get(accessKey);
+        if (runtimeIam != null) {
+            return runtimeIam.revoked() ? Optional.empty() : Optional.of(runtimeIam);
+        }
         Credential sts = temporaryStsCredentials.get(accessKey);
         if (sts == null || sts.revoked()) {
             return Optional.empty();
         }
         return Optional.of(sts);
+    }
+
+    public void upsertRuntimeIamCredential(
+            String accessKey,
+            String secretKey,
+            String principal,
+            String principalArn,
+            String accountId,
+            boolean active) {
+        runtimeIamCredentials.put(
+            accessKey,
+            new Credential(accessKey, secretKey, principal, !active, principalArn, accountId, null, null));
+    }
+
+    public void setRuntimeIamCredentialActive(String accessKey, boolean active) {
+        runtimeIamCredentials.computeIfPresent(accessKey, (k, v) ->
+            new Credential(v.accessKey(), v.secretKey(), v.principal(), !active,
+                v.principalArn(), v.accountId(), v.sessionToken(), v.expiresAt()));
+    }
+
+    public void deleteRuntimeIamCredential(String accessKey) {
+        runtimeIamCredentials.remove(accessKey);
     }
 
     public void registerTemporaryStsCredential(
@@ -225,6 +252,18 @@ public final class S3CredentialStore {
             String accountId,
             String sessionToken,
             Instant expiresAt) {
+        public Credential {
+            if ((accountId == null || accountId.isBlank())
+                    && principalArn != null && principalArn.startsWith("arn:")) {
+                String[] parts = principalArn.split(":", 6);
+                if (parts.length >= 5 && !parts[4].isBlank()) {
+                    String candidate = parts[4].trim();
+                    if (candidate.startsWith("RGW") || candidate.matches("\\d{12}")) {
+                        accountId = candidate;
+                    }
+                }
+            }
+        }
         public Credential(
                 String accessKey,
                 String secretKey,

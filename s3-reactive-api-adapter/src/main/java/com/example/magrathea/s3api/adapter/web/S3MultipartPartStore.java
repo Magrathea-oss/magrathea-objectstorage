@@ -145,7 +145,7 @@ public class S3MultipartPartStore {
             var size = new AtomicLong();
             Path uploadDir = uploadDirectory(uploadId);
             Path target = partPath(uploadId, partNumber);
-            Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+            Path tmp = target.resolveSibling(target.getFileName() + "." + UUID.randomUUID() + ".tmp");
             var measuredContent = S3StreamingBody.bounded(content).doOnNext(buffer -> {
                 size.addAndGet(buffer.readableByteCount());
                 digest.update(buffer.toByteBuffer().asReadOnlyBuffer());

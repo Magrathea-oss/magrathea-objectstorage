@@ -204,6 +204,8 @@ public class S3ObjectOperationsHandler {
 
     private static final Pattern RANGE_PATTERN = Pattern.compile("bytes=(\\d+)-(\\d+)");
     private final java.util.Set<String> recentlyDeletedVersions = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Semaphore> bucketDeleteLocks =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
     private void recordDeletedVersion(String bucket, String key, String versionId) {
         if (versionId == null || versionId.isBlank()) return;
@@ -1184,8 +1186,11 @@ public class S3ObjectOperationsHandler {
                         }
                         var errors = new java.util.ArrayList<DeleteResultQuery.ErrorEntry>();
                         var deletedEntries = new java.util.ArrayList<DeleteResultQuery.DeletedEntry>();
+                        var lock = bucketDeleteLocks.computeIfAbsent(bucket, k -> new java.util.concurrent.Semaphore(1, true));
 
-                        return Flux.fromIterable(cmd.objects())
+                        return Mono.fromRunnable(lock::acquireUninterruptibly)
+                            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+                            .thenMany(Flux.fromIterable(cmd.objects()))
                             .concatMap(obj -> {
                                 var key = ObjectKey.of(bucket, S3RequestExtractor.encodeBlankKey(obj.key()));
                                 String requestedVersionId = obj.versionId();
@@ -1236,6 +1241,7 @@ public class S3ObjectOperationsHandler {
                                         .then();
                                 });
                             })
+                            .doFinally(sig -> lock.release())
                             .then(S3WebSupport.recordServerAccessLog(
                                 resolvedBucket, "REST.POST.MULTI_OBJECT_DELETE", request,
                                 null, 200, 0L, bucketService, objectService))
@@ -2146,6 +2152,9 @@ public class S3ObjectOperationsHandler {
                                     objectKey.key(),
                                     "true".equalsIgnoreCase(request.headers().firstHeader("X-Magrathea-Wan-Replica"))))
                                 .then(Mono.defer(() -> {
+                                    if (versionId != null) {
+                                        recordDeletedVersion(bucket.name(), objectKey.key(), versionId);
+                                    }
                                     var builder = ServerResponse.noContent();
                                     boolean isSuspendedBucket = !bucket.versioningEnabled()
                                         && aclStore != null && aclStore.isVersioningConfigured(bucket.name());
@@ -2181,6 +2190,11 @@ public class S3ObjectOperationsHandler {
                                                 .build()))
                                         .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
                                             "The specified version does not exist."));
+                                }
+                                if (wasRecentlyDeletedVersion(bucket.name(), objectKey.key(), versionId)) {
+                                    return ServerResponse.noContent()
+                                        .header("x-amz-version-id", versionId)
+                                        .build();
                                 }
                                 return S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
                                     "The specified version does not exist.");

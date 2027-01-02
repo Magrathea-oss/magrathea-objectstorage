@@ -26,6 +26,22 @@ public final class S3ObjectAclStore {
     private static final int LEGACY_ZERO_SCHEMA_VERSION = 0;
 
     private final Path root;
+    private final java.util.concurrent.ConcurrentHashMap<String, String> loggingKeyFormats =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    public void saveLoggingKeyFormat(String bucket, String keyFormatXml) {
+        if (bucket == null || bucket.isBlank()) return;
+        if (keyFormatXml == null || keyFormatXml.isBlank()) {
+            loggingKeyFormats.remove(bucket);
+        } else {
+            loggingKeyFormats.put(bucket, keyFormatXml);
+        }
+    }
+
+    public Optional<String> findLoggingKeyFormat(String bucket) {
+        if (bucket == null || bucket.isBlank()) return Optional.empty();
+        return Optional.ofNullable(loggingKeyFormats.get(bucket));
+    }
 
     public S3ObjectAclStore(Path root) {
         this.root = root;

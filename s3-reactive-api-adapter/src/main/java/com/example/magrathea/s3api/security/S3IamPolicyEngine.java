@@ -399,7 +399,12 @@ public final class S3IamPolicyEngine {
         }
 
         // 2. Resource / NotResource (with policy variable interpolation)
-        Boolean resourceMatch = evaluateResourceSelector(stmt, ctx, isDeny);
+        Boolean resourceMatch;
+        if (requirePrincipal && !stmt.has("Resource") && !stmt.has("NotResource")) {
+            resourceMatch = Boolean.TRUE;
+        } else {
+            resourceMatch = evaluateResourceSelector(stmt, ctx, isDeny);
+        }
         if (resourceMatch == null) {
             return StatementOutcome.MALFORMED;
         }
@@ -576,7 +581,7 @@ public final class S3IamPolicyEngine {
             if (!ctx.authenticated()) {
                 continue;
             }
-            if (entry.startsWith("arn:") || isTwelveDigitAccountId(entry)) {
+            if (entry.startsWith("arn:") || isAccountIdLiteral(entry)) {
                 if (canonicalId != null && entry.equals("arn:aws:iam:::user/" + canonicalId)) {
                     anyMatched = true;
                     break;
@@ -606,27 +611,115 @@ public final class S3IamPolicyEngine {
     }
 
     private static boolean matchesMappedArnOrAccount(String entry, PolicyEvalContext ctx) {
-        if (isTwelveDigitAccountId(entry)) {
+        if (isAccountIdLiteral(entry)) {
             return entry.equals(ctx.accountId());
         }
         String entryAccount = extractAccountFromArn(entry);
         if (entry.endsWith(":root") && entryAccount != null && entryAccount.equals(ctx.accountId())) {
             return true;
         }
-        return ctx.principalArn() != null && wildcardMatches(entry, ctx.principalArn(), false);
-    }
-
-    private static boolean isTwelveDigitAccountId(String s) {
-        if (s == null || s.length() != 12) {
-            return false;
+        String principalArn = ctx.principalArn();
+        if (principalArn != null && wildcardMatches(entry, principalArn, false)) {
+            return true;
         }
-        for (int i = 0; i < 12; i++) {
-            char c = s.charAt(i);
-            if (c < '0' || c > '9') {
-                return false;
+        // Match assumed-role session ARN across both iam and sts service namespaces,
+        // and match underlying role ARN when caller is an assumed-role session.
+        if (principalArn != null && principalArn.contains(":assumed-role/")) {
+            String altServiceArn = principalArn.startsWith("arn:aws:sts:")
+                ? "arn:aws:iam:" + principalArn.substring("arn:aws:sts:".length())
+                : (principalArn.startsWith("arn:aws:iam:")
+                    ? "arn:aws:sts:" + principalArn.substring("arn:aws:iam:".length())
+                    : principalArn);
+            if (wildcardMatches(entry, altServiceArn, false)) {
+                return true;
+            }
+            List<String> roleArns = ctx.lookup("magrathea:assumedrolearn");
+            if (roleArns != null) {
+                for (String ra : roleArns) {
+                    if (ra != null && wildcardMatches(entry, ra, false)) {
+                        return true;
+                    }
+                }
             }
         }
-        return true;
+        return false;
+    }
+
+    public static boolean bucketPolicyDirectlyNamesPrincipal(String policyJson, PolicyEvalContext ctx) {
+        return bucketPolicyDirectlyMatchesArn(policyJson, ctx, false);
+    }
+
+    public static boolean bucketPolicyDirectlyNamesSessionArn(String policyJson, PolicyEvalContext ctx) {
+        return bucketPolicyDirectlyMatchesArn(policyJson, ctx, true);
+    }
+
+    private static boolean bucketPolicyDirectlyMatchesArn(
+            String policyJson, PolicyEvalContext ctx, boolean sessionOnly) {
+        if (policyJson == null || policyJson.isBlank() || ctx.principalArn() == null) {
+            return false;
+        }
+        try {
+            JsonNode doc = POLICY_MAPPER.readTree(policyJson);
+            if (doc == null || !doc.isObject()) return false;
+            JsonNode statements = doc.path("Statement");
+            List<JsonNode> stmtList = new ArrayList<>();
+            if (statements.isObject()) {
+                stmtList.add(statements);
+            } else if (statements.isArray()) {
+                statements.forEach(stmtList::add);
+            }
+            String pArn = ctx.principalArn();
+            String altArn = pArn.startsWith("arn:aws:sts:")
+                ? "arn:aws:iam:" + pArn.substring("arn:aws:sts:".length())
+                : (pArn.startsWith("arn:aws:iam:")
+                    ? "arn:aws:sts:" + pArn.substring("arn:aws:iam:".length())
+                    : pArn);
+            for (JsonNode stmt : stmtList) {
+                if (!"Allow".equals(stmt.path("Effect").asString(""))) continue;
+                if (evaluateStatement(stmt, ctx, true) != StatementOutcome.ALLOW_MATCH) continue;
+                JsonNode pNode = stmt.get("Principal");
+                if (pNode == null || !pNode.isObject()) continue;
+                JsonNode awsNode = pNode.get("AWS");
+                List<String> vals = extractStringList(awsNode);
+                if (vals == null) continue;
+                for (String v : vals) {
+                    if ("*".equals(v) || v.endsWith(":root") || isAccountIdLiteral(v)) {
+                        continue;
+                    }
+                    if (sessionOnly) {
+                        if (v.contains(":assumed-role/")
+                                && (wildcardMatches(v, pArn, false) || wildcardMatches(v, altArn, false))) {
+                            return true;
+                        }
+                    } else if (wildcardMatches(v, pArn, false) || wildcardMatches(v, altArn, false)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    static boolean isAccountIdLiteral(String s) {
+        if (s == null) {
+            return false;
+        }
+        if (s.length() == 12) {
+            for (int i = 0; i < 12; i++) {
+                char c = s.charAt(i);
+                if (c < '0' || c > '9') return false;
+            }
+            return true;
+        }
+        if (s.length() == 20 && s.startsWith("RGW")) {
+            for (int i = 3; i < 20; i++) {
+                char c = s.charAt(i);
+                if (c < '0' || c > '9') return false;
+            }
+            return true;
+        }
+        return false;
     }
 
     private static String extractAccountFromArn(String arn) {
@@ -796,14 +889,14 @@ public final class S3IamPolicyEngine {
 
         List<String> expandedExpected = new ArrayList<>(rawExpectedValues.size());
         for (String rawExp : rawExpectedValues) {
-            ExpandedPattern exp = expandPolicyVariables(rawExp, ctx);
-            if (!exp.resolved()) {
+            List<String> multi = expandPolicyVariablesMulti(rawExp, ctx);
+            if (multi.isEmpty()) {
                 if (isDeny) {
                     return true;
                 }
                 continue;
             }
-            expandedExpected.add(exp.value());
+            expandedExpected.addAll(multi);
         }
         if (expandedExpected.isEmpty()) {
             return false;
@@ -886,6 +979,25 @@ public final class S3IamPolicyEngine {
     // ─────────────────────────────────────────────────────
 
     private record ExpandedPattern(String value, boolean resolved) {}
+
+    private static List<String> expandPolicyVariablesMulti(String pattern, PolicyEvalContext ctx) {
+        String normalizedPattern = pattern.contains("%{")
+            ? pattern.replace("%{", "${")
+            : pattern;
+        if (normalizedPattern.startsWith("${") && normalizedPattern.endsWith("}")
+                && normalizedPattern.indexOf("${", 2) < 0) {
+            String token = normalizedPattern.substring(2, normalizedPattern.length() - 1);
+            if (!"*".equals(token) && !"?".equals(token) && !"$".equals(token) && token.indexOf(',') < 0) {
+                List<String> all = ctx.lookup(token);
+                if (all != null && !all.isEmpty()) {
+                    return all;
+                }
+                return List.of();
+            }
+        }
+        ExpandedPattern single = expandPolicyVariables(pattern, ctx);
+        return single.resolved() ? List.of(single.value()) : List.of();
+    }
 
     private static ExpandedPattern expandPolicyVariables(String pattern, PolicyEvalContext ctx) {
         String normalizedPattern = pattern.contains("%{")

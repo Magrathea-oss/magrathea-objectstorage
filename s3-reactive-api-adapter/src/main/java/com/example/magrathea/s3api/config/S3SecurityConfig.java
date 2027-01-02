@@ -190,12 +190,100 @@ public class S3SecurityConfig {
 
     @Bean
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
+    public com.example.magrathea.s3api.security.S3AwsQueryIdentityStore s3AwsQueryIdentityStore(
+            S3CredentialStore credentialStore,
+            S3SecurityProperties properties) {
+        return new com.example.magrathea.s3api.security.S3AwsQueryIdentityStore(credentialStore, properties);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
     public S3SecurityAuthorizer s3SecurityAuthorizer(
             S3SecurityProperties properties,
             LocalS3KeyManagementService keyManagementService,
+            com.example.magrathea.s3api.security.S3AwsQueryIdentityStore awsQueryIdentityStore,
             @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}") String storageRoot) {
         S3DeveloperBootstrapInitializer.ensureBootstrappedIfEnabled(properties, storageRoot, keyManagementService);
-        return new S3SecurityAuthorizer(properties);
+        S3SecurityAuthorizer auth = new S3SecurityAuthorizer(properties);
+        auth.setIdentityStore(awsQueryIdentityStore);
+        return auth;
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
+    public com.example.magrathea.s3api.adapter.web.S3AwsQueryProtocolHandler s3AwsQueryProtocolHandler(
+            S3SigV4Verifier verifier,
+            com.example.magrathea.s3api.security.S3AwsQueryIdentityStore identityStore,
+            S3SecurityAuthorizer authorizer) {
+        return new com.example.magrathea.s3api.adapter.web.S3AwsQueryProtocolHandler(verifier, identityStore, authorizer);
+    }
+
+    @Bean
+    @Order(-20)
+    @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
+    public org.springframework.web.server.WebFilter s3AwsQueryWebIdentityDispatchFilter(
+            com.example.magrathea.s3api.security.S3AwsQueryIdentityStore identityStore) {
+        return (exchange, chain) -> {
+            var req = exchange.getRequest();
+            if (!HttpMethod.POST.equals(req.getMethod())
+                    || !"/".equals(req.getPath().pathWithinApplication().value())) {
+                return chain.filter(exchange);
+            }
+            String auth = req.getHeaders().getFirst(org.springframework.http.HttpHeaders.AUTHORIZATION);
+            if (auth != null && !auth.isBlank()) {
+                return chain.filter(exchange);
+            }
+            String ct = req.getHeaders().getFirst(org.springframework.http.HttpHeaders.CONTENT_TYPE);
+            if (ct == null || !ct.toLowerCase(java.util.Locale.ROOT).startsWith("application/x-www-form-urlencoded")) {
+                return chain.filter(exchange);
+            }
+            return org.springframework.core.io.buffer.DataBufferUtils.join(req.getBody(), 65536)
+                .map(buf -> {
+                    byte[] bytes = new byte[buf.readableByteCount()];
+                    try {
+                        buf.read(bytes);
+                    } finally {
+                        org.springframework.core.io.buffer.DataBufferUtils.release(buf);
+                    }
+                    return bytes;
+                })
+                .defaultIfEmpty(new byte[0])
+                .flatMap(bytes -> {
+                    String formStr = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+                    java.util.Map<String, String> params = new java.util.LinkedHashMap<>();
+                    com.example.magrathea.s3api.adapter.web.S3AwsQueryProtocolHandler.parseUrlEncodedInto(formStr, params);
+                    String action = params.get("Action");
+                    String roleArn = params.get("RoleArn");
+                    if ("AssumeRoleWithWebIdentity".equals(action) && identityStore.hasRoleArn(roleArn)) {
+                        exchange.getAttributes().put(
+                            com.example.magrathea.s3api.adapter.web.S3AwsQueryProtocolHandler.WEB_IDENTITY_FORM_ATTR,
+                            formStr);
+                        return chain.filter(exchange);
+                    }
+                    var decorated = new org.springframework.http.server.reactive.ServerHttpRequestDecorator(req) {
+                        @Override
+                        public reactor.core.publisher.Flux<org.springframework.core.io.buffer.DataBuffer> getBody() {
+                            return reactor.core.publisher.Flux.defer(() ->
+                                reactor.core.publisher.Flux.just(
+                                    exchange.getResponse().bufferFactory().wrap(bytes)));
+                        }
+                    };
+                    return chain.filter(exchange.mutate().request(decorated).build());
+                });
+        };
+    }
+
+    @Bean
+    @Order(-12)
+    @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
+    public RouterFunction<ServerResponse> s3AwsQueryRouterFunction(
+            com.example.magrathea.s3api.adapter.web.S3AwsQueryProtocolHandler handler) {
+        return org.springframework.web.reactive.function.server.RouterFunctions.route()
+            .POST("/", req ->
+                com.example.magrathea.s3api.adapter.web.S3AwsQueryProtocolHandler.isSignedAwsQueryRequest(req)
+                    || com.example.magrathea.s3api.adapter.web.S3AwsQueryProtocolHandler.isTaggedWebIdentityRequest(req),
+                handler::handle)
+            .build();
     }
 
     @Bean(name = "s3SecurityAuditSink", destroyMethod = "close")

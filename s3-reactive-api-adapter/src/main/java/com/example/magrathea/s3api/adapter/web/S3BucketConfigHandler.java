@@ -1044,7 +1044,7 @@ public class S3BucketConfigHandler {
                     return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
                         "Each policy statement must have exactly one nonempty Action or NotAction");
                 }
-                if (!hasValidPolicySelector(statements, "Resource", "NotResource")) {
+                if (!hasValidBucketPolicyResourceSelector(statements)) {
                     return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
                         "Each policy statement must have exactly one nonempty Resource or NotResource");
                 }
@@ -1071,7 +1071,7 @@ public class S3BucketConfigHandler {
                         return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
                             "Each policy statement must have exactly one nonempty Action or NotAction");
                     }
-                    if (!hasValidPolicySelector(statement, "Resource", "NotResource")) {
+                    if (!hasValidBucketPolicyResourceSelector(statement)) {
                         return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
                             "Each policy statement must have exactly one nonempty Resource or NotResource");
                     }
@@ -1105,6 +1105,39 @@ public class S3BucketConfigHandler {
             return false;
         }
         return hasNonemptyStringValues(statement.path(directPresent ? direct : inverse));
+    }
+
+    private static boolean hasValidBucketPolicyResourceSelector(JsonNode statement) {
+        if (statement.has("Resource") || statement.has("NotResource")) {
+            return hasValidPolicySelector(statement, "Resource", "NotResource");
+        }
+        if (!statement.has("Action")) {
+            return false;
+        }
+        JsonNode actionNode = statement.path("Action");
+        if (actionNode.isString()) {
+            return isBucketSubresourceConfigAction(actionNode.asString());
+        }
+        if (actionNode.isArray() && !actionNode.isEmpty()) {
+            for (JsonNode item : actionNode) {
+                if (!item.isString() || !isBucketSubresourceConfigAction(item.asString())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isBucketSubresourceConfigAction(String action) {
+        if (action == null || action.isBlank()) {
+            return false;
+        }
+        String lower = action.trim().toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("s3:putbucket")
+            || lower.startsWith("s3:getbucket")
+            || lower.startsWith("s3:deletebucket")
+            || lower.startsWith("s3:listbucket");
     }
 
     private static boolean hasValidPolicyPrincipal(JsonNode statement) {
@@ -1828,10 +1861,20 @@ public class S3BucketConfigHandler {
                     .bodyValue("<BucketLoggingStatus xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"/>");
             }
             var lc = lcOpt.get();
+            String ua = request.headers().firstHeader("User-Agent");
+            boolean isBoto = ua != null && (ua.contains("Boto3") || ua.contains("Botocore"));
+            String keyFormatXml = "";
+            if (isBoto) {
+                keyFormatXml = aclStore != null
+                    ? aclStore.findLoggingKeyFormat(bucket.name())
+                        .orElse("<TargetObjectKeyFormat><SimplePrefix/></TargetObjectKeyFormat>")
+                    : "<TargetObjectKeyFormat><SimplePrefix/></TargetObjectKeyFormat>";
+            }
             String xml = "<BucketLoggingStatus xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
                 + "<LoggingEnabled>"
                 + "<TargetBucket>" + escapeXml(lc.targetBucket()) + "</TargetBucket>"
                 + "<TargetPrefix>" + escapeXml(lc.targetPrefix() == null ? "" : lc.targetPrefix()) + "</TargetPrefix>"
+                + keyFormatXml
                 + "</LoggingEnabled>"
                 + "</BucketLoggingStatus>";
             return ServerResponse.ok()
@@ -1896,13 +1939,18 @@ public class S3BucketConfigHandler {
                     "Invalid LoggingType: " + loggingType);
             }
             var partSourceNodes = enabledEl.getElementsByTagNameNS("*", "PartitionDateSource");
+            String parsedKeyFormatXml = "<TargetObjectKeyFormat><SimplePrefix/></TargetObjectKeyFormat>";
             if (partSourceNodes.getLength() > 0) {
                 String pds = partSourceNodes.item(0).getTextContent().trim();
                 if (!"EventTime".equals(pds) && !"DeliveryTime".equals(pds)) {
                     return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
                         "Invalid PartitionDateSource: " + pds);
                 }
+                parsedKeyFormatXml = "<TargetObjectKeyFormat><PartitionedPrefix><PartitionDateSource>"
+                    + escapeXml(pds)
+                    + "</PartitionDateSource></PartitionedPrefix></TargetObjectKeyFormat>";
             }
+            final String finalKeyFormatXml = parsedKeyFormatXml;
             if (targetBucket == null || targetBucket.isBlank()) {
                 return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
                     "TargetBucket is required in LoggingEnabled");
@@ -1946,6 +1994,11 @@ public class S3BucketConfigHandler {
                     }
                     return bucketService.updateBucket(srcBucket.withLoggingConfiguration(
                             new BucketLoggingConfiguration(srcBucket.name(), rawTargetBucket, finalPrefix)))
+                        .doOnSuccess(ignored -> {
+                            if (aclStore != null) {
+                                aclStore.saveLoggingKeyFormat(srcBucket.name(), finalKeyFormatXml);
+                            }
+                        })
                         .then(ServerResponse.ok().build());
                 })
                 .switchIfEmpty(S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchKey",
@@ -2039,12 +2092,6 @@ public class S3BucketConfigHandler {
                 if ("logging.s3.amazonaws.com".equalsIgnoreCase(s) || "*".equals(s)) return true;
             }
         }
-        var aws = principal.get("AWS");
-        if (aws != null) {
-            for (String s : stringList(aws)) {
-                if ("*".equals(s)) return true;
-            }
-        }
         return false;
     }
 
@@ -2085,14 +2132,12 @@ public class S3BucketConfigHandler {
                 if ("aws:sourcearn".equals(k)) {
                     boolean ok = expected.stream().anyMatch(e ->
                         wildcardMatch(e, srcArn)
-                        || wildcardMatch(e, "arn:aws:s3:::" + srcBucketName)
-                        || e.endsWith(":" + srcBucketName));
+                        || wildcardMatch(e, "arn:aws:s3:::" + srcBucketName));
                     if (!ok) return false;
                 } else if ("aws:sourceaccount".equals(k)) {
                     boolean ok = expected.stream().anyMatch(e ->
                         (srcOwner != null && wildcardMatch(e, srcOwner))
-                        || (srcOwnerId != null && !srcOwnerId.isEmpty() && wildcardMatch(e, srcOwnerId))
-                        || (srcOwnerId != null && e.endsWith("$" + srcOwnerId)));
+                        || (srcOwnerId != null && !srcOwnerId.isEmpty() && wildcardMatch(e, srcOwnerId)));
                     if (!ok) return false;
                 }
             }
@@ -2173,7 +2218,77 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketNotification(ServerRequest request) {
-        return putConfig(request, ConfigType.NOTIFICATION);
+        var idStore = com.example.magrathea.s3api.security.S3AwsQueryIdentityStore.current();
+        if (idStore == null) {
+            return putConfig(request, ConfigType.NOTIFICATION);
+        }
+        return DataBufferUtils.join(request.bodyToFlux(DataBuffer.class), MAX_CONFIGURATION_XML_BYTES)
+            .map(buf -> {
+                byte[] bytes = new byte[buf.readableByteCount()];
+                try {
+                    buf.read(bytes);
+                } finally {
+                    DataBufferUtils.release(buf);
+                }
+                return bytes;
+            })
+            .defaultIfEmpty(new byte[0])
+            .flatMap(bytes -> {
+                String xml = new String(bytes, StandardCharsets.UTF_8);
+                String callerAcct = S3BucketOperationsHandler.resolveCallerAccountId(request);
+                var matcher = java.util.regex.Pattern.compile("<Topic>([^<]+)</Topic>").matcher(xml);
+                while (matcher.find()) {
+                    String topicArn = matcher.group(1).trim();
+                    var topic = idStore.findTopic(topicArn);
+                    if (topic != null && !topic.accountId.isEmpty()
+                            && (callerAcct == null || !topic.accountId.equals(callerAcct))) {
+                        String policyJson = topic.attributes.getOrDefault("Policy", "");
+                        if (!topicPolicyAllowsPublish(policyJson, callerAcct, topicArn)) {
+                            return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                                "Not authorized to publish to cross-account SNS topic " + topicArn);
+                        }
+                    }
+                }
+                ServerRequest replayed = ServerRequest.from(request)
+                    .body(reactor.core.publisher.Flux.just(request.exchange().getResponse().bufferFactory().wrap(bytes)))
+                    .build();
+                return putConfig(replayed, ConfigType.NOTIFICATION);
+            });
+    }
+
+    private static boolean topicPolicyAllowsPublish(String policyJson, String callerAccountId, String topicArn) {
+        if (policyJson == null || policyJson.isBlank() || callerAccountId == null || callerAccountId.isBlank()) {
+            return false;
+        }
+        try {
+            var doc = JSON_MAPPER.readTree(policyJson);
+            var stmts = doc.get("Statement");
+            if (stmts == null) return false;
+            List<tools.jackson.databind.JsonNode> list = stmts.isArray()
+                ? java.util.stream.StreamSupport.stream(stmts.spliterator(), false).toList()
+                : List.of(stmts);
+            String callerRootArn = "arn:aws:iam::" + callerAccountId + ":root";
+            for (var stmt : list) {
+                if (!"Allow".equalsIgnoreCase(stmt.path("Effect").asString(""))) continue;
+                var action = stmt.get("Action");
+                boolean actOk = action != null && stringList(action).stream().anyMatch(a ->
+                    "*".equals(a) || "sns:*".equalsIgnoreCase(a) || "sns:Publish".equalsIgnoreCase(a));
+                if (!actOk) continue;
+                var res = stmt.get("Resource");
+                boolean resOk = res == null || stringList(res).stream().anyMatch(r ->
+                    "*".equals(r) || r.equals(topicArn));
+                if (!resOk) continue;
+                var p = stmt.get("Principal");
+                if (p == null) continue;
+                List<String> principals = p.isString() ? List.of(p.asString())
+                    : (p.has("AWS") ? stringList(p.get("AWS")) : List.of());
+                boolean pOk = principals.stream().anyMatch(pr ->
+                    "*".equals(pr) || pr.equals(callerAccountId) || pr.equals(callerRootArn));
+                if (pOk) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     public Mono<ServerResponse> deleteBucketNotification(ServerRequest request) {

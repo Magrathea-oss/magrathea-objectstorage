@@ -246,9 +246,28 @@ public final class S3ResponseBuilder {
                     }
                     continue;
                 }
-                builder.header(key, value);
+                builder.header(key, encodeHeaderValueIfNonAscii(value));
             }
         }
+    }
+
+    private static String encodeHeaderValueIfNonAscii(String value) {
+        if (value == null || value.isEmpty() || value.startsWith("=?")) {
+            return value;
+        }
+        boolean hasAboveLatin1 = false;
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) > 0xFF) {
+                hasAboveLatin1 = true;
+                break;
+            }
+        }
+        if (!hasAboveLatin1) {
+            return value;
+        }
+        return "=?UTF-8?B?"
+            + Base64.getEncoder().encodeToString(value.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+            + "?=";
     }
 
     private static void applyContentLength(ServerResponse.HeadersBuilder<?> builder, S3Object obj) {

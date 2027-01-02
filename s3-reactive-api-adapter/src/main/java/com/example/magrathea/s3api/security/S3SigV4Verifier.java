@@ -83,6 +83,23 @@ public final class S3SigV4Verifier {
     }
 
     public VerificationResult verify(ServerHttpRequest request) {
+        return verifyInternal(request, null);
+    }
+
+    public VerificationResult verifyQueryRequest(ServerHttpRequest request, byte[] rawBody) {
+        String bodyHash = sha256HexBytes(rawBody == null ? new byte[0] : rawBody);
+        return verifyInternal(request, bodyHash);
+    }
+
+    private static String sha256HexBytes(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private VerificationResult verifyInternal(ServerHttpRequest request, String computedBodyHash) {
         String authorization = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         if (authorization == null || authorization.isBlank()) {
             Map<String, List<String>> query = decodeRawQueryParams(request);
@@ -116,7 +133,11 @@ public final class S3SigV4Verifier {
         if (!isAllowedRegion(scope.region())) {
             return VerificationResult.denied("AuthorizationHeaderMalformed", "Credential scope region does not match server region");
         }
-        if ((!"s3".equals(scope.service()) && !"s3control".equals(scope.service()))
+        if ((!"s3".equals(scope.service())
+                && !"s3control".equals(scope.service())
+                && !"iam".equals(scope.service())
+                && !"sts".equals(scope.service())
+                && !"sns".equals(scope.service()))
                 || !"aws4_request".equals(scope.terminal())) {
             return VerificationResult.denied("AuthorizationHeaderMalformed", "Credential scope must target s3/aws4_request");
         }
@@ -160,7 +181,7 @@ public final class S3SigV4Verifier {
 
         String payloadHash = request.getHeaders().getFirst("X-Amz-Content-SHA256");
         if (payloadHash == null || payloadHash.isBlank()) {
-            payloadHash = "UNSIGNED-PAYLOAD";
+            payloadHash = computedBodyHash != null ? computedBodyHash : "UNSIGNED-PAYLOAD";
         }
         // The header value participates in the SigV4 canonical request here. Exact request-body
         // replay validation is performed by S3SecurityWebFilter after the signature has been accepted.
@@ -192,7 +213,20 @@ public final class S3SigV4Verifier {
             scope.service());
         String expectedSignature = hmacHex(cachedKey.macKeySpec(), stringToSign);
         if (!constantTimeEquals(expectedSignature, signature)) {
-            return VerificationResult.denied("SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided");
+            String utf8CanonicalRequest = canonicalRequestWithDecodedUtf8Headers(
+                request, signedHeaderNames, signedHeaders, payloadHash);
+            if (utf8CanonicalRequest != null) {
+                String altStringToSign = ALGORITHM + "\n" + stringToSignDate + "\n" + scopeString
+                    + "\n" + sha256Hex(utf8CanonicalRequest);
+                String altExpectedSignature = hmacHex(cachedKey.macKeySpec(), altStringToSign);
+                if (constantTimeEquals(altExpectedSignature, signature)) {
+                    expectedSignature = altExpectedSignature;
+                } else {
+                    return VerificationResult.denied("SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided");
+                }
+            } else {
+                return VerificationResult.denied("SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided");
+            }
         }
 
         return VerificationResult.allowed(
@@ -748,7 +782,7 @@ public final class S3SigV4Verifier {
         String method = request.getMethod().name();
         String uri = canonicalUri(request.getURI());
         String query = canonicalQueryString(request.getQueryParams());
-        String headers = canonicalHeaders(request, signedHeaderNames);
+        String headers = canonicalHeaders(request, signedHeaderNames, false);
         StringBuilder sb = new StringBuilder(
             method.length() + uri.length() + query.length() + headers.length()
                 + signedHeaders.length() + payloadHash.length() + 5);
@@ -759,6 +793,56 @@ public final class S3SigV4Verifier {
           .append(signedHeaders).append('\n')
           .append(payloadHash);
         return sb.toString();
+    }
+
+    private static String canonicalRequestWithDecodedUtf8Headers(
+            ServerHttpRequest request, List<String> signedHeaderNames,
+            String signedHeaders, String payloadHash) {
+        HttpHeaders headers = request.getHeaders();
+        boolean changed = false;
+        for (String name : signedHeaderNames) {
+            String raw = headerValue(headers, request, name);
+            if (!raw.equals(decodeRawUtf8Latin1IfValid(raw))) {
+                changed = true;
+                break;
+            }
+        }
+        if (!changed) {
+            return null;
+        }
+        String method = request.getMethod().name();
+        String uri = canonicalUri(request.getURI());
+        String query = canonicalQueryString(request.getQueryParams());
+        String decodedHeaders = canonicalHeaders(request, signedHeaderNames, true);
+        return method + "\n" + uri + "\n" + query + "\n" + decodedHeaders + "\n" + signedHeaders + "\n" + payloadHash;
+    }
+
+    private static String decodeRawUtf8Latin1IfValid(String value) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        boolean hasHighLatin1 = false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c > 0xFF) {
+                return value;
+            }
+            if (c >= 0x80) {
+                hasHighLatin1 = true;
+            }
+        }
+        if (!hasHighLatin1) {
+            return value;
+        }
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(value.getBytes(StandardCharsets.ISO_8859_1)))
+                .toString();
+        } catch (java.nio.charset.CharacterCodingException ex) {
+            return value;
+        }
     }
 
     private static String canonicalUri(URI uri) {
@@ -795,6 +879,10 @@ public final class S3SigV4Verifier {
     }
 
     private static String canonicalHeaders(ServerHttpRequest request, List<String> signedHeaderNames) {
+        return canonicalHeaders(request, signedHeaderNames, false);
+    }
+
+    private static String canonicalHeaders(ServerHttpRequest request, List<String> signedHeaderNames, boolean decodeRawUtf8) {
         HttpHeaders headers = request.getHeaders();
         List<String> ordered = isAlreadySorted(signedHeaderNames)
             ? signedHeaderNames
@@ -803,7 +891,8 @@ public final class S3SigV4Verifier {
         for (int i = 0; i < ordered.size(); i++) {
             String name = ordered.get(i);
             sb.append(name).append(':');
-            appendNormalizedHeaderValue(sb, headerValue(headers, request, name));
+            String rawVal = headerValue(headers, request, name);
+            appendNormalizedHeaderValue(sb, decodeRawUtf8 ? decodeRawUtf8Latin1IfValid(rawVal) : rawVal);
             sb.append('\n');
         }
         return sb.toString();

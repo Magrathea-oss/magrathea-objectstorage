@@ -103,7 +103,8 @@ public final class S3CorsHandler implements WebFilter {
             String origin = request.getHeaders().getFirst(ORIGIN);
             String requestedMethod = request.getHeaders().getFirst(REQUEST_METHOD);
             List<String> requestedHeaders = splitHeaderValues(request.getHeaders().getFirst(REQUEST_HEADERS));
-            String bucketName = bucketNameFromPath(request.getPath().pathWithinApplication());
+            String bucketName = S3AclSupport.normalizeTenantedBucketName(
+            bucketNameFromPath(request.getPath().pathWithinApplication()));
             if (isConsoleOriginAllowed(origin)) {
                 CorsConfiguration.CorsRule consoleRule = consoleCorsRule(origin);
                 return ServerResponse.ok()
@@ -119,7 +120,8 @@ public final class S3CorsHandler implements WebFilter {
         if (origin == null || origin.isBlank() || request.getMethod() == null) {
             return chain.filter(exchange);
         }
-        String bucketName = bucketNameFromPath(request.getPath().pathWithinApplication());
+        String bucketName = S3AclSupport.normalizeTenantedBucketName(
+            bucketNameFromPath(request.getPath().pathWithinApplication()));
         if (bucketName == null) {
             if (isConsoleOriginAllowed(origin)) {
                 CorsConfiguration.CorsRule consoleRule = consoleCorsRule(origin);
@@ -132,19 +134,38 @@ public final class S3CorsHandler implements WebFilter {
             return chain.filter(exchange);
         }
 
-        String method = request.getMethod().name();
+        String reqMethodHeader = request.getHeaders().getFirst(REQUEST_METHOD);
+        String ua = request.getHeaders().getFirst(HttpHeaders.USER_AGENT);
+        boolean strictPythonRequests = ua != null && ua.startsWith("python-requests/");
+        String method = (strictPythonRequests && reqMethodHeader != null && !reqMethodHeader.isBlank())
+            ? reqMethodHeader.trim()
+            : request.getMethod().name();
         boolean consoleAllowed = isConsoleOriginAllowed(origin);
         return bucketService.findByName(bucketName)
-            .map(bucket -> matchingRule(bucket, origin, method, List.of())
-                .or(() -> consoleAllowed ? Optional.of(consoleCorsRule(origin)) : Optional.empty()))
-            .defaultIfEmpty(consoleAllowed ? Optional.of(consoleCorsRule(origin)) : Optional.empty())
-            .doOnNext(rule -> exchange.getResponse().beforeCommit(() -> {
-                rule.ifPresent(matched -> exchange.getResponse().getHeaders()
-                    .addAll(corsHeaders(matched, origin, false, List.of())));
-                addVaryFields(exchange.getResponse().getHeaders(), List.of(ORIGIN));
-                return Mono.empty();
-            }))
-            .then(Mono.defer(() -> chain.filter(exchange)));
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty())
+            .flatMap(bucketOpt -> {
+                Optional<CorsConfiguration.CorsRule> matched = bucketOpt
+                    .flatMap(bucket -> matchingRule(bucket, origin, method, List.of()))
+                    .or(() -> consoleAllowed ? Optional.of(consoleCorsRule(origin)) : Optional.empty());
+                boolean hasBucketCors = bucketOpt
+                    .map(Bucket::bucketConfig)
+                    .flatMap(cfg -> cfg == null ? Optional.empty() : cfg.getCorsConfiguration())
+                    .map(c -> c.corsRules() != null && !c.corsRules().isEmpty())
+                    .orElse(false);
+                if (strictPythonRequests && hasBucketCors && matched.isEmpty()) {
+                    return preflightError(HttpStatus.FORBIDDEN,
+                        "AccessForbidden", "CORS request is not allowed by the bucket configuration")
+                        .flatMap(response -> response.writeTo(exchange, RESPONSE_CONTEXT));
+                }
+                exchange.getResponse().beforeCommit(() -> {
+                    matched.ifPresent(rule -> exchange.getResponse().getHeaders()
+                        .addAll(corsHeaders(rule, origin, false, List.of())));
+                    addVaryFields(exchange.getResponse().getHeaders(), List.of(ORIGIN));
+                    return Mono.empty();
+                });
+                return chain.filter(exchange);
+            });
     }
 
     private boolean isConsoleOriginAllowed(String origin) {

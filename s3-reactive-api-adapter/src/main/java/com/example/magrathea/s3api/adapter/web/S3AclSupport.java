@@ -44,15 +44,34 @@ public final class S3AclSupport {
     public static final CanonicalIdentity TENANT_IDENTITY = new CanonicalIdentity(
         "testx$9876543210abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         "testx$tenanteduser", "tenanteduser@example.com");
+    public static final CanonicalIdentity IAM_IDENTITY = new CanonicalIdentity(
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "youruseridhere", "s3@example.com");
+    public static final CanonicalIdentity IAM_ROOT_IDENTITY = new CanonicalIdentity(
+        "RGW11111111111111111", "RGW11111111111111111", "account1@ceph.com");
+    public static final CanonicalIdentity IAM_ALT_ROOT_IDENTITY = new CanonicalIdentity(
+        "RGW22222222222222222", "RGW22222222222222222", "account2@ceph.com");
 
     private static final Map<String, CanonicalIdentity> BY_PRINCIPAL = new ConcurrentHashMap<>();
     private static final Map<String, CanonicalIdentity> BY_ID = new ConcurrentHashMap<>();
     private static final Map<String, CanonicalIdentity> BY_EMAIL = new ConcurrentHashMap<>();
+    private static volatile java.util.function.Function<String, Optional<CanonicalIdentity>> DYNAMIC_ID_RESOLVER;
+    private static volatile java.util.function.Function<String, String> DYNAMIC_ACCOUNT_RESOLVER;
 
     static {
         registerIdentity("main", MAIN_IDENTITY);
         registerIdentity("alt", ALT_IDENTITY);
         registerIdentity("tenant", TENANT_IDENTITY);
+        registerIdentity("iam", IAM_IDENTITY);
+        registerIdentity("iamroot", IAM_ROOT_IDENTITY);
+        registerIdentity("iamaltroot", IAM_ALT_ROOT_IDENTITY);
+    }
+
+    public static void setDynamicIdentityResolvers(
+            java.util.function.Function<String, Optional<CanonicalIdentity>> idResolver,
+            java.util.function.Function<String, String> accountResolver) {
+        DYNAMIC_ID_RESOLVER = idResolver;
+        DYNAMIC_ACCOUNT_RESOLVER = accountResolver;
     }
 
     private S3AclSupport() {
@@ -107,6 +126,13 @@ public final class S3AclSupport {
         found = BY_PRINCIPAL.get(id);
         if (found != null) {
             return Optional.of(found);
+        }
+        var dyn = DYNAMIC_ID_RESOLVER;
+        if (dyn != null) {
+            Optional<CanonicalIdentity> dynFound = dyn.apply(id);
+            if (dynFound != null && dynFound.isPresent()) {
+                return dynFound;
+            }
         }
         if (!strict) {
             return Optional.of(new CanonicalIdentity(id, id, null));
@@ -392,7 +418,18 @@ public final class S3AclSupport {
         sb.append("</Owner>");
         sb.append("<AccessControlList>");
         if (eff.grants() != null) {
+            List<Grant> orderedGrants = new ArrayList<>(eff.grants().size());
             for (Grant g : eff.grants()) {
+                if (g.type() == GranteeType.GROUP) {
+                    orderedGrants.add(g);
+                }
+            }
+            for (Grant g : eff.grants()) {
+                if (g.type() != GranteeType.GROUP) {
+                    orderedGrants.add(g);
+                }
+            }
+            for (Grant g : orderedGrants) {
                 if (ignorePublicAcls && isPublicGrant(g)) {
                     continue;
                 }
@@ -466,8 +503,12 @@ public final class S3AclSupport {
                     return true;
                 }
             } else if (isSignedCaller) {
+                String callerAcct = DYNAMIC_ACCOUNT_RESOLVER != null && callerPrincipal != null
+                    ? DYNAMIC_ACCOUNT_RESOLVER.apply(callerPrincipal)
+                    : null;
                 if ((callerCanonicalId != null && callerCanonicalId.equals(g.id()))
-                        || (callerPrincipal != null && callerPrincipal.equals(g.id()))) {
+                        || (callerPrincipal != null && callerPrincipal.equals(g.id()))
+                        || (callerAcct != null && !callerAcct.isBlank() && callerAcct.equals(g.id()))) {
                     return true;
                 }
             }

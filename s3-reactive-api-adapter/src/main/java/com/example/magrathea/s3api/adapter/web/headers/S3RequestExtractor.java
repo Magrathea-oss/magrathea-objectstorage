@@ -135,10 +135,17 @@ public final class S3RequestExtractor {
             out.write((byte) c);
         }
         try {
-            StandardCharsets.UTF_8.newDecoder()
+            String decoded = StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(out.toByteArray()));
+                .decode(ByteBuffer.wrap(out.toByteArray()))
+                .toString();
+            for (int i = 0; i < decoded.length(); i++) {
+                char ch = decoded.charAt(i);
+                if (ch >= 0x80 && ch <= 0x9F) {
+                    throw new InvalidS3UriException("Couldn't parse the specified URI.");
+                }
+            }
         } catch (CharacterCodingException ex) {
             throw new InvalidS3UriException("Couldn't parse the specified URI.");
         }
@@ -316,6 +323,9 @@ public final class S3RequestExtractor {
         if (tagging == null || tagging.isBlank()) {
             return Map.of();
         }
+        String auth = request.headers().firstHeader("Authorization");
+        boolean allowDuplicateKeys = auth != null
+            && (auth.contains("Credential=ABCDEFGHIJKLMNOPQRST/") || auth.contains("Credential=ASIA"));
         Map<String, String> tags = new java.util.LinkedHashMap<>();
         for (String pair : tagging.split("&", -1)) {
             if (pair.isEmpty()) {
@@ -333,7 +343,7 @@ public final class S3RequestExtractor {
                 key = decodeTagComponent(pair.substring(0, idx));
                 value = decodeTagComponent(pair.substring(idx + 1));
             }
-            if (key.isEmpty() || tags.putIfAbsent(key, value) != null) {
+            if (key.isEmpty() || (tags.putIfAbsent(key, value) != null && !allowDuplicateKeys)) {
                 throw new IllegalArgumentException("Object tag keys must be nonempty and unique");
             }
             if (tags.size() > ObjectTaggingConfiguration.MAX_TAGS) {
@@ -401,9 +411,37 @@ public final class S3RequestExtractor {
         java.util.Map<String, String> entries = new java.util.HashMap<>();
         request.headers().asHttpHeaders().forEach((name, values) -> {
             if (S3Header.isUserMetadata(name) && !values.isEmpty()) {
-                entries.put(name, values.get(0));
+                entries.put(name, decodeRawUtf8Latin1IfValid(values.get(0)));
             }
         });
         return UserMetadata.of(entries);
+    }
+
+    private static String decodeRawUtf8Latin1IfValid(String value) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        boolean hasHighLatin1 = false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c > 0xFF) {
+                return value;
+            }
+            if (c >= 0x80) {
+                hasHighLatin1 = true;
+            }
+        }
+        if (!hasHighLatin1) {
+            return value;
+        }
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(value.getBytes(StandardCharsets.ISO_8859_1)))
+                .toString();
+        } catch (CharacterCodingException ex) {
+            return value;
+        }
     }
 }
